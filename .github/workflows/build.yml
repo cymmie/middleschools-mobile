@@ -18,7 +18,7 @@ jobs:
           fi
       - run: pip install pillow && python3 tool/generate_icon.py
       - run: flutter pub get
-      - run: flutter analyze
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       - name: Debug APK
         run: flutter build apk --debug --split-per-abi

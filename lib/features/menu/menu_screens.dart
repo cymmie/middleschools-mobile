@@ -46,7 +46,7 @@ class _GenericListScreenState extends State<GenericListScreen> {
               ))
             else Card(child:ListTile(title:Text('$e'))),
             const SizedBox(height:10),
-          ]]))));
+          ]]])));
 }
 
 class ClubsScreen extends StatefulWidget {
