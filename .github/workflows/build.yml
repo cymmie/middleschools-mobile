@@ -39,6 +39,8 @@ jobs:
                   t=t.replace('dependencies {','dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',1)
                   if 'dependencies {' not in t:
                       t+='\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+              t=t.replace('isMinifyEnabled = true','isMinifyEnabled = false')
+              t=t.replace('isShrinkResources = true','isShrinkResources = false')
               f.write_text(t)
           PYEOF
       - run: pip install pillow && python3 tool/generate_icon.py
