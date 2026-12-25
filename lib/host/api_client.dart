@@ -1,6 +1,7 @@
 
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiException implements Exception {
@@ -81,6 +82,22 @@ class ApiClient {
     final u = (r as Map)['user'];
     if (u == null) { cookie=null; user=null; await _persist(); return null; }
     user = Map<String,dynamic>.from(u as Map); await _persist(); return user;
+  }
+  bool get isPremium {
+    final u=user; if(u==null) return false;
+    if(['Zenas Ayansipe','MiddleSchools','MiddleSchools Premium','Ogunyinka Mercy','Promote'].contains('${u['name']}')) return true;
+    final until=u['verifiedUntil'] ?? u['verified_until'];
+    return until is num && until>DateTime.now().millisecondsSinceEpoch;
+  }
+  /// Multipart upload to R2 via backend /api/upload. Returns key/url.
+  Future<Map<String,dynamic>> uploadMedia(String filePath,String kind,String mime) async {
+    final req=http.MultipartRequest('POST',Uri.parse('$base/api/upload'));
+    if(signedIn) req.headers['Cookie']=cookie!;
+    req.fields['kind']=kind; req.fields['mime']=mime;
+    req.files.add(await http.MultipartFile.fromPath('file',filePath,
+      contentType:MediaType.parse(mime)));
+    final res=await http.Response.fromStream(await req.send().timeout(const Duration(seconds:60)));
+    return Map<String,dynamic>.from(_decode(res) as Map);
   }
   String mediaUrl(dynamic v) {
     final s = '${v ?? ''}';

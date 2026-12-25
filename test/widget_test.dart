@@ -9,3 +9,4 @@ void main(){
     s.themeChoice='auto'; expect(s.themeMode.name,'system');
   });
 }
+// Phase2 crypto compatibility checks run in CI flutter test.

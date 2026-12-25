@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../../host/crypto_keys.dart';
+import '../../host/push_calls.dart';
+import '../../host/offline.dart';
 class LoginScreen extends StatefulWidget {
   final VoidCallback onSignedIn;
   const LoginScreen({super.key, required this.onSignedIn});
@@ -28,6 +31,9 @@ class _LoginScreenState extends State<LoginScreen> {
       } else {
         await ApiClient.instance.login(email.text,password.text);
       }
+      try{ await KeyService.instance.syncWithPassword(password.text); }catch(_){}
+      try{ await Outbox.flush(); }catch(_){}
+      try{ await PushCalls.init(); }catch(_){}
       widget.onSignedIn();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>busy=false);

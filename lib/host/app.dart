@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'api_client.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'push_calls.dart';
+import 'offline.dart';
+import 'crypto_keys.dart';
 import '../features/auth/login_screen.dart';
 import '../features/chats/chats_screen.dart';
 import '../features/class/class_screen.dart';
@@ -90,8 +93,7 @@ class _HostShellState extends State<HostShell> {
     heading('SCHOOL LIFE'),
     item(Icons.menu_book_outlined,'My Classes',()=>go(const MyClassesScreen()),color:MsColors.green),
     item(Icons.library_books_outlined,'Notes Library',()=>go(const NotesScreen())),
-    item(Icons.event_outlined,'School Events',()=>go(const GenericListScreen(
-      title:'School Events',path:'/api/events',listKey:'events',emptyText:'No school events yet.')),color:MsColors.red),
+    item(Icons.event_outlined,'School Events',()=>go(const EventsScreen()),color:MsColors.red),
     heading('ACCOUNT'),
     item(Icons.bookmark_outline,'Saved and Study Library',()=>go(const GenericListScreen(
       title:'Saved and Study Library',path:'/api/saved',listKey:'posts',emptyText:'No saved posts yet.'))),
@@ -132,6 +134,15 @@ class _HostShellState extends State<HostShell> {
     lastRootBack=now;
     snack(context,'Press back again to exit');
   }
+  @override void initState(){ super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try{ await KeyService.instance.ensureLocal(); }catch(_){}
+      try{ await Outbox.flush(); }catch(_){}
+      try{ await PushCalls.init(); }catch(_){}
+      if(mounted) PushCalls.startIncomingPoll(context);
+    });
+  }
+  @override void dispose(){ PushCalls.stop(); super.dispose(); }
   @override Widget build(BuildContext c)=>PopScope(
     canPop:false,onPopInvokedWithResult:(didPop,result)=>handleRootBack(didPop),
     child:Scaffold(

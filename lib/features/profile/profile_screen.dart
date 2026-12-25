@@ -4,6 +4,8 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../post/post_card.dart';
+import '../menu/menu_screens.dart';
+import 'package:image_picker/image_picker.dart';
 
 /// Profile tab. Friends live inside Profile. Side menu button is
 /// provided by the host shell only on this tab.
@@ -61,6 +63,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if('${u['bio'] ?? ''}'.isNotEmpty) Padding(padding:const EdgeInsets.fromLTRB(24,8,24,0),
         child:Text('${u['bio']}',textAlign:TextAlign.center)),
       Padding(padding:const EdgeInsets.all(16),child:Row(children:[
+        Expanded(child:OutlinedButton.icon(onPressed:() async {
+          final f=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
+          if(f==null) return;
+          try{ await ApiClient.instance.uploadMedia(f.path,'avatar',f.mimeType??'image/jpeg');
+            if(c.mounted) snack(c,'Profile picture updated'); load();
+          }catch(e){ if(c.mounted) snack(c,'$e'); }
+        },icon:const Icon(Icons.photo_camera_outlined),label:const Text('Photo'))),
+        const SizedBox(width:8),
+        Expanded(child:OutlinedButton.icon(onPressed:() async {
+          final f=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
+          if(f==null) return;
+          try{ await ApiClient.instance.uploadMedia(f.path,'cover',f.mimeType??'image/jpeg');
+            if(c.mounted) snack(c,'Cover updated'); load();
+          }catch(e){ if(c.mounted) snack(c,'$e'); }
+        },icon:const Icon(Icons.image_outlined),label:const Text('Cover'))),
+        const SizedBox(width:8),
         Expanded(child:FilledButton(onPressed:() async {
           final ctl=TextEditingController(text:'${u['bio'] ?? ''}');
           final ok=await showDialog<bool>(context:c,builder:(_)=>AlertDialog(
@@ -75,6 +93,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           }
         },child:const Text('Edit profile'))),
       ])),
+      Padding(padding:const EdgeInsets.fromLTRB(16,0,16,4),child:FilledButton.icon(
+        onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const PremiumScreen())),
+        icon:const Icon(Icons.verified),label:Text(ApiClient.instance.isPremium
+          ?'Premium active':'Get MiddleSchools Premium - NGN 1,000'))),
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
         SectionTitle(title:'Friends (${friends.length})'),

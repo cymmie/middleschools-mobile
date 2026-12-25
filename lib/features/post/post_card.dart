@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../menu/menu_screens.dart';
 
 /// Real post card backed by /api/posts data and actions:
 /// like, comments, save, share (copy), report, edit and delete own.
@@ -51,6 +52,10 @@ class _PostCardState extends State<PostCard> {
       (Icons.copy,'Copy text',()=>copyText(context,text)),
       (Icons.bookmark_outline,'Save',()=>act(()=>ApiClient.instance.postJson('/api/save/$id'),'Saved')),
       (Icons.share_outlined,'Copy share link',()=>copyText(context,'${ApiClient.base}/p/$id')),
+      if (own) (Icons.campaign_outlined,'Promote post',() async {
+        await Navigator.push(context,MaterialPageRoute(
+          builder:(_)=>PromoteScreen(postId:id)));
+      }),
       if (own) (Icons.edit,'Edit post',edit),
       if (own) (Icons.delete_forever_outlined,'Delete post',() async {
         await act(()=>ApiClient.instance.deleteJson('/api/posts/$id'),'Post deleted');
@@ -76,6 +81,7 @@ class _PostCardState extends State<PostCard> {
         ]),
         if ('${p['text'] ?? ''}'.isNotEmpty) ...[const SizedBox(height:10),
           SelectableText('${p['text']}',style:const TextStyle(fontSize:16,height:1.35))],
+        if ('${p['text'] ?? ''}'.startsWith('POLL:')) PollVote(postId:id,text:'${p['text']}'),
         if (image.isNotEmpty) ...[const SizedBox(height:12),
           ClipRRect(borderRadius:BorderRadius.circular(14),
             child:Image.network(image,fit:BoxFit.cover,width:double.infinity,
@@ -151,4 +157,43 @@ class _CommentsScreenState extends State<CommentsScreen> {
         FilledButton(onPressed:send,child:const Text('Send')),
       ]))),
     ]));
+}
+
+class PollVote extends StatefulWidget {
+  final String postId; final String text;
+  const PollVote({super.key,required this.postId,required this.text});
+  @override State<PollVote> createState()=>_PollVoteState();
+}
+class _PollVoteState extends State<PollVote> {
+  Map<int,int> counts={}; int? mine; bool loading=true;
+  List<String> get options=>widget.text.split('\n').skip(1)
+    .map((e)=>e.replaceFirst(RegExp(r'^\d+\.\s*'),'')).where((e)=>e.isNotEmpty).toList();
+  @override void initState(){super.initState();load();}
+  Future<void> load() async {
+    try{ final r=await ApiClient.instance.getJson('/api/posts/${widget.postId}/comments') as Map;
+      counts={};
+      for(final e in ((r['comments'] as List?)??[])){
+        final m=Map<String,dynamic>.from(e as Map);
+        final match=RegExp(r'^POLL_VOTE:(\d+)$').firstMatch('${m['text'] ?? ''}'.trim());
+        if(match!=null){ final i=int.parse(match.group(1)!);
+          counts[i]=(counts[i]??0)+1;
+          if('${m['user_id'] ?? m['author']?['id']}'==ApiClient.instance.myId) mine=i; }
+      }
+    }catch(_){}
+    if(mounted) setState(()=>loading=false);
+  }
+  @override Widget build(BuildContext c){
+    final total=counts.values.fold<int>(0,(a,b)=>a+b);
+    return Padding(padding:const EdgeInsets.only(top:10),child:Column(children:[
+      for(var i=0;i<options.length;i++) Padding(padding:const EdgeInsets.only(bottom:8),
+        child:OutlinedButton(
+          onPressed:mine!=null?null:() async {
+            try{ await ApiClient.instance.postJson('/api/posts/${widget.postId}/comments',
+              {'text':'POLL_VOTE:$i'}); setState(()=>mine=i); load(); }
+            catch(e){ if(c.mounted) snack(c,'$e'); }
+          },
+          child:Align(alignment:Alignment.centerLeft,child:Text(
+            '${options[i]}${loading?'':' - ${counts[i]??0} votes${total>0?' (${((counts[i]??0)*100/total).round()}%)':''}'}${mine==i?' - your vote':''}')))),
+    ]));
+  }
 }

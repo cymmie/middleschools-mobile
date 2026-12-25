@@ -176,3 +176,151 @@ class MyClassesScreen extends StatelessWidget {
         ]);
       }));
 }
+
+class PremiumScreen extends StatefulWidget {
+  const PremiumScreen({super.key});
+  @override State<PremiumScreen> createState()=>_PremiumScreenState();
+}
+class _PremiumScreenState extends State<PremiumScreen> {
+  bool busy=false; String status='';
+  Future<void> buy() async {
+    setState(()=>busy=true);
+    try{
+      final r=await ApiClient.instance.postJson('/api/verified/checkout') as Map;
+      final link='${r['link'] ?? ''}';
+      if(link.isEmpty){ setState(()=>status='${r['message'] ?? 'Payment opening soon.'}'); }
+      else {
+        await launchUrl(Uri.parse(link),mode:LaunchMode.externalApplication);
+        setState(()=>status='Complete bank transfer in Flutterwave, then tap Check payment. Webhook also confirms automatically.');
+      }
+    }catch(e){ setState(()=>status='$e'); }
+    if(mounted) setState(()=>busy=false);
+  }
+  Future<void> check() async {
+    try{ await ApiClient.instance.refreshMe();
+      setState(()=>status=ApiClient.instance.isPremium
+        ?'Premium active. Blue badge, calls and premium pack unlocked.'
+        :'Payment not confirmed yet. If you paid, wait a moment and check again.');
+    }catch(e){ setState(()=>status='$e'); }
+  }
+  @override Widget build(BuildContext c)=>Scaffold(
+    appBar:AppBar(title:const Text('MiddleSchools Premium',style:TextStyle(fontWeight:FontWeight.w800))),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      const Card(child:Padding(padding:EdgeInsets.all(18),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('NGN 1,000 / 30 days',style:TextStyle(fontSize:24,fontWeight:FontWeight.w800)),
+        SizedBox(height:10),
+        Text('Blue verification badge, premium voice and video calls, animated profile picture, profile viewers, pinned post and premium pack. One-time bank transfer via Flutterwave. Renewal stacks.'),
+      ]))),
+      const SizedBox(height:14),
+      FilledButton(onPressed:busy?null:buy,child:Text(busy?'Opening...':'Get Premium with Flutterwave')),
+      const SizedBox(height:10),
+      OutlinedButton(onPressed:check,child:const Text('Check payment')),
+      if(status.isNotEmpty) Padding(padding:const EdgeInsets.only(top:14),
+        child:Text(status,style:const TextStyle(color:MsColors.muted))),
+    ]));
+}
+class PromoteScreen extends StatefulWidget {
+  final String postId;
+  const PromoteScreen({super.key,required this.postId});
+  @override State<PromoteScreen> createState()=>_PromoteScreenState();
+}
+class _PromoteScreenState extends State<PromoteScreen> {
+  int days=7; String purpose='visibility'; bool busy=false; String status='';
+  static const prices={7:2500,10:3500,12:4000,15:5000,30:9000};
+  Future<void> buy() async {
+    setState(()=>busy=true);
+    try{
+      final r=await ApiClient.instance.postJson('/api/promote/checkout',
+        {'postId':widget.postId,'days':days,'purpose':purpose}) as Map;
+      final link='${r['link'] ?? ''}';
+      if(link.isEmpty) setState(()=>status='${r['message'] ?? 'Payment opening soon.'}');
+      else { await launchUrl(Uri.parse(link),mode:LaunchMode.externalApplication);
+        setState(()=>status='Complete payment in Flutterwave. Promotion activates after verified payment.'); }
+    }catch(e){ setState(()=>status='$e'); }
+    if(mounted) setState(()=>busy=false);
+  }
+  @override Widget build(BuildContext c)=>Scaffold(
+    appBar:AppBar(title:const Text('Promote post',style:TextStyle(fontWeight:FontWeight.w800))),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      const Text('Choose duration',style:TextStyle(fontWeight:FontWeight.w800,fontSize:18)),
+      const SizedBox(height:10),
+      Wrap(spacing:8,children:[for(final d in prices.keys)
+        ChoiceChip(label:Text('$d days - NGN ${prices[d]}'),selected:days==d,
+          onSelected:(_)=>setState(()=>days=d))]),
+      const SizedBox(height:18),
+      const Text('Purpose',style:TextStyle(fontWeight:FontWeight.w800,fontSize:18)),
+      const SizedBox(height:10),
+      Wrap(spacing:8,children:[for(final p in ['visibility','like','click','visit','message','add_friend'])
+        ChoiceChip(label:Text(p.replaceAll('_',' ')),selected:purpose==p,
+          onSelected:(_)=>setState(()=>purpose=p))]),
+      const SizedBox(height:20),
+      FilledButton(onPressed:busy?null:buy,child:Text(busy?'Opening...':'Promote with Flutterwave')),
+      if(status.isNotEmpty) Padding(padding:const EdgeInsets.only(top:14),
+        child:Text(status,style:const TextStyle(color:MsColors.muted))),
+    ]));
+}
+class EventsScreen extends StatefulWidget {
+  const EventsScreen({super.key});
+  @override State<EventsScreen> createState()=>_EventsScreenState();
+}
+class _EventsScreenState extends State<EventsScreen> {
+  List<dynamic> events=[]; bool loading=true; String? error;
+  @override void initState(){super.initState();load();}
+  Future<void> load() async {
+    setState((){loading=true;error=null;});
+    try{ final r=await ApiClient.instance.getJson('/api/events') as Map;
+      events=(r['events'] as List?)??[];
+    }catch(e){error='$e';}
+    if(mounted) setState(()=>loading=false);
+  }
+  Future<void> create() async {
+    final title=TextEditingController(); final note=TextEditingController();
+    DateTime? when;
+    final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(
+      builder:(c,setD)=>AlertDialog(title:const Text('Add school event'),
+        content:Column(mainAxisSize:MainAxisSize.min,children:[
+          TextField(controller:title,decoration:const InputDecoration(labelText:'Event title')),
+          TextField(controller:note,decoration:const InputDecoration(labelText:'Note (optional)')),
+          const SizedBox(height:10),
+          OutlinedButton(onPressed:() async {
+            final d=await showDatePicker(context:c,firstDate:DateTime.now(),
+              lastDate:DateTime.now().add(const Duration(days:365)),initialDate:DateTime.now());
+            if(d!=null) setD(()=>when=d);
+          },child:Text(when==null?'Choose date':'${when!.day}/${when!.month}/${when!.year}')),
+        ]),
+        actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Add event'))])));
+    if(ok==true){
+      if(title.text.trim().isEmpty||when==null){ snack(context,'Add title and date.'); return; }
+      try{ await ApiClient.instance.postJson('/api/events',
+        {'title':title.text.trim(),'note':note.text.trim(),
+         'eventAt':when!.millisecondsSinceEpoch});
+        if(mounted) snack(context,'Event added'); load();
+      }catch(e){ if(mounted) snack(context,'$e'); }
+    }
+  }
+  @override Widget build(BuildContext c)=>Scaffold(
+    appBar:AppBar(title:const Text('School Events',style:TextStyle(fontWeight:FontWeight.w800))),
+    floatingActionButton:FloatingActionButton(backgroundColor:MsColors.black,
+      foregroundColor:Colors.white,onPressed:create,child:const Icon(Icons.add)),
+    body: loading||error!=null||events.isEmpty
+      ? LoadState(loading:loading,error:error,onRetry:load,empty:events.isEmpty,emptyText:'No school events yet. Add one.')
+      : RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
+          for(final raw in events) ...[Builder(builder:(_){
+            final e=Map<String,dynamic>.from(raw as Map);
+            final at=e['eventAt'] is num?DateTime.fromMillisecondsSinceEpoch((e['eventAt'] as num).toInt()):null;
+            return Card(child:ListTile(
+              leading:const Icon(Icons.event_outlined,color:MsColors.red),
+              title:Text('${e['title']}',style:const TextStyle(fontWeight:FontWeight.w800)),
+              subtitle:Text('${e['note'] ?? ''}${at!=null?' - ${at.day}/${at.month}/${at.year}':''} - by ${e['addedBy'] ?? ''}'),
+              trailing:IconButton(
+                icon:Icon(e['interested']==true?Icons.star:Icons.star_border,
+                  color:e['interested']==true?MsColors.yellow:null),
+                onPressed:() async {
+                  try{ await ApiClient.instance.postJson('/api/events/${e['id']}/interested'); load(); }
+                  catch(err){ if(c.mounted) snack(c,'$err'); }
+                }),
+            ));}),const SizedBox(height:10)],
+        ])));
+}
