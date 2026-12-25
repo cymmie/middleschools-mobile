@@ -144,7 +144,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                 ));
               }),
               const SizedBox(height:10),
-            ]]])),
+            ]])),
       SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
         Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Write a comment'))),
         const SizedBox(width:8),
