@@ -1,0 +1,29 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+android/local.properties
+android/.gradle/
+*.iml
+.idea/
+# Secrets: never commit credentials, tokens, keys or signing material.
+# Every secret belongs in GitHub Secrets variables only.
+.env
+.env.*
+*.env
+credentials*
+*secret*
+*.key
+*.pem
+*.p12
+*.jks
+*.keystore
+key.properties
+google-services.json
+GoogleService-Info.plist
+service-account*.json
+*-credentials
+.*-credentials
+*.token
+id_rsa*
