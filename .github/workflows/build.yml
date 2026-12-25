@@ -25,6 +25,22 @@ jobs:
             cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
             printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<resources><color name="ic_launcher_background">#000000</color></resources>' > android/app/src/main/res/values/colors.xml
           fi
+      - name: Enable core library desugaring
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib
+          for name in ['android/app/build.gradle.kts','android/app/build.gradle']:
+              f=pathlib.Path(name)
+              if not f.exists(): continue
+              t=f.read_text()
+              if 'isCoreLibraryDesugaringEnabled' not in t:
+                  t=t.replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
+              if 'coreLibraryDesugaring' not in t:
+                  t=t.replace('dependencies {','dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',1)
+                  if 'dependencies {' not in t:
+                      t+='\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+              f.write_text(t)
+          PYEOF
       - run: pip install pillow && python3 tool/generate_icon.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
