@@ -52,7 +52,6 @@ jobs:
     # GitHub Secrets/Variables (CLOUDFLARE_ACCOUNT_ID). Never commit
     # values. Job skips cleanly until Zenas pastes secret in GitHub.
     runs-on: ubuntu-latest
-    if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Deploy backend to Cloudflare Pages
@@ -60,6 +59,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN secret not set yet in GitHub Secrets. Skipping backend deploy."
+            exit 0
+          fi
           if [ -d backend ]; then
             npx wrangler pages deploy backend --project-name=middleschools --branch=main
           else
