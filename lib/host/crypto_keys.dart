@@ -54,9 +54,16 @@ class KeyService {
   }
   void _archive(EcKeyPairData? k){ if(k!=null && !history.any((h)=>fp(h)==fp(k))) history.add(k); }
   Future<EcKeyPairData> _generate() async {
-    final pair=await Ecdh.p256().newKeyPair();
-    final data=await pair.extract();
-    return EcKeyPairData(d:data.d,x:data.publicKey.x,y:data.publicKey.y,type:KeyPairType.p256);
+    // Manual P-256 key generation (pure Dart ECDH in cryptography
+    // package is unimplemented). d random in [1,n-1], pub=d*G.
+    while(true){
+      final dBytes=randBytes(32);
+      final d=_bytesToInt(dBytes);
+      if(d==BigInt.zero||d>=_n) continue;
+      final pub=_scalarMult(d,_gx,_gy);
+      return EcKeyPairData(d:_intToBytes(d,32),x:_intToBytes(pub[0],32),
+        y:_intToBytes(pub[1],32),type:KeyPairType.p256);
+    }
   }
   Future<SecretKey> _passwordKey(String password,List<int> salt)=>Pbkdf2(
     macAlgorithm:Hmac.sha256(),iterations:150000,bits:256)
@@ -130,7 +137,11 @@ class KeyService {
   }
   Future<SecretKey> sharedWith(String otherPubJson,[EcKeyPairData? mine]) async {
     await ensureLocal();
-    return Ecdh.p256().sharedSecretKey(keyPair:mine??current!,remotePublicKey:pubFromJson(otherPubJson),length:256);
+    final k=mine??current!;
+    final peer=pubFromJson(otherPubJson);
+    final shared=_scalarMult(_bytesToInt(k.d),_bytesToInt(peer.x),_bytesToInt(peer.y));
+    // WebCrypto ECDH deriveKey AES-GCM uses shared x-coordinate as key.
+    return SecretKey(_intToBytes(shared[0],32));
   }
   Future<Map<String,String>> encryptText(SecretKey key,String text) async {
     final iv=randBytes(12);
@@ -178,5 +189,41 @@ class KeyService {
     final enc=base64Encode(raw);
     if(!list.contains(enc)) list.add(enc);
     await _persist();
+  }
+
+  // ---- P-256 arithmetic ----
+  static final _p=BigInt.parse('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff',radix:16);
+  static final _a=BigInt.parse('ffffffff00000001000000000000000000000000fffffffffffffffffffffffc',radix:16);
+  static final _n=BigInt.parse('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551',radix:16);
+  static final _gx=BigInt.parse('6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296',radix:16);
+  static final _gy=BigInt.parse('4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5',radix:16);
+  BigInt _bytesToInt(List<int> b){ var v=BigInt.zero; for(final x in b){ v=(v<<8)|BigInt.from(x); } return v; }
+  List<int> _intToBytes(BigInt v,int len){ final out=List<int>.filled(len,0);
+    var t=v; for(var i=len-1;i>=0;i--){ out[i]=(t&BigInt.from(0xff)).toInt(); t=t>>8; } return out; }
+  BigInt _mod(BigInt v)=>((v%_p)+_p)%_p;
+  List<BigInt>? _add(List<BigInt>? p1,List<BigInt>? p2){
+    if(p1==null) return p2; if(p2==null) return p1;
+    final x1=p1[0],y1=p1[1],x2=p2[0],y2=p2[1];
+    BigInt slope;
+    if(x1==x2){
+      if(_mod(y1+y2)==BigInt.zero) return null;
+      slope=_mod((BigInt.from(3)*x1*x1+_a)*_mod(BigInt.two*y1).modInverse(_p));
+    } else {
+      slope=_mod((y2-y1)*_mod(x2-x1).modInverse(_p));
+    }
+    final x3=_mod(slope*slope-x1-x2);
+    final y3=_mod(slope*(x1-x3)-y1);
+    return [x3,y3];
+  }
+  List<BigInt> _scalarMult(BigInt k,BigInt x,BigInt y){
+    List<BigInt>? result; List<BigInt>? addend=[x,y];
+    var scalar=k;
+    while(scalar>BigInt.zero){
+      if((scalar&BigInt.one)==BigInt.one) result=_add(result,addend);
+      addend=_add(addend,addend);
+      scalar=scalar>>1;
+    }
+    if(result==null) throw Exception('invalid EC point');
+    return result;
   }
 }
