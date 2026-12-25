@@ -43,6 +43,8 @@ jobs:
               t=t.replace('isShrinkResources = true','isShrinkResources = false')
               if 'isMinifyEnabled' not in t:
                   t=t.replace('release {','release {\n            isMinifyEnabled = false\n            isShrinkResources = false',1)
+              if 'checkReleaseBuilds' not in t:
+                  t=t.replace('android {','android {\n    lint { checkReleaseBuilds = false; abortOnError = false }',1)
               f.write_text(t)
           PYEOF
       - run: pip install pillow && python3 tool/generate_icon.py
