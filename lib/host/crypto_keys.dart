@@ -31,7 +31,7 @@ class KeyService {
       final priv=o['priv']; if(priv is! Map) return null;
       final x=b64ud('${priv['x']}'),y=b64ud('${priv['y']}'),d=b64ud('${priv['d']}');
       if(x.length!=32||y.length!=32||d.isEmpty) return null;
-      return EcKeyPairData(d:d,publicKey:EcPublicKey(x:x,y:y,type:KeyPairType.p256),type:KeyPairType.p256);
+      return EcKeyPairData(d:d,x:x,y:y,type:KeyPairType.p256);
     }catch(_){return null;}
   }
   String fp(EcKeyPairData k)=>b64u(k.publicKey.x);
@@ -56,7 +56,7 @@ class KeyService {
   Future<EcKeyPairData> _generate() async {
     final pair=await Ecdh.p256().newKeyPair();
     final data=await pair.extract();
-    return EcKeyPairData(d:data.d,publicKey:data.publicKey,type:KeyPairType.p256);
+    return EcKeyPairData(d:data.d,x:data.publicKey.x,y:data.publicKey.y,type:KeyPairType.p256);
   }
   Future<SecretKey> _passwordKey(String password,List<int> salt)=>Pbkdf2(
     macAlgorithm:Hmac.sha256(),iterations:150000,bits:256)
@@ -130,7 +130,7 @@ class KeyService {
   }
   Future<SecretKey> sharedWith(String otherPubJson,[EcKeyPairData? mine]) async {
     await ensureLocal();
-    return Ecdh.p256().sharedSecretKey(keyPair:mine??current!,remotePublicKey:pubFromJson(otherPubJson));
+    return Ecdh.p256().sharedSecretKey(keyPair:mine??current!,remotePublicKey:pubFromJson(otherPubJson),length:256);
   }
   Future<Map<String,String>> encryptText(SecretKey key,String text) async {
     final iv=randBytes(12);

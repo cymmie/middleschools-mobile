@@ -17,7 +17,7 @@ class CallScreen extends StatefulWidget {
   @override State<CallScreen> createState()=>_CallScreenState();
 }
 class _CallScreenState extends State<CallScreen> {
-  RealtimeKitClient? meeting;
+  RealtimekitClient? meeting;
   String? meetingId; String status='Connecting...'; bool ended=false;
   Timer? poll; DateTime? answeredAt; String elapsed='';
   @override void initState(){super.initState();meetingId=widget.meetingId;
@@ -25,9 +25,9 @@ class _CallScreenState extends State<CallScreen> {
     else { start(); } }
   @override void dispose(){ poll?.cancel(); super.dispose(); }
   Future<void> joinWithToken(String token) async {
-    meeting=RealtimeKitClient();
+    meeting=RealtimekitClient();
     meeting!.init(RtkMeetingInfo(authToken:token));
-    await meeting!.joinRoom();
+    meeting!.joinRoom();
     answeredAt=DateTime.now();
     poll?.cancel();
     poll=Timer.periodic(const Duration(seconds:1),(_){
@@ -70,7 +70,7 @@ class _CallScreenState extends State<CallScreen> {
   }
   Future<void> end(bool decline) async {
     ended=true; poll?.cancel();
-    try{ await meeting?.leaveRoom(); }catch(_){}
+    try{ meeting?.leaveRoom(); }catch(_){}
     if(meetingId!=null){
       try{ await ApiClient.instance.postJson(
         decline?'/api/call/decline':'/api/call/end',{'meetingId':meetingId}); }catch(_){}
