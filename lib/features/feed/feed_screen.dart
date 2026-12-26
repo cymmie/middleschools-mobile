@@ -442,9 +442,9 @@ class _FeedScreenState extends State<FeedScreen> {
                   child:const Icon(ExpoIcons.add,size:12,color:Colors.white))),
               ]),
               const SizedBox(height:5),
-              const SizedBox(width:56,child:Text('Your Story',
-                textAlign:TextAlign.center,maxLines:1,
-                style:TextStyle(fontSize:11,fontWeight:FontWeight.w700))),
+              const SizedBox(width:60,child:FittedBox(fit:BoxFit.scaleDown,
+                child:Text('Your Story',textAlign:TextAlign.center,maxLines:1,
+                style:TextStyle(fontSize:11,fontWeight:FontWeight.w700)))),
             ]));
         }
         final i=rawIndex-1;

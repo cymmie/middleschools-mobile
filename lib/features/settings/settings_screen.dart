@@ -258,7 +258,7 @@ class StorageDataScreen extends StatefulWidget {
 class _StorageDataScreenState extends State<StorageDataScreen> {
   final settings=AppSettings.instance;
   Map<String,int> cats={'Media':0,'Chats':0,'Documents':0,'Voice Notes':0,'Other':0};
-  @override void initState(){super.initState();scan();}
+  @override void initState(){super.initState();cats['Other']=widget.cacheBytes;scan();}
   // Real per-category bytes measured on this phone. Each file is
   // counted once, in one category; anything uncategorised (and the
   // measured cache the scan cannot see, e.g. preferences) is Other.

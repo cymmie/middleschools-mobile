@@ -176,8 +176,9 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                 style:TextStyle(fontSize:15,letterSpacing:-0.3,
                   fontWeight:FontWeight.w900,
                   color:selected?MsColors.black:null))),
-            Text(sub,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
-              style:const TextStyle(color:MsColors.muted,fontSize:11.5)),
+            FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+              child:Text(sub,maxLines:1,softWrap:false,
+              style:const TextStyle(color:MsColors.muted,fontSize:11.5))),
           ])),
           trailing ?? const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted,size:20),
         ])));

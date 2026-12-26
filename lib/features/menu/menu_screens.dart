@@ -335,7 +335,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
                             style:TextStyle(fontWeight:FontWeight.w900,color:MsColors.muted))))
                       : FilledButton(
                           style:FilledButton.styleFrom(backgroundColor:MsColors.yellow,
-                            foregroundColor:MsColors.black,padding:EdgeInsets.zero,
+                            foregroundColor:MsColors.black,padding:EdgeInsets.zero,minimumSize:const Size(0,24),tapTargetSize:MaterialTapTargetSize.shrinkWrap,
                             shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),
                           onPressed:() async {
                             try{ await ApiClient.instance.postJson('/api/clubs/${club['id']}/join');

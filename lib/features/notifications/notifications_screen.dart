@@ -102,17 +102,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               onChanged:(v)=>setState(()=>query=v)))),
         SizedBox(height:44,child:ListView(scrollDirection:Axis.horizontal,
           padding:const EdgeInsets.fromLTRB(14,9,14,5),children:[
-          for(final f in filters) Padding(padding:const EdgeInsets.only(right:7),
+          for(final f in filters) Padding(padding:const EdgeInsets.only(right:5),
             child:InkWell(onTap:()=>setState(()=>filter=f),
               borderRadius:BorderRadius.circular(999),
               child:Container(
-                padding:const EdgeInsets.symmetric(horizontal:15,vertical:7),
+                padding:const EdgeInsets.symmetric(horizontal:11,vertical:7),
                 decoration:filter==f
                   ? BoxDecoration(color:MsColors.black,
                       borderRadius:BorderRadius.circular(999),
                       boxShadow:const[BoxShadow(color:Color(0x33000000),blurRadius:14,offset:Offset(0,6))])
                   : msCardDecoration(c,radius:999),
-                child:Text(f,style:TextStyle(fontSize:13.5,
+                child:Text(f,style:TextStyle(fontSize:12.5,
                   fontWeight:FontWeight.w900,
                   color:filter==f?MsColors.yellow:(dark?Colors.white:MsColors.black)))))),
         ])),

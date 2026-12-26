@@ -183,11 +183,6 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
             ]);
           }),
         ])),
-      if(data['myPoints']!=null) Padding(padding:const EdgeInsets.only(top:9),
-        child:Text('Your points: ${data['myPoints']}'
-          '${data['myRank']!=null?' - Rank ${data['myRank']}':''}'
-          '${data['inDraw']==true?' - You are in the Top 20 draw.':''}',
-          style:const TextStyle(fontWeight:FontWeight.w800))),
       const SizedBox(height:9),
       Container(padding:const EdgeInsets.all(10),
         decoration:BoxDecoration(borderRadius:BorderRadius.circular(15),
@@ -200,7 +195,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
             Text('Stay active to enter the Top 20.',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
               style:TextStyle(fontSize:13.5,fontWeight:FontWeight.w900,color:MsColors.black,height:1.15)),
             SizedBox(height:2),
-            Text('Post, comment, like & help classmates to earn points.',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+            Text(data['myPoints']!=null?'Your points: ${data['myPoints']}${data['myRank']!=null?' - Rank ${data['myRank']}':''}${data['inDraw']==true?' - In the Top 20 draw':''}':'Post, comment, like & help classmates to earn points.',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
               style:TextStyle(color:MsColors.muted,fontSize:10.5,height:1.2)),
           ])),
           SizedBox(width:57,height:27,child:Stack(children:[
