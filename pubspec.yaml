@@ -1,7 +1,7 @@
 name: middleschools
 description: MiddleSchools mobile - feature-host app, Lite, white and black with yellow red green
 publish_to: 'none'
-version: 0.3.10+13
+version: 0.3.11+14
 environment:
   sdk: '>=3.3.0 <4.0.0'
 dependencies:

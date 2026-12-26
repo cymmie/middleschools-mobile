@@ -19,7 +19,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final email=TextEditingController(); final password=TextEditingController();
   final name=TextEditingController(); final classLevel=TextEditingController();
-  bool busy=false; bool signup=false; bool showPassword=false;
+  bool busy=false; bool signup=false; bool showPassword=false; bool acceptedTerms=false;
   String? school; List<dynamic> schools=[];
   @override void initState(){super.initState();loadSchools();}
   Future<void> loadSchools() async {
@@ -31,6 +31,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if(busy) return; setState(()=>busy=true);
     try{
       if(signup){
+        if(!acceptedTerms) throw ApiException('Accept the Terms and Conditions to create your account.',400);
         if(school==null) throw ApiException('Choose your school from the list.',400);
         await ApiClient.instance.signup({'name':name.text.trim(),'email':email.text.trim(),
           'password':password.text,'school':school,'classLevel':classLevel.text.trim()});
@@ -44,6 +45,23 @@ class _LoginScreenState extends State<LoginScreen> {
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>busy=false);
   }
+  void showTerms()=>showDialog(context:context,builder:(c)=>AlertDialog(
+    title:const Text('Terms and Conditions'),
+    content:const SingleChildScrollView(child:Text(
+      'MiddleSchools is for secondary school students in Saki, Oyo State.\n\n'
+      '1. Use your real name, school and class.\n'
+      '2. Be kind. No bullying, threats, hate, or harassment.\n'
+      '3. No nudity, sexual content, gambling, drugs, violence, or exam malpractice.\n'
+      '4. Do not share another student private information, photos, or messages without permission.\n'
+      '5. Do not impersonate another student, teacher, school, or MiddleSchools official.\n'
+      '6. Posts, stories, comments, clubs and events must be school appropriate.\n'
+      '7. MiddleSchools may remove content and suspend or delete accounts that break these rules.\n'
+      '8. Premium is ₦1,000 for 30 days. Promote prices are shown before payment.\n'
+      '9. Keep your password private. You are responsible for activity on your account.\n'
+      '10. By creating an account you accept these Terms and Conditions and the Community Standards.')),
+    actions:[FilledButton(onPressed:(){
+      setState(()=>acceptedTerms=true); Navigator.pop(c);
+    },child:const Text('I accept'))]));
   InputDecoration field(String hint,IconData icon,{Widget? suffix})=>InputDecoration(
     hintText:hint,prefixIcon:Icon(icon),suffixIcon:suffix,
     filled:true,fillColor:Colors.white,
@@ -184,12 +202,25 @@ class _LoginScreenState extends State<LoginScreen> {
               Expanded(child:Text('Only the 68 secondary schools in Saki, Oyo State',
                 style:TextStyle(color:MsColors.muted))),
             ]),
-            const SizedBox(height:20),
+            const SizedBox(height:16),
+            Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Checkbox(value:acceptedTerms,activeColor:MsColors.black,
+                onChanged:(v)=>setState(()=>acceptedTerms=v??false)),
+              Expanded(child:Padding(padding:const EdgeInsets.only(top:12),
+                child:Wrap(children:[
+                  const Text('I accept the ',style:TextStyle(fontSize:15)),
+                  InkWell(onTap:showTerms,child:const Text('Terms and Conditions',
+                    style:TextStyle(fontSize:15,fontWeight:FontWeight.w900,
+                      decoration:TextDecoration.underline))),
+                  const Text(' and Community Standards.',style:TextStyle(fontSize:15)),
+                ]))),
+            ]),
+            const SizedBox(height:12),
             SizedBox(width:double.infinity,child:FilledButton(
               style:FilledButton.styleFrom(backgroundColor:MsColors.black,
                 foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:17),
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16))),
-              onPressed:busy?null:submit,
+              onPressed:(busy||!acceptedTerms)?null:submit,
               child:Text(busy?'Please wait...':'Create account',
                 style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)))),
           ])),

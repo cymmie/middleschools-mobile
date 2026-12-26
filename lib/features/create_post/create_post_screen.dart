@@ -18,8 +18,60 @@ class CreatePostScreen extends StatefulWidget {
 class _CreatePostScreenState extends State<CreatePostScreen> {
   final ctl=TextEditingController(); late String scope; bool busy=false; String postType='School Life';
   late String mode; XFile? media; String? mediaMime;
+  List<dynamic> friends=[]; String mentionQuery=''; bool showMentions=false;
   final options=[TextEditingController(),TextEditingController()];
-  @override void initState(){super.initState();mode=widget.initialMode;scope=widget.initialScope;ctl.text=widget.initialText;postType=widget.initialType ?? defaultType(scope);}
+  @override void initState(){super.initState();mode=widget.initialMode;scope=widget.initialScope;ctl.text=widget.initialText;postType=widget.initialType ?? defaultType(scope);loadFriends();ctl.addListener(onTextChanged);}
+  Future<void> loadFriends() async {
+    try{ final r=await ApiClient.instance.getJson('/api/friends') as Map;
+      if(mounted) setState(()=>friends=(r['friends'] as List?)??[]);
+    }catch(_){}
+  }
+  void onTextChanged(){
+    final text=ctl.text; final cursor=ctl.selection.baseOffset;
+    final upTo=cursor>=0&&cursor<=text.length?text.substring(0,cursor):text;
+    final m=RegExp(r'@([A-Za-z0-9_.]*)$').firstMatch(upTo);
+    if(mounted) setState((){
+      showMentions=m!=null; mentionQuery=m?.group(1)?.toLowerCase()??'';
+    });
+  }
+  String tagOf(Map<String,dynamic> u)=>'@${'${u['name'] ?? 'Student'}'.trim().replaceAll(RegExp(r'\s+'),'.')}';
+  void insertMention(Map<String,dynamic> u){
+    final text=ctl.text; final cursor=ctl.selection.baseOffset;
+    final at=text.lastIndexOf('@',cursor>0?cursor-1:text.length-1);
+    final mention='@[${u['name']}](${u['id']}) ';
+    final next=at>=0
+      ? text.replaceRange(at,cursor>at?cursor:at,mention)
+      : '$text${text.isEmpty||text.endsWith(' ')?'':' '}$mention';
+    ctl.value=TextEditingValue(text:next,
+      selection:TextSelection.collapsed(offset:(at>=0?at:next.length-mention.length)+mention.length));
+    setState(()=>showMentions=false);
+  }
+  Future<void> tagFriend() async {
+    if(friends.isEmpty) await loadFriends();
+    if(!mounted) return;
+    final picked=await showModalBottomSheet<Map<String,dynamic>>(
+      context:context,builder:(c)=>SafeArea(child:ListView(
+        shrinkWrap:true,padding:const EdgeInsets.all(16),children:[
+          const Text('Tag a friend',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+          const SizedBox(height:6),
+          const Text('Tagged friends get a notification, like in the web app.',
+            style:TextStyle(color:MsColors.muted)),
+          const SizedBox(height:12),
+          if(friends.isEmpty) const Padding(padding:EdgeInsets.all(16),
+            child:Text('No friends yet. Add friends first, then tag them here.')),
+          for(final raw in friends) Builder(builder:(_){
+            final u=Map<String,dynamic>.from(raw as Map);
+            return ListTile(
+              leading:MsAvatar(name:'${u['name'] ?? 'Student'}',
+                imageUrl:'${u['avatar'] ?? ''}',radius:22),
+              title:Text('${u['name'] ?? 'Student'}',
+                style:const TextStyle(fontWeight:FontWeight.w800)),
+              subtitle:Text('${tagOf(u)} - ${u['school'] ?? ''}'),
+              onTap:()=>Navigator.pop(c,u));
+          }),
+        ])));
+    if(picked!=null) insertMention(picked);
+  }
   static String defaultType(String sc)=>sc=='school'?'Discussion':sc=='class'?'Class Discussion':'School Life';
   static const typeOptions=<String,List<(String,String,String)>>{
     'home':[('School Life','School life',''),('Study Group','Study group','Study group session - who is joining? '),('Achievement','Big news','Big news! '),('Question','Quick question','Quick question: ')],
@@ -159,6 +211,27 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                 onPressed:()=>setState(()=>media=null)),
             ])),
         ])),
+      if(showMentions) Container(
+        margin:const EdgeInsets.only(top:10),
+        decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(16),
+          border:Border.all(color:MsColors.line)),
+        child:Column(children:[
+          for(final raw in friends.where((e){
+            final u=e as Map;
+            return mentionQuery.isEmpty ||
+              '${u['name']}'.toLowerCase().contains(mentionQuery) ||
+              tagOf(Map<String,dynamic>.from(u)).toLowerCase().contains(mentionQuery);
+          }).take(6)) Builder(builder:(_){
+            final u=Map<String,dynamic>.from(raw as Map);
+            return ListTile(dense:true,
+              leading:MsAvatar(name:'${u['name'] ?? 'Student'}',
+                imageUrl:'${u['avatar'] ?? ''}',radius:18),
+              title:Text('${u['name'] ?? 'Student'}',
+                style:const TextStyle(fontWeight:FontWeight.w800)),
+              subtitle:Text(tagOf(u)),
+              onTap:()=>insertMention(u));
+          }),
+        ])),
       if(mode=='poll') ...[
         const SizedBox(height:12),
         for(var i=0;i<options.length;i++) ...[
@@ -203,10 +276,16 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           })),
       ]),
       const SizedBox(height:12),
-      actionCard(Icons.help_outline,MsColors.yellow,'Ask','Ask a question to class',(){
-        setState((){mode='post';scope='class';postType='Question';
-          if(ctl.text.trim().isEmpty) ctl.text='Quick question: ';});
-      }),
+      Row(children:[
+        Expanded(child:actionCard(Icons.help_outline,MsColors.yellow,
+          'Ask','Ask a question to class',(){
+            setState((){mode='post';scope='class';postType='Question';
+              if(ctl.text.trim().isEmpty) ctl.text='Quick question: ';});
+          })),
+        const SizedBox(width:12),
+        Expanded(child:actionCard(Icons.person_add_outlined,MsColors.red,
+          'Tag Friend','Tag with @ mention',tagFriend)),
+      ]),
       const SizedBox(height:16),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
         for(final t in tags) Padding(padding:const EdgeInsets.only(right:8),
