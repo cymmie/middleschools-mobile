@@ -184,7 +184,7 @@ class MsBellButton extends StatelessWidget {
         // drawn three times with sub-pixel offsets so the outline
         // reads bold like approved, never thin. Red dot sits
         // inside the bell top, never outside.
-        icon:const Stack(alignment:Alignment.center,children:[
+        icon:Stack(alignment:Alignment.center,children:const[
           Icon(ExpoIcons.notifications_none),
           Transform.translate(offset:Offset(0.7,0),
             child:Icon(ExpoIcons.notifications_none)),
