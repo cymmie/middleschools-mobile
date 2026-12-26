@@ -14,8 +14,14 @@ class MsColors {
 }
 ThemeData msTheme(Brightness b) {
   final dark = b == Brightness.dark;
-  final scheme = ColorScheme.fromSeed(seedColor: MsColors.black, brightness: b,
-      primary: dark ? MsColors.white : MsColors.black, secondary: MsColors.yellow);
+  final scheme = ColorScheme(brightness:b,
+      primary: dark ? MsColors.white : MsColors.black,
+      onPrimary: dark ? MsColors.black : MsColors.white,
+      secondary: MsColors.yellow, onSecondary: MsColors.black,
+      tertiary: MsColors.green, onTertiary: MsColors.white,
+      error: MsColors.red, onError: MsColors.white,
+      surface: dark ? const Color(0xFF111111) : MsColors.white,
+      onSurface: dark ? MsColors.white : MsColors.black);
   return ThemeData(useMaterial3:true, brightness:b, colorScheme:scheme,
     scaffoldBackgroundColor: dark ? const Color(0xFF0B0B0B) : MsColors.white,
     appBarTheme: AppBarTheme(backgroundColor: dark ? const Color(0xFF0B0B0B) : MsColors.white,
@@ -34,7 +40,7 @@ ThemeData msTheme(Brightness b) {
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: dark ? const Color(0xFF111111) : Colors.white,
-      indicatorColor: const Color(0xFFFFF3D6)),
+      indicatorColor: MsColors.yellow, labelTextStyle: WidgetStateProperty.resolveWith((s)=>TextStyle(fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w600,color:dark?MsColors.white:MsColors.black))),
     drawerTheme: DrawerThemeData(backgroundColor: dark ? const Color(0xFF111111) : Colors.white),
   );
 }
@@ -72,8 +78,8 @@ class MsLogo extends StatelessWidget {
   final bool compact;
   const MsLogo({super.key, this.compact=false});
   @override Widget build(BuildContext c) => Row(mainAxisSize: MainAxisSize.min, children:[
-    Container(width:34,height:34,decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(9)),
-      child: const Icon(Icons.school,color:Colors.white,size:20)),
+    ClipRRect(borderRadius:BorderRadius.circular(9),
+      child: Image.asset('assets/icon/icon-512.png',width:34,height:34,fit:BoxFit.cover)),
     if (!compact) ...[const SizedBox(width:8),
       const Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:19)),
       Container(width:7,height:7,margin:const EdgeInsets.only(left:3,top:8),

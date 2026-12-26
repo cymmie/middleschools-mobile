@@ -161,6 +161,7 @@ class _HostShellState extends State<HostShell> {
           IconButton(icon:const Icon(Icons.notifications_none),
             onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const NotificationsScreen()))),
         ],
+        bottom:const PreferredSize(preferredSize:Size.fromHeight(4),child:AccentArcs()),
       ),
       body:IndexedStack(index:index,children:pages),
       floatingActionButton:index==0?FloatingActionButton(
