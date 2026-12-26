@@ -21,10 +21,7 @@ class PushCalls {
         AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
     }catch(_){}
     try{
-      await Firebase.initializeApp(options:const FirebaseOptions(
-        apiKey:'AIzaSyBhbJ4Ajag1xV81bHxlq7Pf_XoKtRxTu6s',
-        appId:'1:210706722646:web:d5d042c1702f3a9cdb30f7',
-        messagingSenderId:'210706722646',projectId:'middleschools-9e524'));
+      await Firebase.initializeApp(); // native google-services.json Android config; web options mismatched the Android app id
       final msg=FirebaseMessaging.instance;
       await msg.requestPermission(alert:true,badge:true,sound:true);
       final token=await msg.getToken();
