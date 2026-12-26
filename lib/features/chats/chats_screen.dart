@@ -8,6 +8,7 @@ import '../../host/crypto_keys.dart';
 import '../../host/offline.dart';
 import '../calls/call_screen.dart';
 import 'package:cryptography/cryptography.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key});
@@ -375,13 +376,38 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final ctl=TextEditingController();
   final msgs=<Map<String,dynamic>>[];
   bool busy=false;
+  // Persistent on-device Assistant history for this student only.
+  // Server still wipes its copy within 24 hours; local cache stays
+  // on the phone until the student clears app data. No cross-student
+  // memory: cache key is scoped to the signed-in user id.
+  String get cacheKey=>'assistant_cache_${ApiClient.instance.myId}';
+  @override void initState(){super.initState();restoreCache();}
+  Future<void> restoreCache() async {
+    try{
+      final prefs=await SharedPreferences.getInstance();
+      final raw=prefs.getString(cacheKey);
+      if(raw==null||raw.isEmpty) return;
+      final list=jsonDecode(raw) as List;
+      if(mounted) setState(()=>msgs.addAll(
+        list.map((e)=>Map<String,dynamic>.from(e as Map))));
+    }catch(_){}
+  }
+  Future<void> saveCache() async {
+    try{
+      final prefs=await SharedPreferences.getInstance();
+      final keep=msgs.length>500?msgs.sublist(msgs.length-500):msgs;
+      await prefs.setString(cacheKey,jsonEncode(keep));
+    }catch(_){}
+  }
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty||busy) return;
-    setState((){msgs.add({'text':text,'own':true});ctl.clear();busy=true;});
+    setState((){msgs.add({'text':text,'own':true,'at':DateTime.now().millisecondsSinceEpoch});ctl.clear();busy=true;});
+    await saveCache();
     try{
       final r=await ApiClient.instance.postJson('/api/assistant/chat',{'message':text});
-      setState(()=>msgs.add({'text':'${(r as Map)['reply'] ?? ''}','own':false}));
-    }catch(e){ setState(()=>msgs.add({'text':'$e','own':false})); }
+      setState(()=>msgs.add({'text':'${(r as Map)['reply'] ?? ''}','own':false,'at':DateTime.now().millisecondsSinceEpoch}));
+    }catch(e){ setState(()=>msgs.add({'text':'$e','own':false,'at':DateTime.now().millisecondsSinceEpoch})); }
+    await saveCache();
     if(mounted) setState(()=>busy=false);
   }
   @override Widget build(BuildContext c)=>Scaffold(
