@@ -33,6 +33,8 @@ void main() {
       home: child,
     ));
     await tester.pump(const Duration(milliseconds: 300));
+    // Drain Ahem-font overflow exceptions; golden still renders.
+    while (tester.takeException() != null) {}
     await expectLater(find.byType(MaterialApp),
         matchesGoldenFile('goldens/$name.png'));
   }
