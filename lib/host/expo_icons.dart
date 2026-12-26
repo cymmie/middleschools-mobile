@@ -54,6 +54,7 @@ class ExpoIcons {
   static const chat_bubble = IconData(60178, fontFamily: 'Ionicons'); // chatbubble
   static const chat_bubble_outline = IconData(60182, fontFamily: 'Ionicons'); // chatbubble-outline
   static const chat_bubble_outline_rounded = IconData(60182, fontFamily: 'Ionicons'); // chatbubble-outline
+  static const chatbubble_ellipses = IconData(60179, fontFamily: 'Ionicons'); // chatbubble-ellipses
   static const chatbubble_ellipses_outline = IconData(60180, fontFamily: 'Ionicons'); // chatbubble-ellipses-outline
   static const chatbubbles = IconData(60184, fontFamily: 'Ionicons'); // chatbubbles
   static const chatbubbles_outline = IconData(60185, fontFamily: 'Ionicons'); // chatbubbles-outline
