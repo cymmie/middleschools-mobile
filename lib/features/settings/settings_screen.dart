@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../menu/menu_screens.dart';
 
 class SettingsScreen extends StatefulWidget {
   final VoidCallback onSignedOut;
@@ -151,6 +152,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         await settings.cycleTheme(); if(mounted) setState((){});
       }),
       gap(),
+      row(Icons.workspace_premium_outlined,'MiddleSchools Premium',
+        premium?'Premium active - blue badge, calls & stickers'
+          :'Blue badge, calls & stickers - ₦1,000 / 30 days',(){
+        Navigator.push(c,MaterialPageRoute(builder:(_)=>const PremiumScreen()));
+      },color:MsColors.yellow),
+      gap(),
       row(Icons.lock_outline,'Change Password','Update your account password',
         changePassword,color:MsColors.green),
       gap(),
@@ -208,7 +215,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(54),
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)))),
       const SizedBox(height:18),
-      const Center(child:Text('MiddleSchools\nVersion 0.3.5',textAlign:TextAlign.center,
+      const Center(child:Text('MiddleSchools\nVersion 0.3.8',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:12))),
     ]));
   }

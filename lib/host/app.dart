@@ -12,6 +12,7 @@ import '../features/class/class_screen.dart';
 import '../features/create_post/create_post_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/menu/menu_screens.dart';
+import '../features/giveaway/giveaway_screen.dart';
 import '../features/notifications/notifications_screen.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/school/school_screen.dart';
@@ -113,8 +114,7 @@ class _HostShellState extends State<HostShell> {
     item(Icons.bookmark_outline,'Saved and Study Library',()=>go(const GenericListScreen(
       title:'Saved and Study Library',path:'/api/saved',listKey:'posts',emptyText:'No saved posts yet.'))),
     item(Icons.person_add_alt_outlined,'Invite Friends',()=>go(const InviteScreen()),color:MsColors.green),
-    item(Icons.card_giftcard_outlined,'Weekly Giveaway',()=>go(const GenericListScreen(
-      title:'Weekly Giveaway',path:'/api/giveaway',listKey:'board',emptyText:'Giveaway starts at launch.')),color:MsColors.red,isNew:true),
+    item(Icons.card_giftcard_outlined,'Weekly Giveaway',()=>go(const GiveawayScreen()),color:MsColors.red,isNew:true),
     item(Icons.settings_outlined,'Settings',()=>go(SettingsScreen(onSignedOut:widget.onSignedOut))),
     ListTile(dense:true,
       leading:Container(width:38,height:38,decoration:BoxDecoration(
@@ -132,7 +132,7 @@ class _HostShellState extends State<HostShell> {
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.7',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.8',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])

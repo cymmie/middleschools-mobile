@@ -52,6 +52,10 @@ class _PostCardState extends State<PostCard> {
       (Icons.copy,'Copy text',()=>copyText(context,text)),
       (Icons.bookmark_outline,'Save',()=>act(()=>ApiClient.instance.postJson('/api/save/$id'),'Saved')),
       (Icons.share_outlined,'Copy share link',()=>copyText(context,'${ApiClient.base}/p/$id')),
+      (Icons.workspace_premium_outlined,'MiddleSchools Premium',() async {
+        await Navigator.push(context,MaterialPageRoute(
+          builder:(_)=>const PremiumScreen()));
+      }),
       if (own) (Icons.campaign_outlined,'Promote post',() async {
         await Navigator.push(context,MaterialPageRoute(
           builder:(_)=>PromoteScreen(postId:id)));
