@@ -9,6 +9,73 @@ import '../../host/offline.dart';
 import '../calls/call_screen.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+
+/// Chat media attach: picture, video, file or camera. Uploads to R2
+/// through backend, then the media reference travels inside the
+/// encrypted message text so only chat members can read it.
+typedef PickedMedia=({String path,String name,String mime,String kind});
+Future<PickedMedia?> pickChatMedia(BuildContext c) async {
+  final choice=await showModalBottomSheet<String>(context:c,showDragHandle:true,
+    builder:(sheet)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(leading:const Icon(Icons.photo_outlined),title:const Text('Picture'),
+        onTap:()=>Navigator.pop(sheet,'picture')),
+      ListTile(leading:const Icon(Icons.videocam_outlined),title:const Text('Video'),
+        onTap:()=>Navigator.pop(sheet,'video')),
+      ListTile(leading:const Icon(Icons.attach_file),title:const Text('File'),
+        onTap:()=>Navigator.pop(sheet,'file')),
+      ListTile(leading:const Icon(Icons.camera_alt_outlined),title:const Text('Camera'),
+        onTap:()=>Navigator.pop(sheet,'camera')),
+    ])));
+  if(choice==null) return null;
+  if(choice=='file'){
+    final r=await FilePicker.platform.pickFiles();
+    final f=r?.files.single; if(f==null||f.path==null) return null;
+    final ext=(f.extension??'').toLowerCase();
+    final mime=ext=='pdf'?'application/pdf':ext=='mp4'?'video/mp4'
+      :(ext=='jpg'||ext=='jpeg')?'image/jpeg':ext=='png'?'image/png':'application/octet-stream';
+    return (path:f.path!,name:f.name,mime:mime,kind:'file');
+  }
+  final picker=ImagePicker();
+  final f=choice=='video'
+    ? await picker.pickVideo(source:ImageSource.gallery)
+    : await picker.pickImage(source:choice=='camera'?ImageSource.camera:ImageSource.gallery,imageQuality:85);
+  if(f==null) return null;
+  return (path:f.path,name:f.name,
+    mime:f.mimeType??(choice=='video'?'video/mp4':'image/jpeg'),
+    kind:choice=='video'?'video':'image');
+}
+String mediaMarker(Map<String,dynamic> up,PickedMedia m){
+  final url='${up['url'] ?? up['key'] ?? ''}';
+  return 'MS_MEDIA:${jsonEncode({'url':url,'kind':m.kind,'name':m.name,'mime':m.mime})}';
+}
+Widget mediaBubble(BuildContext c,String plain,bool own){
+  if(!plain.startsWith('MS_MEDIA:')) return SelectableText(plain,
+    style:TextStyle(color:own?Colors.white:MsColors.black));
+  try{
+    final m=Map<String,dynamic>.from(jsonDecode(plain.substring(9)) as Map);
+    final url=ApiClient.instance.mediaUrl(m['url']);
+    final kind='${m['kind']}';
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      if(kind=='image'&&url.isNotEmpty) ClipRRect(borderRadius:BorderRadius.circular(12),
+        child:Image.network(url,width:220,fit:BoxFit.cover,
+          errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))),
+      ListTile(contentPadding:EdgeInsets.zero,dense:true,
+        leading:Icon(kind=='video'?Icons.play_circle_outline
+          :kind=='image'?Icons.photo_outlined:Icons.insert_drive_file_outlined,
+          color:own?Colors.white:MsColors.black),
+        title:Text('${m['name'] ?? kind}',style:TextStyle(color:own?Colors.white:MsColors.black)),
+        subtitle:Text('Tap to open',style:TextStyle(color:own?Colors.white60:MsColors.muted)),
+        onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication)),
+    ]);
+  }catch(_){ return SelectableText(plain,style:TextStyle(color:own?Colors.white:MsColors.black)); }
+}
+Widget attachButton(BuildContext c,Future<void> Function() onTap)=>IconButton(
+  icon:const Icon(Icons.attach_file),tooltip:'Attach picture, video or file',
+  onPressed:()=>onTap());
 
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key});
@@ -166,6 +233,21 @@ class _DmScreenState extends State<DmScreen> {
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
   }
+  Future<void> sendMedia() async {
+    final m=await pickChatMedia(context); if(m==null||sending) return;
+    if(peerPub==null){ if(mounted) snack(context,'This student has not opened encrypted chat yet.'); return; }
+    setState(()=>sending=true);
+    try{
+      final up=await ApiClient.instance.uploadMedia(m.path,'chat',m.mime);
+      final key=await KeyService.instance.sharedWith(peerPub!);
+      final enc=await KeyService.instance.encryptText(key,mediaMarker(up,m));
+      await ApiClient.instance.postJson('/api/messages',{'to':widget.userId,
+        'ciphertext':enc['ciphertext'],'iv':enc['iv'],
+        'senderPublicKey':KeyService.instance.pubJson,'recipientPublicKey':peerPub});
+      await load();
+    }catch(e){ if(mounted) snack(context,'$e'); }
+    if(mounted) setState(()=>sending=false);
+  }
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(title:Text(widget.name,style:const TextStyle(fontWeight:FontWeight.w800)),
       actions:[
@@ -207,12 +289,13 @@ class _DmScreenState extends State<DmScreen> {
                           Flexible(child:Text('Message unavailable, restoring in a moment',
                             style:TextStyle(color:own?Colors.white:MsColors.black)))])
                       : Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
-                          SelectableText(plain,style:TextStyle(color:own?Colors.white:MsColors.black)),
+                          mediaBubble(c,plain,own),
                           Text('${timeAgo(m['createdAt'])} ${own?(m['status']??''):''}',
                             style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:11)),
                         ]))));
             })]))),
       SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+        attachButton(c,sendMedia),
         Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Message'),
           onSubmitted:(_)=>send())),
         const SizedBox(width:8),
@@ -329,6 +412,17 @@ class _GroupScreenState extends State<GroupScreen> {
       ctl.clear(); await load();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
+  Future<void> sendMedia() async {
+    final m=await pickChatMedia(context); if(m==null) return;
+    if(groupKey==null){ if(mounted) snack(context,note??'Group key restoring in a moment.'); return; }
+    try{
+      final up=await ApiClient.instance.uploadMedia(m.path,'chat',m.mime);
+      final enc=await KeyService.instance.encryptText(groupKey!,mediaMarker(up,m));
+      await ApiClient.instance.postJson('/api/groups/${widget.groupId}/messages',
+        {'ciphertext':enc['ciphertext'],'iv':enc['iv']});
+      await load();
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(title:Text(widget.name,style:const TextStyle(fontWeight:FontWeight.w800)),
       actions:[IconButton(icon:const Icon(Icons.call_outlined),tooltip:'Group call (Premium)',
@@ -355,10 +449,11 @@ class _GroupScreenState extends State<GroupScreen> {
                       const Icon(Icons.schedule,size:15,color:MsColors.muted),const SizedBox(width:6),
                       Flexible(child:Text('Message unavailable, restoring in a moment',
                         style:TextStyle(color:own?Colors.white:MsColors.black)))])
-                    else SelectableText(plain,style:TextStyle(color:own?Colors.white:MsColors.black)),
+                    else mediaBubble(c,plain,own),
                   ])));
             })]))),
       SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+        attachButton(c,sendMedia),
         Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Message group'),
           onSubmitted:(_)=>send())),
         const SizedBox(width:8),
@@ -410,6 +505,24 @@ class _AssistantScreenState extends State<AssistantScreen> {
     await saveCache();
     if(mounted) setState(()=>busy=false);
   }
+  Future<void> sendMedia() async {
+    final m=await pickChatMedia(context); if(m==null||busy) return;
+    setState(()=>busy=true);
+    try{
+      final up=await ApiClient.instance.uploadMedia(m.path,'assistant',m.mime);
+      final marker=mediaMarker(up,m);
+      setState(()=>msgs.add({'text':marker,'own':true,'at':DateTime.now().millisecondsSinceEpoch}));
+      await saveCache();
+      final url=ApiClient.instance.mediaUrl(up['url'] ?? up['key']);
+      final r=await ApiClient.instance.postJson('/api/assistant/chat',
+        {'message':'Please help with this ${m.kind} for my schoolwork: $url'});
+      setState(()=>msgs.add({'text':'${(r as Map)['reply'] ?? ''}','own':false,
+        'at':DateTime.now().millisecondsSinceEpoch}));
+    }catch(e){ setState(()=>msgs.add({'text':'$e','own':false,
+      'at':DateTime.now().millisecondsSinceEpoch})); }
+    await saveCache();
+    if(mounted) setState(()=>busy=false);
+  }
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(title:const Text('Assistant',style:TextStyle(fontWeight:FontWeight.w800))),
     body:Column(children:[
@@ -424,10 +537,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.82),
                 decoration:BoxDecoration(color:m['own']==true?MsColors.black:MsColors.grey,
                   borderRadius:BorderRadius.circular(16)),
-                child:SelectableText('${m['text']}',
-                  style:TextStyle(color:m['own']==true?Colors.white:MsColors.black))))])),
+                child:mediaBubble(c,'${m['text']}',m['own']==true))))])),
       if(busy) const LinearProgressIndicator(color:MsColors.yellow),
       SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+        attachButton(c,sendMedia),
         Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Ask Assistant'),
           onSubmitted:(_)=>send())),
         const SizedBox(width:8),
