@@ -80,12 +80,12 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
             const SizedBox(width:16),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               const Text('Three winners.',style:TextStyle(color:Colors.white,
-                fontSize:31,fontWeight:FontWeight.w900,height:1.1)),
+                fontSize:29,fontWeight:FontWeight.w900,height:1.1)),
               RichText(text:const TextSpan(children:[
-                TextSpan(text:'\u20a6200 ',style:TextStyle(color:MsColors.yellow,
-                  fontSize:31,fontWeight:FontWeight.w900)),
-                TextSpan(text:'each.',style:TextStyle(color:Colors.white,
-                  fontSize:31,fontWeight:FontWeight.w900)),
+                TextSpan(text:'\u20a6200 ',style:TextStyle(color:MsColors.yellow,fontFamily:'Nunito',
+                  fontSize:29,fontWeight:FontWeight.w900)),
+                TextSpan(text:'each.',style:TextStyle(color:Colors.white,fontFamily:'Nunito',
+                  fontSize:29,fontWeight:FontWeight.w900)),
               ])),
               const SizedBox(height:8),
               const Text('Picked from the Top 20 every week.',
