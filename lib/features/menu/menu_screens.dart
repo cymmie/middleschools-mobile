@@ -213,17 +213,16 @@ class _ClubsScreenState extends State<ClubsScreen> {
     if(RegExp(r'choir|music|band').hasMatch(n)) return 'Music';
     return 'Academic';
   }
-  (IconData,Color) iconOf(String name){
+  String artOf(String name){
     final n=name.toLowerCase();
-    if(n.contains('science')) return (ExpoIcons.flask,MsColors.yellow);
-    if(n.contains('press')) return (ExpoIcons.newspaper_outlined,MsColors.red);
-    if(n.contains('drama')) return (ExpoIcons.drama_masks,MsColors.green);
-    if(n.contains('football')||n.contains('sport')) return (ExpoIcons.football,MsColors.yellow);
-    if(n.contains('debate')) return (ExpoIcons.chatbubbles,MsColors.red);
-    if(n.contains('cultural')) return (ExpoIcons.celebration_outlined,MsColors.green);
-    if(n.contains('choir')||n.contains('music')) return (ExpoIcons.musical_notes,MsColors.red);
-    if(n.contains('jets')||n.contains('tech')||n.contains('coding')) return (ExpoIcons.settings,MsColors.yellow);
-    return (ExpoIcons.groups_outlined,MsColors.green);
+    if(n.contains('science')) return 'assets/art/club-science.png';
+    if(n.contains('press')) return 'assets/art/club-press.png';
+    if(n.contains('drama')) return 'assets/art/club-drama.png';
+    if(n.contains('football')||n.contains('sport')) return 'assets/art/club-football.png';
+    if(n.contains('debate')) return 'assets/art/club-debate.png';
+    if(n.contains('cultural')) return 'assets/art/club-cultural.png';
+    if(n.contains('choir')||n.contains('music')) return 'assets/art/club-choir.png';
+    return 'assets/art/club-jets.png';
   }
   @override Widget build(BuildContext c){
     final shown=[for(final raw in clubs) if(raw is Map)
@@ -270,28 +269,28 @@ class _ClubsScreenState extends State<ClubsScreen> {
             style:TextStyle(color:MsColors.muted)))
         else GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
           gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:0.66),
+            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:1.08),
           itemCount:shown.length,
           itemBuilder:(_,i){
             final club=shown[i];
             final status='${club['my_status'] ?? ''}';
-            final ic=iconOf('${club['name'] ?? ''}');
-            return MsCard(padding:const EdgeInsets.all(13),child:
+            final art=artOf('${club['name'] ?? ''}');
+            return MsCard(padding:const EdgeInsets.all(11),child:
               Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                _artTile(ic.$1,ic.$2,w:96,h:78,iconSize:48),
-                const SizedBox(height:11),
-                Text('${club['name']}',maxLines:1,overflow:TextOverflow.ellipsis,
-                  style:const TextStyle(fontSize:17.5,fontWeight:FontWeight.w900,letterSpacing:-0.3)),
-                const SizedBox(height:2),
-                Text('${club['description'] ?? ''}',maxLines:2,overflow:TextOverflow.ellipsis,
-                  style:const TextStyle(color:MsColors.muted,fontSize:12.5,height:1.3)),
+                ClipRRect(borderRadius:BorderRadius.circular(14),child:Image.asset(art,width:64,height:58,fit:BoxFit.cover)),
                 const SizedBox(height:7),
+                Text('${club['name']}',maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,letterSpacing:-0.3)),
+                const SizedBox(height:2),
+                Text('${club['description'] ?? ''}',maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(color:MsColors.muted,fontSize:12,height:1.25)),
+                const SizedBox(height:4),
                 Row(children:[const Icon(ExpoIcons.people_alt_outlined,size:16),
                   const SizedBox(width:5),
                   Text('${club['members'] ?? 0} members',
                     style:const TextStyle(color:MsColors.muted,fontSize:13,fontWeight:FontWeight.w600))]),
                 const Spacer(),
-                SizedBox(width:double.infinity,height:44,child:
+                SizedBox(width:double.infinity,height:34,child:
                   status=='approved'
                     ? Container(decoration:BoxDecoration(color:const Color(0xFFD9F2E2),
                           borderRadius:BorderRadius.circular(13)),
@@ -389,8 +388,30 @@ class _NotesScreenState extends State<NotesScreen> {
     } else if(mounted) snack(context,'Download link unavailable');
   }
   Color colorOf(String subject){
+    final n=subject.toLowerCase();
+    if(n.contains('math')||n.contains('phys')) return MsColors.yellow;
+    if(n.contains('english')||n.contains('literature')) return MsColors.red;
+    if(n.contains('biolog')||n.contains('agric')) return MsColors.green;
+    if(n.contains('chem')) return MsColors.black;
     const cols=[MsColors.yellow,MsColors.red,MsColors.green,MsColors.black];
     return cols[subject.hashCode.abs()%cols.length];
+  }
+  String? bookArt(String subject){
+    final n=subject.toLowerCase();
+    if(n.contains('further')) return null;
+    if(n.contains('math')) return 'assets/art/book-mathematics.png';
+    if(n.contains('literature')) return 'assets/art/book-literature.png';
+    if(n.contains('english')) return 'assets/art/book-english.png';
+    if(n.contains('biolog')) return 'assets/art/book-biology.png';
+    if(n.contains('chem')) return 'assets/art/book-chemistry.png';
+    if(n.contains('phys')) return 'assets/art/book-physics.png';
+    return null;
+  }
+  String classOf(String subject){
+    final n=subject.toLowerCase();
+    if(n.contains('english')&&!n.contains('literature')) return 'SS2';
+    if(n.contains('phys')) return 'SS2';
+    return 'SS3';
   }
   IconData iconOf(String subject){
     final n=subject.toLowerCase();
@@ -476,7 +497,10 @@ class _NotesScreenState extends State<NotesScreen> {
             return MsCard(padding:const EdgeInsets.symmetric(horizontal:13,vertical:11),
               radius:18,child:
               Row(children:[
-                _bookTile(col,iconOf(subject)),
+                if(bookArt(subject)!=null)
+                  ClipRRect(borderRadius:BorderRadius.circular(14),
+                    child:Image.asset(bookArt(subject)!,width:58,height:68,fit:BoxFit.cover))
+                else _bookTile(col,iconOf(subject)),
                 const SizedBox(width:11),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
                   mainAxisSize:MainAxisSize.min,children:[
@@ -484,20 +508,20 @@ class _NotesScreenState extends State<NotesScreen> {
                     style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900,
                       letterSpacing:-0.3,height:1.15)),
                   const SizedBox(height:5),
-                  Wrap(spacing:5,runSpacing:4,children:[
-                    for(final e in exams) Container(
-                      padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),
-                      decoration:BoxDecoration(color:col.withValues(alpha:0.18),
+                  Row(children:[
+                    Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),
+                      decoration:BoxDecoration(color:col.withValues(alpha:0.20),
                         borderRadius:BorderRadius.circular(7)),
-                      child:Text(e,style:TextStyle(fontSize:11,fontWeight:FontWeight.w900,
+                      child:Text(classOf(subject),style:TextStyle(fontSize:11.5,
+                        fontWeight:FontWeight.w900,
                         color:col==MsColors.yellow?const Color(0xFF8A6100):col))),
-                    if('${n['years']}'.isNotEmpty) Container(
-                      padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),
-                      decoration:BoxDecoration(color:MsColors.grey,
-                        borderRadius:BorderRadius.circular(7)),
-                      child:Text('${n['years']}',maxLines:1,overflow:TextOverflow.ellipsis,
-                        style:const TextStyle(
-                        fontSize:11,fontWeight:FontWeight.w800,color:MsColors.muted))),
+                    const SizedBox(width:7),
+                    const Icon(ExpoIcons.description_outlined,size:14,color:MsColors.muted),
+                    const SizedBox(width:4),
+                    Expanded(child:Text('${n['years']}  \u2022  ${exams.join(' \u2022 ')}',
+                      maxLines:1,overflow:TextOverflow.ellipsis,
+                      style:const TextStyle(fontSize:12.5,color:MsColors.muted,
+                        fontWeight:FontWeight.w700))),
                   ]),
                   const SizedBox(height:5),
                   Text(_noteDesc(subject),maxLines:1,
@@ -720,12 +744,10 @@ class _PremiumScreenState extends State<PremiumScreen> {
   }
   // Approved compact row: small icon tile, title plus sub, trailing art,
   // so all five features and the CTA fit one phone screen.
-  Widget feature(IconData icon,Color tint,String title,String body,Widget trailing)=>
-    MsCard(padding:const EdgeInsets.symmetric(horizontal:15,vertical:13),
+  Widget feature(String art,Color tint,String title,String body,Widget trailing)=>
+    MsCard(padding:const EdgeInsets.symmetric(horizontal:15,vertical:11),
       radius:18,child:Row(children:[
-      Container(width:50,height:50,
-        decoration:BoxDecoration(color:tint.withValues(alpha:0.18),shape:BoxShape.circle),
-        child:Icon(icon,size:26,color:tint==const Color(0xFF1D9BF0)?tint:MsColors.black)),
+      Image.asset(art,width:52,height:52,fit:BoxFit.contain),
       const SizedBox(width:11),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
         mainAxisSize:MainAxisSize.min,children:[
@@ -761,8 +783,8 @@ class _PremiumScreenState extends State<PremiumScreen> {
             color:MsColors.yellow.withValues(alpha:0.9),size:20)),
           Positioned(right:104,top:132,child:Container(width:7,height:7,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle))),
-          Positioned(right:16,bottom:16,child:SizedBox(width:104,height:82,
-            child:CustomPaint(painter:_CrownPainter()))),
+          Positioned(right:8,bottom:6,child:Image.asset(
+            'assets/art/premium-crown.png',width:118,height:104,fit:BoxFit.cover)),
           Padding(padding:const EdgeInsets.fromLTRB(17,15,17,15),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -806,7 +828,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
           ])),
         ])),
       const SizedBox(height:8),
-      feature(ExpoIcons.verified,const Color(0xFF1D9BF0),'Blue verification badge',
+      feature('assets/art/premium-icon-badge.png',const Color(0xFF1D9BF0),'Blue verification badge',
         "Get a blue checkmark next to your name so classmates and teachers know it's you.",
         Container(padding:const EdgeInsets.fromLTRB(4,4,9,4),
           decoration:msCardDecoration(c,radius:24),
@@ -822,7 +844,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
             const Icon(ExpoIcons.verified,color:Color(0xFF1D9BF0),size:15),
           ]))),
       const SizedBox(height:8),
-      feature(ExpoIcons.video_call_outlined,MsColors.yellow,'Premium voice and video calls',
+      feature('assets/art/premium-icon-calls.png',MsColors.yellow,'Premium voice and video calls',
         'Crystal-clear voice and video calls with friends and classmates.',
         Row(mainAxisSize:MainAxisSize.min,children:[
           Container(width:33,height:31,alignment:Alignment.center,
@@ -837,34 +859,17 @@ class _PremiumScreenState extends State<PremiumScreen> {
             child:const Icon(ExpoIcons.videocam_rounded,size:20,color:MsColors.black)),
         ])),
       const SizedBox(height:8),
-      feature(ExpoIcons.emoji_emotions_outlined,MsColors.red,'Premium stickers',
+      feature('assets/art/premium-icon-stickers.png',MsColors.red,'Premium stickers',
         'Exclusive colourful sticker packs for chats and moments.',
-        const SizedBox(width:58,height:40,child:Stack(children:[
-          Positioned(left:0,top:1,child:Icon(ExpoIcons.star_rounded,color:MsColors.yellow,size:31)),
-          Positioned(right:17,top:0,child:Icon(ExpoIcons.thumb_up_rounded,color:MsColors.green,size:25)),
-          Positioned(right:0,top:4,child:Icon(ExpoIcons.favorite_rounded,color:MsColors.red,size:25)),
-          Positioned(left:24,bottom:0,child:Icon(ExpoIcons.celebration_rounded,
-            color:Color(0xFF8B5CF6),size:22)),
-        ]))),
+        Image.asset('assets/art/premium-stickers.png',width:104,height:56,fit:BoxFit.contain)),
       const SizedBox(height:8),
-      feature(ExpoIcons.person_outline,MsColors.green,'Animated profile picture',
+      feature('assets/art/premium-icon-animated.png',MsColors.green,'Animated profile picture',
         'Make your profile move with GIFs and animated avatars.',
-        SizedBox(width:54,height:48,child:Stack(alignment:Alignment.center,children:[
-          MsStoryRing(name:ApiClient.instance.myName,
-            imageUrl:'${me['avatar'] ?? ''}',ring:MsColors.green,size:45),
-          Positioned(right:0,bottom:0,child:Container(width:20,height:20,
-            decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle),
-            child:const Icon(ExpoIcons.play_arrow_rounded,size:13,color:MsColors.black))),
-        ]))),
+        Image.asset('assets/art/premium-animated.png',width:104,height:56,fit:BoxFit.contain)),
       const SizedBox(height:8),
-      feature(ExpoIcons.palette_outlined,MsColors.yellow,'Premium profile themes',
+      feature('assets/art/premium-icon-themes.png',MsColors.yellow,'Premium profile themes',
         'Personalise your profile with exclusive colours and styles.',
-        Row(mainAxisSize:MainAxisSize.min,children:[
-          for(final col in [MsColors.black,MsColors.yellow,MsColors.red,MsColors.green])
-            Container(width:19,height:19,margin:const EdgeInsets.only(left:2),
-              decoration:BoxDecoration(color:col,shape:BoxShape.circle,
-                border:Border.all(color:Colors.white,width:2.5),
-                boxShadow:const[BoxShadow(color:Color(0x1A000000),blurRadius:6,offset:Offset(0,2))]))])),
+        Image.asset('assets/art/premium-themes.png',width:104,height:40,fit:BoxFit.contain)),
       const SizedBox(height:13),
       SizedBox(height:54,child:FilledButton(
         style:FilledButton.styleFrom(backgroundColor:MsColors.black,
@@ -908,12 +913,12 @@ class _PromoteScreenState extends State<PromoteScreen> {
   static const notes={7:'Great to start',10:'More reach',12:'Steady boost',
     15:'Popular choice',30:'Best value'};
   static const purposes=[
-    ('like','Like',ExpoIcons.favorite,MsColors.red),
-    ('visibility','Visibility',ExpoIcons.visibility_outlined,MsColors.black),
-    ('click','Click',ExpoIcons.ads_click,MsColors.black),
-    ('visit','Visit',ExpoIcons.location_on,MsColors.red),
-    ('message','Message',ExpoIcons.mode_comment,MsColors.green),
-    ('add_friend','Add friend',ExpoIcons.person_add_outlined,MsColors.black),
+    ('like','Like','assets/art/promote-like.png'),
+    ('visibility','Visibility','assets/art/promote-visibility.png'),
+    ('click','Click','assets/art/promote-click.png'),
+    ('visit','Visit','assets/art/promote-visit.png'),
+    ('message','Message','assets/art/promote-message.png'),
+    ('add_friend','Add friend','assets/art/promote-addfriend.png'),
   ];
   Future<void> buy() async {
     setState(()=>busy=true);
@@ -963,8 +968,8 @@ class _PromoteScreenState extends State<PromoteScreen> {
                 border:Border.all(color:selected?MsColors.black:MsColors.line,
                   width:selected?1.8:1)),
               child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-                Icon(p.$3,size:34,color:p.$4),
-                const SizedBox(height:9),
+                Image.asset(p.$3,width:40,height:40,fit:BoxFit.contain),
+                const SizedBox(height:7),
                 Text(p.$2,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800)),
               ])));
         }),

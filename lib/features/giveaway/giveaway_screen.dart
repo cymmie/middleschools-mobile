@@ -76,11 +76,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           Padding(padding:const EdgeInsets.all(20),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Container(width:84,height:84,alignment:Alignment.center,
-              decoration:BoxDecoration(color:Colors.white.withValues(alpha:0.08),
-                borderRadius:BorderRadius.circular(22),
-                border:Border.all(color:Colors.white24)),
-              child:const Icon(ExpoIcons.card_giftcard_rounded,size:58,color:Colors.white)),
+            Image.asset('assets/art/giveaway-gift.png',width:88,height:88,fit:BoxFit.cover),
             const SizedBox(width:16),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               const Text('Three winners.',style:TextStyle(color:Colors.white,
@@ -110,9 +106,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           borderRadius:BorderRadius.circular(18),
           boxShadow:const[BoxShadow(color:Color(0x33FFC531),blurRadius:18,offset:Offset(0,8))]),
         child:Row(children:[
-          Container(width:42,height:42,
-            decoration:const BoxDecoration(color:Colors.white,shape:BoxShape.circle),
-            child:const Icon(ExpoIcons.rocket_launch_outlined,size:23)),
+          Image.asset('assets/art/giveaway-rocket.png',width:44,height:44,fit:BoxFit.contain),
           const SizedBox(width:12),
           const Expanded(child:Text('Starts at launch.',
             style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:MsColors.black))),
@@ -155,18 +149,9 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
               Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:12),
                 child:Row(children:[
                   SizedBox(width:38,child:rank<=3
-                    ? Column(mainAxisSize:MainAxisSize.min,children:[
-                        Container(width:34,height:34,alignment:Alignment.center,
-                          decoration:BoxDecoration(color:rankColor(rank),shape:BoxShape.circle,
-                            boxShadow:const[BoxShadow(color:Color(0x26000000),
-                              blurRadius:8,offset:Offset(0,3))]),
-                          child:const Icon(ExpoIcons.star_rounded,color:Colors.white,size:20)),
-                        Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-                          Container(width:7,height:11,color:rankColor(rank)),
-                          const SizedBox(width:3),
-                          Container(width:7,height:11,color:rankColor(rank)),
-                        ]),
-                      ])
+                    ? Image.asset(rank==1?'assets/art/medal-gold.png'
+                        :rank==2?'assets/art/medal-red.png':'assets/art/medal-green.png',
+                        width:34,height:44,fit:BoxFit.contain)
                     : Text('$rank',textAlign:TextAlign.center,
                         style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
                   const SizedBox(width:8),
