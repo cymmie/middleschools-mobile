@@ -1,4 +1,7 @@
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/host/theme.dart';
 import 'package:middleschools/host/widgets.dart';
@@ -18,6 +21,20 @@ import 'package:middleschools/features/chats/chats_screen.dart';
 void main() {
   // Test font (Ahem) is far wider than Roboto on phones; overflow
   // stripes in evidence renders are font artefacts, not layout proof.
+  setUpAll(() async {
+    final root = Platform.environment['FLUTTER_ROOT'] ?? '';
+    Future<void> load(String family, String file) async {
+      final f = File('$root/bin/cache/artifacts/material_fonts/$file');
+      if (!f.existsSync()) return;
+      final bytes = await f.readAsBytes();
+      final loader = FontLoader(family)
+        ..addFont(Future.value(ByteData.view(bytes.buffer)));
+      await loader.load();
+    }
+    await load('Roboto', 'Roboto-Regular.ttf');
+    await load('Roboto', 'Roboto-Bold.ttf');
+    await load('MaterialIcons', 'MaterialIcons-Regular.otf');
+  });
   final orig = FlutterError.onError;
   FlutterError.onError = (d) {
     if (d.toString().contains('overflowed')) return;
@@ -32,7 +49,7 @@ void main() {
       theme: msTheme(Brightness.light),
       home: child,
     ));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 900));
     // Drain Ahem-font overflow exceptions; golden still renders.
     while (tester.takeException() != null) {}
     await expectLater(find.byType(MaterialApp),
