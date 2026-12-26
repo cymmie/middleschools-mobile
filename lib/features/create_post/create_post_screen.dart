@@ -9,15 +9,23 @@ import '../../host/widgets.dart';
 /// backend. Polls are stored as Poll posts; votes are comments
 /// POLL_VOTE:<index> counted on the post card, using real backend.
 class CreatePostScreen extends StatefulWidget {
-  final String initialMode;
-  const CreatePostScreen({super.key,this.initialMode='post'});
+  final String initialMode; final String initialScope;
+  final String? initialType; final String initialText;
+  const CreatePostScreen({super.key,this.initialMode='post',
+    this.initialScope='home',this.initialType,this.initialText=''});
   @override State<CreatePostScreen> createState()=>_CreatePostScreenState();
 }
 class _CreatePostScreenState extends State<CreatePostScreen> {
-  final ctl=TextEditingController(); String scope='home'; bool busy=false;
+  final ctl=TextEditingController(); late String scope; bool busy=false; String postType='School Life';
   late String mode; XFile? media; String? mediaMime;
   final options=[TextEditingController(),TextEditingController()];
-  @override void initState(){super.initState();mode=widget.initialMode;}
+  @override void initState(){super.initState();mode=widget.initialMode;scope=widget.initialScope;ctl.text=widget.initialText;postType=widget.initialType ?? defaultType(scope);}
+  static String defaultType(String sc)=>sc=='school'?'Discussion':sc=='class'?'Class Discussion':'School Life';
+  static const typeOptions=<String,List<(String,String,String)>>{
+    'home':[('School Life','School life',''),('Study Group','Study group','Study group session - who is joining? '),('Achievement','Big news','Big news! '),('Question','Quick question','Quick question: ')],
+    'school':[('Announcement','Announcement','Announcement: '),('Achievement','Big news','Big news! '),('School News','School news','School news: '),('Event','Upcoming event','Upcoming event: '),('Activity','School activity','School activity: ')],
+    'class':[('Class Announcement','Announcement','Class announcement: '),('Assignment','Assignment','Assignment: '),('Lesson Update','Lesson update','Lesson update: '),('Study Material','Study material','Study material: '),('Question','Quick question','Quick question: ')],
+  };
   Future<void> pick(bool video) async {
     final picker=ImagePicker();
     final f=video?await picker.pickVideo(source:ImageSource.gallery)
@@ -46,7 +54,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         bodyText='POLL: $text\n${[for(var i=0;i<opts.length;i++)'${i+1}. ${opts[i]}'].join('\n')}';
       }
       final body={'text':bodyText,'scope':scope,
-        'type':mode=='story'?'Story':mode=='poll'?'Poll':'School Life',
+        'type':mode=='story'?'Story':mode=='poll'?'Poll':postType,
         if(imageKey!=null)'imageKey':imageKey};
       try{ await ApiClient.instance.postJson('/api/posts',body); }
       catch(e){ if(imageKey==null){ await Outbox.enqueue('/api/posts',body);
@@ -76,8 +84,15 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             items:const [DropdownMenuItem(value:'home',child:Text('Home')),
               DropdownMenuItem(value:'school',child:Text('School')),
               DropdownMenuItem(value:'class',child:Text('Class'))],
-            onChanged:(v)=>setState(()=>scope=v??'home')),
+            onChanged:(v)=>setState((){scope=v??'home';postType=defaultType(scope);})),
         ])]),
+      if(mode=='post') ...[const SizedBox(height:10),
+        Wrap(spacing:8,runSpacing:8,children:[
+          for(final t in typeOptions[scope]!)
+            ChoiceChip(label:Text(t.$2),selected:postType==t.$1,
+              onSelected:(_)=>setState((){postType=t.$1;
+                if(t.$3.isNotEmpty && ctl.text.trim().isEmpty) ctl.text=t.$3;})),
+        ])],
       const SizedBox(height:14),
       TextField(controller:ctl,maxLines:mode=='poll'?3:8,
         decoration:InputDecoration(hintText:mode=='poll'?'Ask a poll question':'What is happening at school?')),
