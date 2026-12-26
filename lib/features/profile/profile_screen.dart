@@ -87,7 +87,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child:Row(mainAxisSize:MainAxisSize.min,children:[
             const Icon(Icons.emoji_events,color:MsColors.yellow,size:15),SizedBox(width:5),
             Text('${u['class_level'] ?? u['classLevel'] ?? ''}',style:const TextStyle(color:Colors.white,
-              fontSize:11,fontWeight:FontWeight.w900)),const SizedBox(width:0)]),
+              fontSize:11,fontWeight:FontWeight.w900))])),
         ),
         Positioned(right:16,bottom:18,child:Material(color:Colors.white,
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
