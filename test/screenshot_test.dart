@@ -395,8 +395,45 @@ void main() {
     // MsLogo is an asset image: precache it (real async) so goldens
     // show the exact logo instead of an empty tile, then settle.
     final ctx = tester.element(find.byType(MaterialApp));
-    await tester.runAsync(() => precacheImage(
-        const AssetImage('assets/icon/icon-512.png'), ctx));
+    await tester.runAsync(() async {
+      await precacheImage(const AssetImage('assets/icon/icon-512.png'), ctx);
+      for (final img in const [
+        const AssetImage('assets/art/book-biology.png'),
+        const AssetImage('assets/art/book-chemistry.png'),
+        const AssetImage('assets/art/book-english.png'),
+        const AssetImage('assets/art/book-literature.png'),
+        const AssetImage('assets/art/book-mathematics.png'),
+        const AssetImage('assets/art/book-physics.png'),
+        const AssetImage('assets/art/club-choir.png'),
+        const AssetImage('assets/art/club-cultural.png'),
+        const AssetImage('assets/art/club-debate.png'),
+        const AssetImage('assets/art/club-drama.png'),
+        const AssetImage('assets/art/club-football.png'),
+        const AssetImage('assets/art/club-jets.png'),
+        const AssetImage('assets/art/club-press.png'),
+        const AssetImage('assets/art/club-science.png'),
+        const AssetImage('assets/art/giveaway-gift.png'),
+        const AssetImage('assets/art/giveaway-rocket.png'),
+        const AssetImage('assets/art/medal-gold.png'),
+        const AssetImage('assets/art/medal-green.png'),
+        const AssetImage('assets/art/medal-red.png'),
+        const AssetImage('assets/art/premium-animated.png'),
+        const AssetImage('assets/art/premium-crown.png'),
+        const AssetImage('assets/art/premium-icon-animated.png'),
+        const AssetImage('assets/art/premium-icon-badge.png'),
+        const AssetImage('assets/art/premium-icon-calls.png'),
+        const AssetImage('assets/art/premium-icon-stickers.png'),
+        const AssetImage('assets/art/premium-icon-themes.png'),
+        const AssetImage('assets/art/premium-stickers.png'),
+        const AssetImage('assets/art/premium-themes.png'),
+        const AssetImage('assets/art/promote-addfriend.png'),
+        const AssetImage('assets/art/promote-click.png'),
+        const AssetImage('assets/art/promote-like.png'),
+        const AssetImage('assets/art/promote-message.png'),
+        const AssetImage('assets/art/promote-visibility.png'),
+        const AssetImage('assets/art/promote-visit.png'),
+      ]) { await precacheImage(img, ctx); }
+    });
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 900));
     await tester.pump();
