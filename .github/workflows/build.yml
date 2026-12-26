@@ -51,6 +51,23 @@ jobs:
                   t=t.replace('android {','android {\n    lint { checkReleaseBuilds = false; abortOnError = false }',1)
               f.write_text(t)
           PYEOF
+          root=pathlib.Path('android/build.gradle.kts')
+          if root.exists():
+              x=root.read_text()
+              if 'forceCompileSdk36' not in x:
+                  x += chr(10).join([
+                      '',
+                      '// forceCompileSdk36 plugins compile against 36',
+                      'subprojects {',
+                      '    afterEvaluate {',
+                      '        extensions.findByName("android")?.let { ext ->',
+                      '            try { ext.javaClass.methods.firstOrNull { it.name == "setCompileSdk" && it.parameterTypes.size == 1 }?.invoke(ext, 36) } catch (e: Exception) {}',
+                      '            try { ext.javaClass.getMethod("compileSdkVersion", Int::class.java).invoke(ext, 36) } catch (e: Exception) {}',
+                      '        }',
+                      '    }',
+                      '}',
+                      ''])
+                  root.write_text(x)
       - name: Android application id for Firebase
         run: |
           python3 - <<'PYEOF'
