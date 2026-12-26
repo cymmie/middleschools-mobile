@@ -620,28 +620,39 @@ class _AssistantScreenState extends State<AssistantScreen> {
     await saveCache();
     if(mounted) setState(()=>busy=false);
   }
-  @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('Assistant',style:TextStyle(fontWeight:FontWeight.w800))),
-    body:Column(children:[
-      Expanded(child: msgs.isEmpty
-        ? const Center(child:Padding(padding:EdgeInsets.all(24),child:Text(
-            'Ask a schoolwork question. Assistant explains step by step.',
-            textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted))))
-        : ListView(padding:const EdgeInsets.all(16),children:[
-            for(final m in msgs) Align(
-              alignment:m['own']==true?Alignment.centerRight:Alignment.centerLeft,
-              child:Container(margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(12),
-                constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.82),
-                decoration:BoxDecoration(color:m['own']==true?MsColors.black:MsColors.grey,
-                  borderRadius:BorderRadius.circular(16)),
-                child:mediaBubble(c,'${m['text']}',m['own']==true))]))),
-      if(busy) const LinearProgressIndicator(color:MsColors.yellow),
-      SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
-        attachButton(c,sendMedia),
-        Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Ask Assistant'),
-          onSubmitted:(_)=>send())),
-        const SizedBox(width:8),
-        FilledButton(onPressed:busy?null:send,child:const Text('Send')),
-      ]))),
-    ]));
+  @override Widget build(BuildContext c){
+    return Scaffold(
+      appBar:AppBar(title:const Text('Assistant',style:TextStyle(fontWeight:FontWeight.w800))),
+      body:Column(children:[
+        Expanded(child:msgs.isEmpty
+          ? const Center(child:Padding(padding:EdgeInsets.all(24),child:Text(
+              'Ask a schoolwork question. Assistant explains step by step.',
+              textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted))))
+          : ListView(padding:const EdgeInsets.all(16),children:[
+              for(final m in msgs)
+                Align(
+                  alignment:m['own']==true?Alignment.centerRight:Alignment.centerLeft,
+                  child:Container(
+                    margin:const EdgeInsets.only(bottom:10),
+                    padding:const EdgeInsets.all(12),
+                    constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.82),
+                    decoration:BoxDecoration(
+                      color:m['own']==true?MsColors.black:MsColors.grey,
+                      borderRadius:BorderRadius.circular(16)),
+                    child:mediaBubble(c,'${m['text']}',m['own']==true),
+                  ),
+                ),
+            ])),
+        if(busy) const LinearProgressIndicator(color:MsColors.yellow),
+        SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+          attachButton(c,sendMedia),
+          Expanded(child:TextField(controller:ctl,
+            decoration:const InputDecoration(hintText:'Ask Assistant'),
+            onSubmitted:(_)=>send())),
+          const SizedBox(width:8),
+          FilledButton(onPressed:busy?null:send,child:const Text('Send')),
+        ]))),
+      ]),
+    );
+  }
 }
