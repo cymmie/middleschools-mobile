@@ -81,10 +81,10 @@ Widget _filterChip(BuildContext c,String label,bool selected,Color dot,VoidCallb
             boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))])
         : msCardDecoration(c,radius:14),
       child:Row(mainAxisSize:MainAxisSize.min,children:[
-        Container(width:9,height:9,decoration:BoxDecoration(
+        Container(width:7,height:7,decoration:BoxDecoration(
           color:selected?MsColors.yellow:dot,shape:BoxShape.circle)),
-        const SizedBox(width:8),
-        Text(label,maxLines:1,style:TextStyle(fontWeight:FontWeight.w800,fontSize:expand?12.5:13,
+        const SizedBox(width:5),
+        Flexible(child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:FontWeight.w800,fontSize:expand?12:13,
           color:selected?Colors.white:(dark?Colors.white:MsColors.black))),
       ]))));
 }
