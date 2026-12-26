@@ -129,8 +129,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
                   child:Container(height:35,alignment:Alignment.center,
                     decoration:BoxDecoration(
                       color:tab==0?MsColors.black:Colors.transparent,
-                      borderRadius:BorderRadius.circular(19),
-                  child:Container(height:35
+                      borderRadius:BorderRadius.circular(19)),
+                    child:Text('Suggestions',style:TextStyle(
+                      fontWeight:FontWeight.w900,fontSize:13.5,
                       color:tab==0?Colors.white:MsColors.muted))))),
                 Expanded(child:InkWell(onTap:()=>setState(()=>tab=1),
                   borderRadius:BorderRadius.circular(19),
