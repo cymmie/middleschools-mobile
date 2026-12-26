@@ -34,6 +34,12 @@ void main() {
     await load('Roboto', 'Roboto-Regular.ttf');
     await load('Roboto', 'Roboto-Bold.ttf');
     await load('MaterialIcons', 'MaterialIcons-Regular.otf');
+    final nunito=File('assets/fonts/Nunito.ttf');
+    if(nunito.existsSync()){
+      final b=await nunito.readAsBytes();
+      final l=FontLoader('Nunito')..addFont(Future.value(ByteData.view(b.buffer)));
+      await l.load();
+    }
   });
   final orig = FlutterError.onError;
   FlutterError.onError = (d) {
@@ -67,10 +73,8 @@ void main() {
             Row(children: [
               for (final n in ['Your Story', 'Mercy', 'Nathan', 'Segz', 'Hannah'])
                 Expanded(child: Column(children: [
-                  Container(padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(shape: BoxShape.circle,
-                      border: Border.all(color: MsColors.yellow, width: 3)),
-                    child: MsAvatar(name: n, radius: 27)),
+MsStoryRing(name: n, size: 62,
+                    ring: const [MsColors.yellow,MsColors.red,MsColors.green][n.length % 3]),
                   const SizedBox(height: 6),
                   Text(n, style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w600)),

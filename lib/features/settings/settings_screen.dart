@@ -97,21 +97,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
   Widget row(IconData icon,String title,String sub,VoidCallback? onTap,
-      {Color? color,Widget? trailing,bool danger=false})=>Card(
-    color:danger?const Color(0xFFFFF1F1):null,
-    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),
-      side:BorderSide(color:danger?const Color(0xFFFFC9C9):MsColors.line)),
-    child:ListTile(
-      leading:Container(width:42,height:42,decoration:BoxDecoration(
-        color:(color??MsColors.yellow).withValues(alpha:0.25),
-        borderRadius:BorderRadius.circular(12)),
-        child:Icon(icon,color:danger?MsColors.red:MsColors.black,size:21)),
-      title:Text(title,style:TextStyle(fontWeight:FontWeight.w800,
-        color:danger?MsColors.red:null)),
-      subtitle:Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:12)),
-      trailing:trailing??const Icon(Icons.chevron_right,color:MsColors.muted),
-      onTap:onTap));
-  Widget gap()=>const SizedBox(height:10);
+      {Color? color,Widget? trailing,bool danger=false})=>InkWell(
+    onTap:onTap,
+    child:Padding(padding:const EdgeInsets.symmetric(horizontal:15,vertical:13),
+      child:Row(children:[
+        Container(width:44,height:44,decoration:BoxDecoration(
+          color:(color??MsColors.yellow).withValues(alpha:0.24),
+          borderRadius:BorderRadius.circular(13)),
+          child:Icon(icon,color:danger?MsColors.red:MsColors.black,size:22)),
+        const SizedBox(width:14),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(title,style:TextStyle(fontWeight:FontWeight.w900,fontSize:15.5,
+            color:danger?MsColors.red:null)),
+          const SizedBox(height:2),
+          Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
+        ])),
+        const SizedBox(width:8),
+        trailing??const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+      ])));
+  Widget divider()=>const Divider(height:1,indent:73,endIndent:15,color:MsColors.line);
+  Widget gap()=>const SizedBox(height:12);
   @override Widget build(BuildContext c){
     final me=ApiClient.instance.user??{};
     final premium=me['premium']==true||me['verified']==true;
@@ -123,17 +128,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const Text('Settings',style:TextStyle(fontWeight:FontWeight.w900,fontSize:26)),
         Container(width:42,height:3,color:MsColors.yellow),
       ]),
-      actions:[IconButton(icon:const Icon(Icons.settings_outlined),
-        onPressed:()=>snack(c,'Settings'))]),
-    body:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
-      Card(child:ListTile(
+      actions:[Padding(padding:const EdgeInsets.only(right:14),
+        child:MsIconButton(icon:Icons.settings_outlined,
+          onTap:()=>snack(c,'Settings')))]),
+    body:ListView(padding:const EdgeInsets.fromLTRB(16,10,16,24),children:[
+      MsCard(padding:EdgeInsets.zero,child:ListTile(
+        contentPadding:const EdgeInsets.symmetric(horizontal:15,vertical:8),
         leading:MsAvatar(name:ApiClient.instance.myName,
           imageUrl:'${me['avatar'] ?? ''}',radius:27),
         title:Row(children:[Flexible(child:Text(ApiClient.instance.myName,
           style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17),
           overflow:TextOverflow.ellipsis)),
-          const SizedBox(width:5),
-          const Icon(Icons.verified,color:MsColors.yellow,size:17)]),
+          if(hasVerifiedBadge(me)) ...[const SizedBox(width:5),
+            Icon(Icons.verified,size:17,
+              color:isPinkBadge(ApiClient.instance.myName)
+                ?MsColors.pink:const Color(0xFF1D9BF0))]]),
         subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('${me['school'] ?? 'Student'} - ${me['class_level'] ?? me['classLevel'] ?? ''}',
             style:const TextStyle(color:MsColors.muted,fontSize:12)),
@@ -141,60 +150,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
             decoration:BoxDecoration(color:const Color(0xFFFFF3C4),
               borderRadius:BorderRadius.circular(8)),
-            child:Text(premium?'Premium Plan':'Free Plan',
-              style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800))),
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              const Icon(Icons.workspace_premium_rounded,size:14,color:MsColors.black),
+              const SizedBox(width:4),
+              Text(premium?'Premium Plan':'Free Plan',
+                style:const TextStyle(fontSize:11,fontWeight:FontWeight.w900,
+                  color:MsColors.black))])),
         ]),
         trailing:const CircleAvatar(backgroundColor:MsColors.black,radius:17,
           child:Icon(Icons.chevron_right,color:Colors.white,size:19)),
         onTap:()=>Navigator.maybePop(c))),
       gap(),
-      row(Icons.brightness_6_outlined,'Theme','Appearance for the app',() async {
+      MsCard(padding:EdgeInsets.zero,child:Column(children:[
+      row(settings.themeChoice=='dark'?Icons.dark_mode_outlined
+          :settings.themeChoice=='light'?Icons.light_mode_outlined
+          :Icons.brightness_auto_outlined,
+        'Theme','Appearance for the app',() async {
         await settings.cycleTheme(); if(mounted) setState((){});
-      }),
-      gap(),
+      },trailing:const Icon(Icons.swap_horiz_rounded,color:MsColors.muted)),
+      divider(),
       row(Icons.workspace_premium_outlined,'MiddleSchools Premium',
         premium?'Premium active - blue badge, calls & stickers'
           :'Blue badge, calls & stickers - ₦1,000 / 30 days',(){
         Navigator.push(c,MaterialPageRoute(builder:(_)=>const PremiumScreen()));
       },color:MsColors.yellow),
-      gap(),
+      divider(),
       row(Icons.lock_outline,'Change Password','Update your account password',
         changePassword,color:MsColors.green),
-      gap(),
+      divider(),
       row(Icons.shield_outlined,'Privacy','Control who can see you',(){
         Navigator.push(c,MaterialPageRoute(builder:(_)=>const SafetyScreen()));
       }),
-      gap(),
+      divider(),
       row(Icons.notifications_none,'Notifications','Messages, updates & reminders',null,
         color:MsColors.green,
         trailing:Switch(value:settings.notifications,activeThumbColor:Colors.white,
-          activeTrackColor:MsColors.green,
-          onChanged:(v) async {settings.notifications=v;await settings.save();setState((){});})),
-      gap(),
+          activeTrackColor:MsColors.green,inactiveTrackColor:const Color(0xFFE3E3E0),
+          inactiveThumbColor:Colors.white,onChanged:(v) async {settings.notifications=v;await settings.save();setState((){});})),
+      divider(),
       row(Icons.storage_outlined,'Storage and Data',
         '${loadingCache?'Measuring':fmt(cacheBytes)} used - Manage cache',(){
         Navigator.push(c,MaterialPageRoute(builder:(_)=>StorageDataScreen(
           cacheBytes:cacheBytes,fmt:fmt,onClear:freeStorage,onBackup:exportBackup)));
       },color:MsColors.green),
-      gap(),
+      divider(),
       row(Icons.cloud_upload_outlined,'Chats Backup','Export backup to this phone',
         exportBackup),
-      gap(),
+      divider(),
       row(Icons.download_outlined,'Media Auto Download','Photos, videos & documents',null,
         color:MsColors.green,
         trailing:Switch(value:settings.autoDownload!='never',
-          activeThumbColor:Colors.white,activeTrackColor:MsColors.green,
-          onChanged:(v) async {settings.autoDownload=v?'wifi':'never';
+          activeThumbColor:Colors.white,activeTrackColor:MsColors.green,inactiveTrackColor:const Color(0xFFE3E3E0),
+          inactiveThumbColor:Colors.white,onChanged:(v) async {settings.autoDownload=v?'wifi':'never';
             await settings.save();setState((){});})),
-      gap(),
+      divider(),
       row(Icons.shield_outlined,'Safety Centre','Report, block & safety tools',(){
         Navigator.push(c,MaterialPageRoute(builder:(_)=>const SafetyScreen()));
       },color:MsColors.green),
-      gap(),
+      divider(),
       row(Icons.groups_outlined,'Community Standards','Rules for a safe community',(){
         Navigator.push(c,MaterialPageRoute(builder:(_)=>const CommunityStandardsScreen()));
       }),
-      gap(),
+      divider(),
       row(Icons.headset_mic_outlined,'Customer Support','Help centre & FAQs',() async {
         final uri=Uri.parse('tel:+2348022686075');
         if(await canLaunchUrl(uri)) { await launchUrl(uri); }
@@ -205,15 +222,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
           decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(12)),
           child:const Text('24/7',style:TextStyle(fontWeight:FontWeight.w900,fontSize:11))),
       ])),
+      ])),
       gap(),
-      row(Icons.delete_outline,'Delete Account','Permanently remove your account',
-        deleteAccount,color:MsColors.red,danger:true),
+      Container(decoration:msCardDecoration(c,radius:20,
+          color:const Color(0xFFFFF1F1)).copyWith(
+          border:Border.all(color:const Color(0xFFFFC9C9))),
+        child:row(Icons.delete_outline,'Delete Account','Permanently remove your account',
+        deleteAccount,color:MsColors.red,danger:true)),
       const SizedBox(height:16),
-      FilledButton.icon(onPressed:() async {
+      SizedBox(height:56,child:FilledButton(onPressed:() async {
           await ApiClient.instance.logout(); widget.onSignedOut();
-        },icon:const Icon(Icons.logout),label:const Text('Logout'),
-        style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(54),
-          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)))),
+        },style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+          foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:18),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15))),
+        child:const Row(children:[
+          Icon(Icons.logout_rounded,size:21),Spacer(),
+          Text('Logout',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+          Spacer(),Icon(Icons.arrow_forward_rounded,size:21)]))),
       const SizedBox(height:18),
       const Center(child:Text('MiddleSchools\nVersion 0.3.14',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:12))),
@@ -250,23 +275,36 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
   }
   int get total=>cats.values.fold(0,(a,b)=>a+b);
   Widget toggle(IconData icon,String title,String sub,bool value,
-      ValueChanged<bool> onChanged,{Color? color})=>Card(child:ListTile(
-    leading:Container(width:42,height:42,decoration:BoxDecoration(
-      color:(color??MsColors.yellow).withValues(alpha:0.25),
-      borderRadius:BorderRadius.circular(12)),
-      child:Icon(icon,color:MsColors.black,size:21)),
-    title:Text(title,style:const TextStyle(fontWeight:FontWeight.w800)),
-    subtitle:Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:12)),
-    trailing:Switch(value:value,activeThumbColor:Colors.white,
-      activeTrackColor:MsColors.green,onChanged:onChanged)));
+      ValueChanged<bool> onChanged,{Color? color})=>Padding(
+    padding:const EdgeInsets.symmetric(horizontal:15,vertical:12),
+    child:Row(children:[
+      Container(width:44,height:44,decoration:BoxDecoration(
+        color:(color??MsColors.yellow).withValues(alpha:0.24),
+        borderRadius:BorderRadius.circular(13)),
+        child:Icon(icon,color:MsColors.black,size:22)),
+      const SizedBox(width:14),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(title,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
+        const SizedBox(height:2),
+        Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
+      ])),
+      Switch(value:value,activeThumbColor:Colors.white,
+        activeTrackColor:MsColors.green,
+        inactiveTrackColor:const Color(0xFFE3E3E0),
+        inactiveThumbColor:Colors.white,onChanged:onChanged),
+    ]));
+  Widget divider()=>const Divider(height:1,indent:73,endIndent:15,color:MsColors.line);
   @override Widget build(BuildContext c){
     final colors=[MsColors.yellow,MsColors.red,MsColors.green,MsColors.black,Colors.grey];
     return Scaffold(
-      appBar:AppBar(
-        leading:IconButton(icon:const Icon(Icons.arrow_back),
+      appBar:AppBar(toolbarHeight:76,
+        leading:IconButton(icon:const Icon(Icons.arrow_back_rounded),
           onPressed:()=>Navigator.maybePop(c)),
         title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Storage and Data',style:TextStyle(fontWeight:FontWeight.w900,fontSize:23)),
+          const MsLogo(),
+          const SizedBox(height:5),
+          const Text('Storage and Data',
+            style:TextStyle(fontWeight:FontWeight.w900,fontSize:23,letterSpacing:-0.5)),
           const Text('Manage storage, downloads & data usage',
             style:TextStyle(color:MsColors.muted,fontSize:12)),
         ]),
@@ -274,7 +312,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
           const PopupMenuItem(value:'clear',child:Text('Clear cache'))],
           onSelected:(_) async {await widget.onClear();await scan();})]),
       body:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
-        Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(children:[
+        MsCard(padding:const EdgeInsets.all(18),child:Column(children:[
           Row(children:[
             SizedBox(width:142,height:142,child:Stack(alignment:Alignment.center,children:[
               CustomPaint(size:const Size(142,142),
@@ -305,11 +343,12 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
             child:Row(children:[for(var i=0;i<cats.length;i++)
               Expanded(flex:total==0?1:(cats.values.elementAt(i)*100~/total)+1,
                 child:Container(height:9,color:colors[i]))])),
-        ]))),
+        ])),
         const SizedBox(height:12),
-        Card(child:ListTile(
-          leading:Container(width:42,height:42,decoration:BoxDecoration(
-            color:const Color(0xFFFFE1E1),borderRadius:BorderRadius.circular(12)),
+        MsCard(padding:EdgeInsets.zero,child:Column(children:[
+        ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:15,vertical:5),
+          leading:Container(width:44,height:44,decoration:BoxDecoration(
+            color:const Color(0xFFFFE1E1),borderRadius:BorderRadius.circular(13)),
             child:const Icon(Icons.cleaning_services_outlined,color:MsColors.red)),
           title:const Text('Free Up Storage',style:TextStyle(fontWeight:FontWeight.w800)),
           subtitle:const Text('Review large files and chats to free space',
@@ -321,17 +360,18 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
               child:Text(widget.fmt(widget.cacheBytes),
                 style:const TextStyle(fontWeight:FontWeight.w800,fontSize:11))),
             const Icon(Icons.chevron_right,color:MsColors.muted)]),
-          onTap:() async {await widget.onClear();await scan();})),
-        const SizedBox(height:10),
-        Card(child:ListTile(
-          leading:Container(width:42,height:42,decoration:BoxDecoration(
-            color:MsColors.black,borderRadius:BorderRadius.circular(12)),
+          onTap:() async {await widget.onClear();await scan();}),
+        divider(),
+        ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:15,vertical:5),
+          leading:Container(width:44,height:44,decoration:BoxDecoration(
+            color:MsColors.black,borderRadius:BorderRadius.circular(13)),
             child:const Icon(Icons.cloud_upload_outlined,color:Colors.white)),
           title:const Text('Chats Backup',style:TextStyle(fontWeight:FontWeight.w800)),
           subtitle:const Text('Export chat backup to this phone',
             style:TextStyle(color:MsColors.muted,fontSize:12)),
           trailing:const Icon(Icons.chevron_right,color:MsColors.muted),
-          onTap:widget.onBackup)),
+          onTap:widget.onBackup),
+        ])),
         const SizedBox(height:18),
         Row(children:[const Expanded(child:Text('Media Auto Download',
           style:TextStyle(fontWeight:FontWeight.w900,fontSize:16))),
@@ -341,35 +381,39 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
               :settings.autoDownload=='mobile'?'Wi-Fi & data':'Never',
               style:const TextStyle(fontSize:11,color:MsColors.muted)))]),
         const SizedBox(height:10),
+        MsCard(padding:EdgeInsets.zero,child:Column(children:[
         toggle(Icons.wifi,'On Wi-Fi','Auto-download on Wi-Fi',
           settings.autoDownload=='wifi'||settings.autoDownload=='mobile',
           (v) async {settings.autoDownload=v?'wifi':'never';await settings.save();setState((){});}),
-        const SizedBox(height:10),
+        divider(),
         toggle(Icons.signal_cellular_alt,'On Mobile Data','Auto-download on mobile data',
           settings.autoDownload=='mobile',
           (v) async {settings.autoDownload=v?'mobile':'wifi';await settings.save();setState((){});},
           color:MsColors.green),
-        const SizedBox(height:10),
+        divider(),
         toggle(Icons.block_outlined,'Never',"Don't auto-download media",
           settings.autoDownload=='never',
           (v) async {settings.autoDownload=v?'never':'wifi';await settings.save();setState((){});},
           color:Colors.grey),
+        ])),
         const SizedBox(height:14),
+        MsCard(padding:EdgeInsets.zero,child:Column(children:[
         toggle(Icons.photo_outlined,'Save to Gallery','Save received media to device gallery',
           settings.saveToGallery,
           (v) async {settings.saveToGallery=v;await settings.save();setState((){});}),
-        const SizedBox(height:10),
+        divider(),
         toggle(Icons.data_saver_on_outlined,'Data Saver','Reduce data usage for calls & media',
           settings.dataSaver,
           (v) async {settings.dataSaver=v;await settings.save();setState((){});},
           color:Colors.grey),
-        const SizedBox(height:10),
+        divider(),
         toggle(Icons.play_circle_outline,'Video Autoplay on Mobile Data',
           'Autoplay videos when using mobile data',settings.videoAutoplayMobileData,
           (v) async {settings.videoAutoplayMobileData=v;await settings.save();setState((){});},
           color:MsColors.red),
+        ])),
         const SizedBox(height:14),
-        Card(child:Column(children:[
+        MsCard(padding:EdgeInsets.zero,child:Column(children:[
           ListTile(leading:const Icon(Icons.layers_outlined),
             title:const Text('Cache Size',style:TextStyle(fontWeight:FontWeight.w800)),
             subtitle:const Text('Temporary files from MiddleSchools',
@@ -415,23 +459,39 @@ class SafetyScreen extends StatelessWidget {
   const SafetyScreen({super.key});
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(title:const Text('Safety Centre',style:TextStyle(fontWeight:FontWeight.w800))),
-    body:ListView(padding:const EdgeInsets.all(16),children:const [
-      Card(child:Padding(padding:EdgeInsets.all(16),child:Text(
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      MsCard(padding:const EdgeInsets.all(18),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Container(width:52,height:52,decoration:BoxDecoration(
+          color:MsColors.green.withValues(alpha:0.20),
+          borderRadius:BorderRadius.circular(15)),
+          child:const Icon(Icons.shield_outlined,size:28,color:MsColors.black)),
+        const SizedBox(height:14),
+        const Text(
         'MiddleSchools is for secondary school students. No nudity anywhere. No bullying, harassment, exam malpractice or unsafe content.\n\n'
         'Use long press on a post, comment or chat to report or block. Reports go to the admins, Zenas and the official MiddleSchools account.\n\n'
         'Never share your password. Admins will never ask for it. If anything makes you unsafe, tell a teacher or parent and call MiddleSchools customer support on +2348022686075.',
-        style:TextStyle(height:1.45)))),
+        style:TextStyle(height:1.5,fontSize:15)),
+      ])),
     ]));
 }
 class CommunityStandardsScreen extends StatelessWidget {
   const CommunityStandardsScreen({super.key});
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(title:const Text('Community Standards',style:TextStyle(fontWeight:FontWeight.w800))),
-    body:ListView(padding:const EdgeInsets.all(16),children:const [
-      Card(child:Padding(padding:EdgeInsets.all(16),child:Text(
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      MsCard(padding:const EdgeInsets.all(18),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Container(width:52,height:52,decoration:BoxDecoration(
+          color:MsColors.yellow.withValues(alpha:0.28),
+          borderRadius:BorderRadius.circular(15)),
+          child:const Icon(Icons.groups_outlined,size:28,color:MsColors.black)),
+        const SizedBox(height:14),
+        const Text(
         'Be kind and respectful. No nudity, sexual content, bullying, hate, violence, gambling, drugs, scams or exam malpractice expo.\n\n'
         'Posts, stories, comments and messages that break these standards can be removed. Accounts can be banned.\n\n'
         'Advertisements appear inside the Sponsored card in the feed, never as a popup. School-safe advertising only.',
-        style:TextStyle(height:1.45)))),
+        style:TextStyle(height:1.5,fontSize:15)),
+      ])),
     ]));
 }

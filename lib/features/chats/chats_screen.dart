@@ -25,16 +25,37 @@ import 'package:path_provider/path_provider.dart';
 typedef PickedMedia=({String path,String name,String mime,String kind});
 Future<PickedMedia?> pickChatMedia(BuildContext c) async {
   final choice=await showModalBottomSheet<String>(context:c,showDragHandle:true,
-    builder:(sheet)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      ListTile(leading:const Icon(Icons.photo_outlined),title:const Text('Picture'),
-        onTap:()=>Navigator.pop(sheet,'picture')),
-      ListTile(leading:const Icon(Icons.videocam_outlined),title:const Text('Video'),
-        onTap:()=>Navigator.pop(sheet,'video')),
-      ListTile(leading:const Icon(Icons.attach_file),title:const Text('File'),
-        onTap:()=>Navigator.pop(sheet,'file')),
-      ListTile(leading:const Icon(Icons.camera_alt_outlined),title:const Text('Camera'),
-        onTap:()=>Navigator.pop(sheet,'camera')),
-    ])));
+    backgroundColor:Colors.transparent,
+    builder:(sheet)=>SafeArea(child:Container(
+      margin:const EdgeInsets.fromLTRB(14,0,14,14),
+      padding:const EdgeInsets.fromLTRB(18,6,18,18),
+      decoration:msCardDecoration(sheet,radius:26),
+      child:Column(mainAxisSize:MainAxisSize.min,
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Attach',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+        const SizedBox(height:4),
+        const Text('Picture, video or file. It travels inside the encrypted message.',
+          style:TextStyle(color:MsColors.muted,fontSize:13)),
+        const SizedBox(height:16),
+        Row(children:[
+          for(final o in [
+            (Icons.photo_outlined,'Picture','picture',const Color(0xFFDFF5E6),MsColors.green),
+            (Icons.videocam_outlined,'Video','video',const Color(0xFFFFE3E3),MsColors.red),
+            (Icons.attach_file,'File','file',const Color(0xFFFFF0C2),Color(0xFFB8860B)),
+            (Icons.camera_alt_outlined,'Camera','camera',const Color(0xFFFFEAD1),Color(0xFFD97706)),
+          ]) Expanded(child:InkWell(
+            onTap:()=>Navigator.pop(sheet,o.$3),
+            borderRadius:BorderRadius.circular(18),
+            child:Padding(padding:const EdgeInsets.symmetric(vertical:6),
+              child:Column(children:[
+                Container(width:54,height:54,
+                  decoration:BoxDecoration(color:o.$4,borderRadius:BorderRadius.circular(18)),
+                  child:Icon(o.$1,size:27,color:o.$5)),
+                const SizedBox(height:8),
+                Text(o.$2,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13)),
+              ])))),
+        ]),
+      ]))));
   if(choice==null) return null;
   if(choice=='file'){
     final r=await FilePicker.platform.pickFiles();
@@ -59,7 +80,7 @@ String mediaMarker(Map<String,dynamic> up,PickedMedia m){
 }
 Widget mediaBubble(BuildContext c,String plain,bool own){
   if(!plain.startsWith('MS_MEDIA:')) return SelectableText(plain,
-    style:TextStyle(color:own?Colors.white:MsColors.black));
+    style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:15.5,height:1.38,fontWeight:FontWeight.w600));
   try{
     final m=Map<String,dynamic>.from(jsonDecode(plain.substring(9)) as Map);
     final url=ApiClient.instance.mediaUrl(m['url']);
@@ -67,7 +88,7 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
     if(kind=='image'&&url.isNotEmpty){
       return InkWell(onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          ClipRRect(borderRadius:BorderRadius.circular(10),
+          ClipRRect(borderRadius:BorderRadius.circular(14),
             child:Image.network(url,width:262,height:168,fit:BoxFit.cover,
               errorBuilder:(_,__,___)=>const SizedBox(width:262,height:168,
                 child:Icon(Icons.broken_image_outlined,size:40)))),
@@ -87,8 +108,36 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
   }catch(_){ return SelectableText(plain,style:TextStyle(color:own?Colors.white:MsColors.black)); }
 }
 Widget attachButton(BuildContext c,Future<void> Function() onTap)=>IconButton(
-  icon:const Icon(Icons.attach_file),tooltip:'Attach picture, video or file',
+  icon:const Icon(Icons.attach_file,size:23),tooltip:'Attach picture, video or file',
   onPressed:()=>onTap());
+
+/// Approved conversation composer: white pill card, attach and mic
+/// inside, black circular send. Used by DM and group alike.
+Widget chatComposer(BuildContext c,TextEditingController ctl,String hint,
+  Future<void> Function() onSend,Future<void> Function() onAttach,
+  Future<void> Function(PickedMedia) onVoice,{bool sending=false}) =>
+  SafeArea(top:false,child:Padding(
+    padding:const EdgeInsets.fromLTRB(12,6,12,10),
+    child:Row(children:[
+      Expanded(child:Container(decoration:msCardDecoration(c,radius:28),
+        child:Row(children:[
+          Expanded(child:TextField(controller:ctl,
+            textInputAction:TextInputAction.send,
+            decoration:InputDecoration(hintText:hint,filled:false,
+              border:InputBorder.none,enabledBorder:InputBorder.none,
+              focusedBorder:InputBorder.none,
+              contentPadding:const EdgeInsets.fromLTRB(18,14,4,14)),
+            onSubmitted:(_)=>onSend())),
+          attachButton(c,onAttach),
+          VoiceRecorderButton(onRecorded:onVoice),
+        ]))),
+      const SizedBox(width:9),
+      Container(width:50,height:50,
+        decoration:BoxDecoration(color:MsColors.black,shape:BoxShape.circle,
+          boxShadow:const [BoxShadow(color:Color(0x33000000),blurRadius:14,offset:Offset(0,6))]),
+        child:IconButton(icon:const Icon(Icons.send_rounded,color:Colors.white,size:21),
+          tooltip:'Send',onPressed:sending?null:()=>onSend())),
+    ])));
 
 
 /// Real voice-note recording: tap mic to record, tap stop to send.
@@ -224,76 +273,145 @@ class _ChatsScreenState extends State<ChatsScreen> {
           if(context.mounted) snack(context,'Reported. Thank you.');
         }catch(e){if(context.mounted) snack(context,'$e');}}),
     ]),
-    child:Padding(padding:const EdgeInsets.symmetric(vertical:11),
+    child:Builder(builder:(rowContext){
+      final unread=((m['unread'] ?? m['unreadCount'] ?? 0) as num).toInt();
+      final preview='${m['lastMessage'] ?? m['preview'] ?? m['lastText'] ?? (group?'${m['memberCount'] ?? ''} members':'${m['school'] ?? ''}')}';
+      final dark=Theme.of(rowContext).brightness==Brightness.dark;
+      return Padding(padding:const EdgeInsets.symmetric(vertical:10),
       child:Row(children:[
-        if(group) CircleAvatar(radius:27,backgroundColor:MsColors.black,
-          child:ClipRRect(borderRadius:BorderRadius.circular(27),
-            child:Image.asset('assets/icon/icon-512.png',width:54,height:54,fit:BoxFit.cover)))
-        else MsAvatar(name:'${m['name']}',imageUrl:'${m['avatar'] ?? ''}',
-          radius:27,online:m['online']==true),
+        if(group && '${m['avatar'] ?? m['icon'] ?? ''}'.isEmpty)
+          Container(width:56,height:56,
+            decoration:BoxDecoration(shape:BoxShape.circle,
+              border:Border.all(color:MsColors.line,width:1.5),
+              boxShadow:dark?const[]:const[BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
+            child:ClipOval(child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover)))
+        else MsAvatar(name:'${m['name']}',
+          imageUrl:'${m['avatar'] ?? m['icon'] ?? ''}',
+          radius:28,online:!group && m['online']==true),
         const SizedBox(width:13),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('${m['name']}',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800),
-            maxLines:1,overflow:TextOverflow.ellipsis),
+          VerifiedName(name:'${m['name']}',size:16.5,
+            badge:hasVerifiedBadge(m),pink:isPinkBadge('${m['name']}')),
           const SizedBox(height:3),
-          Text('${m['lastMessage'] ?? m['preview'] ?? m['lastText'] ?? (group?'${m['memberCount'] ?? ''} members':'${m['school'] ?? ''}')}',
-            style:const TextStyle(color:MsColors.muted,fontSize:13),
+          Text(preview,
+            style:TextStyle(fontSize:13.5,height:1.3,
+              color:unread>0?(dark?Colors.white:MsColors.black):MsColors.muted,
+              fontWeight:unread>0?FontWeight.w800:FontWeight.w600),
             maxLines:1,overflow:TextOverflow.ellipsis),
         ])),
         const SizedBox(width:8),
         Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
           Text(chatTime(m['lastAt'] ?? m['last_at']),
-            style:const TextStyle(color:MsColors.muted,fontSize:11)),
+            style:TextStyle(fontSize:11.5,fontWeight:FontWeight.w700,
+              color:unread>0?MsColors.red:MsColors.muted)),
           const SizedBox(height:6),
-          if(((m['unread'] ?? m['unreadCount'] ?? 0) as num)>0)
-            Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),
-              decoration:BoxDecoration(color:MsColors.red,borderRadius:BorderRadius.circular(11)),
-              child:Text('${m['unread'] ?? m['unreadCount']}',
-                style:const TextStyle(color:Colors.white,fontSize:11,fontWeight:FontWeight.w800)))
+          if(unread>0)
+            Container(constraints:const BoxConstraints(minWidth:22),
+              padding:const EdgeInsets.symmetric(horizontal:6,vertical:2),
+              decoration:BoxDecoration(color:MsColors.red,
+                borderRadius:BorderRadius.circular(11),
+                boxShadow:const[BoxShadow(color:Color(0x33FF4D4D),blurRadius:8,offset:Offset(0,3))]),
+              child:Text(unread>99?'99+':'$unread',textAlign:TextAlign.center,
+                style:const TextStyle(color:Colors.white,fontSize:11,fontWeight:FontWeight.w900)))
           else const SizedBox(height:18),
         ]),
-      ])));
+      ]));
+    }));
   @override Widget build(BuildContext c){
     if(loading||error!=null) return Scaffold(body:SafeArea(child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     bool match(dynamic raw){final m=Map<String,dynamic>.from(raw as Map);
       return query.isEmpty||'${m['name']}'.toLowerCase().contains(query.toLowerCase());}
+    final dark=Theme.of(c).brightness==Brightness.dark;
+    Widget divider()=>Padding(padding:const EdgeInsets.only(left:69),
+      child:Divider(height:1,color:dark?const Color(0xFF262626):MsColors.line));
+    List<Widget> rows(Iterable<dynamic> raw,bool group){
+      final list=raw.toList(); final out=<Widget>[];
+      for(var i=0;i<list.length;i++){
+        out.add(chatRow(Map<String,dynamic>.from(list[i] as Map),group:group));
+        if(i<list.length-1) out.add(divider());
+      }
+      return out;
+    }
     return Scaffold(
-      floatingActionButton:FloatingActionButton(
-        backgroundColor:MsColors.black,foregroundColor:Colors.white,
-        tooltip:'New chat',
-        onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const FriendsScreen())),
-        child:const Icon(Icons.edit_outlined)),
+      floatingActionButton:Container(width:60,height:60,
+        decoration:const BoxDecoration(color:MsColors.black,shape:BoxShape.circle,
+          boxShadow:[BoxShadow(color:Color(0x40000000),blurRadius:18,offset:Offset(0,8))]),
+        child:IconButton(tooltip:'New chat',
+          icon:const Icon(Icons.edit_outlined,color:Colors.white,size:26),
+          onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const FriendsScreen())))),
       body:RefreshIndicator(onRefresh:load,child:ListView(
-        padding:const EdgeInsets.fromLTRB(16,10,16,90),children:[
-        TextField(onChanged:(v)=>setState(()=>query=v),
-          decoration:InputDecoration(hintText:'Search chats',
-            prefixIcon:const Icon(Icons.search),filled:true,fillColor:MsColors.grey,
-            border:OutlineInputBorder(borderRadius:BorderRadius.circular(16),
-              borderSide:BorderSide.none))),
+        padding:const EdgeInsets.fromLTRB(16,8,16,96),children:[
+        Container(decoration:msCardDecoration(c,radius:26,
+            color:dark?const Color(0xFF1E1E1E):const Color(0xFFF6F3EC)),
+          child:TextField(onChanged:(v)=>setState(()=>query=v),
+            textInputAction:TextInputAction.search,
+            decoration:InputDecoration(hintText:'Search chats',
+              prefixIcon:const Icon(Icons.search_rounded,color:MsColors.muted),
+              suffixIcon:query.isEmpty?null:IconButton(
+                icon:const Icon(Icons.close_rounded,size:19,color:MsColors.muted),
+                tooltip:'Clear search',
+                onPressed:()=>setState(()=>query='')),
+              filled:false,border:InputBorder.none,
+              enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
+              contentPadding:const EdgeInsets.symmetric(vertical:15)))),
         const SizedBox(height:16),
-        Card(child:ListTile(
-          leading:ClipRRect(borderRadius:BorderRadius.circular(12),
-            child:Image.asset('assets/icon/icon-512.png',width:48,height:48,fit:BoxFit.cover)),
-          title:const Text('MiddleSchools Assistant',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
-          subtitle:const Text('Ask me about your schoolwork ...'),
-          trailing:const Row(mainAxisSize:MainAxisSize.min,children:[
-            Icon(Icons.push_pin,size:15),SizedBox(width:4),
-            Text('Pinned',style:TextStyle(fontSize:12,fontWeight:FontWeight.w700)),
-            Icon(Icons.chevron_right,color:MsColors.muted)]),
-          onTap:()=>Navigator.push(c,MaterialPageRoute(
-            builder:(_)=>const AssistantScreen())))),
-        const SizedBox(height:10),
+        InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
+            builder:(_)=>const AssistantScreen())),
+          borderRadius:BorderRadius.circular(20),
+          child:Container(padding:const EdgeInsets.all(14),
+            decoration:msCardDecoration(c,radius:20,
+              color:dark?const Color(0xFF2A2410):const Color(0xFFFFF3D6)),
+            child:Row(children:[
+              Container(width:54,height:54,
+                decoration:BoxDecoration(borderRadius:BorderRadius.circular(15),
+                  boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))]),
+                child:ClipRRect(borderRadius:BorderRadius.circular(15),
+                  child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
+              const SizedBox(width:13),
+              const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text('MiddleSchools Assistant',
+                  style:TextStyle(fontWeight:FontWeight.w900,fontSize:16.5,letterSpacing:-0.2)),
+                SizedBox(height:3),
+                Text('Ask me about your schoolwork ...',
+                  style:TextStyle(color:MsColors.muted,fontSize:13.5,fontWeight:FontWeight.w600),
+                  maxLines:1,overflow:TextOverflow.ellipsis),
+              ])),
+              Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
+                Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
+                  decoration:BoxDecoration(color:MsColors.black,
+                    borderRadius:BorderRadius.circular(10)),
+                  child:const Row(mainAxisSize:MainAxisSize.min,children:[
+                    Icon(Icons.push_pin,size:11,color:MsColors.yellow),
+                    SizedBox(width:3),
+                    Text('Pinned',style:TextStyle(color:Colors.white,
+                      fontSize:10.5,fontWeight:FontWeight.w900))])),
+                const SizedBox(height:8),
+                const Icon(Icons.chevron_right_rounded,color:MsColors.muted,size:20),
+              ]),
+            ]))),
+        const SizedBox(height:8),
         if(dm.where(match).isEmpty&&groups.where(match).isEmpty)
-          const Padding(padding:EdgeInsets.all(24),child:Center(
-            child:Text('No chats yet. Add friends from Profile, then message them.',
-              style:TextStyle(color:MsColors.muted),textAlign:TextAlign.center))),
-        for(final raw in dm.where(match))
-          chatRow(Map<String,dynamic>.from(raw as Map),group:false),
+          Padding(padding:const EdgeInsets.all(28),child:MsCard(
+            padding:const EdgeInsets.all(22),
+            child:Column(children:[
+              Container(width:56,height:56,
+                decoration:const BoxDecoration(color:Color(0xFFFFF0C2),shape:BoxShape.circle),
+                child:const Icon(Icons.chat_bubble_outline_rounded,size:27)),
+              const SizedBox(height:12),
+              Text(query.isEmpty?'No chats yet':'No chats match your search',
+                style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+              const SizedBox(height:5),
+              Text(query.isEmpty
+                  ?'Add friends from Profile, then message them here.'
+                  :'Try a different name.',
+                textAlign:TextAlign.center,
+                style:const TextStyle(color:MsColors.muted,height:1.4)),
+            ]))),
+        ...rows(dm.where(match),false),
         if(groups.where(match).isNotEmpty) ...[
-          const Padding(padding:EdgeInsets.fromLTRB(0,18,0,4),
-            child:Text('Groups',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900))),
-          for(final raw in groups.where(match))
-            chatRow(Map<String,dynamic>.from(raw as Map),group:true),
+          const Padding(padding:EdgeInsets.fromLTRB(2,20,0,2),
+            child:Text('Groups',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900,letterSpacing:-0.2))),
+          ...rows(groups.where(match),true),
         ],
       ])));
   }
@@ -418,7 +536,10 @@ class _DmScreenState extends State<DmScreen> {
     return Scaffold(
     backgroundColor:const Color(0xFFF4F0E8),
     appBar:PreferredSize(preferredSize:const Size.fromHeight(112),
-      child:SafeArea(bottom:false,child:Container(color:Colors.white,
+      child:SafeArea(bottom:false,child:Container(
+        decoration:const BoxDecoration(color:Colors.white,
+          boxShadow:[BoxShadow(color:Color(0x0D000000),blurRadius:16,offset:Offset(0,6))]),
+        child:DefaultTextStyle(style:const TextStyle(color:MsColors.black,fontFamily:'Nunito'),
         child:Column(children:[
           Padding(padding:const EdgeInsets.fromLTRB(18,8,18,6),
             child:Align(alignment:Alignment.centerLeft,child:MsLogo())),
@@ -430,8 +551,9 @@ class _DmScreenState extends State<DmScreen> {
             const SizedBox(width:10),
             Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
               crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(widget.name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800),
-                  overflow:TextOverflow.ellipsis),
+                VerifiedName(name:widget.name,size:17,
+                  badge:isPinkBadge(widget.name)||widget.name=='Ogunyinka Mercy',
+                  pink:isPinkBadge(widget.name)),
                 Row(children:[
                   Container(width:8,height:8,decoration:BoxDecoration(
                     color:peerOnline?MsColors.green:MsColors.muted,shape:BoxShape.circle)),
@@ -440,20 +562,20 @@ class _DmScreenState extends State<DmScreen> {
                     style:const TextStyle(color:MsColors.muted,fontSize:12)),
                 ]),
               ])),
-            IconButton(icon:const Icon(Icons.call_outlined),tooltip:'Voice call (Premium)',
-              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
+            MsIconButton(icon:Icons.call_outlined,
+              onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
                 peerName:widget.name,peerId:widget.userId,kind:'voice')))),
-            IconButton(icon:const Icon(Icons.videocam_outlined),tooltip:'Video call (Premium)',
-              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
+            const SizedBox(width:8),
+            MsIconButton(icon:Icons.videocam_outlined,
+              onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
                 peerName:widget.name,peerId:widget.userId,kind:'video')))),
-            const SizedBox(width:4),
+            const SizedBox(width:12),
           ])),
-        ])))),
+        ]))))),
     body:Column(children:[
       const SizedBox(height:10),
-      Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
-        decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(8),
-          boxShadow:const [BoxShadow(color:Color(0x14000000),blurRadius:4,offset:Offset(0,1))]),
+      Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:7),
+        decoration:msCardDecoration(c,radius:999),
         child:const Row(mainAxisSize:MainAxisSize.min,children:[
           Icon(Icons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
           Text('Messages are end-to-end encrypted',
@@ -479,15 +601,16 @@ class _DmScreenState extends State<DmScreen> {
                     (Icons.select_all,'Select text',() async {}),
                   ]),
                   child:Container(margin:const EdgeInsets.only(bottom:9),
-                    padding:EdgeInsets.fromLTRB(plain!=null&&plain.startsWith('MS_MEDIA:')?6:12,
-                      plain!=null&&plain.startsWith('MS_MEDIA:')?6:9,12,7),
+                    padding:EdgeInsets.fromLTRB(plain!=null&&plain.startsWith('MS_MEDIA:')?6:13,
+                      plain!=null&&plain.startsWith('MS_MEDIA:')?6:10,13,8),
                     constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.80),
                     decoration:BoxDecoration(color:own?MsColors.black:Colors.white,
                       borderRadius:BorderRadius.only(
-                        topLeft:const Radius.circular(14),topRight:const Radius.circular(14),
-                        bottomLeft:Radius.circular(own?14:4),
-                        bottomRight:Radius.circular(own?4:14)),
-                      boxShadow:const [BoxShadow(color:Color(0x12000000),blurRadius:3,offset:Offset(0,1))]),
+                        topLeft:const Radius.circular(18),topRight:const Radius.circular(18),
+                        bottomLeft:Radius.circular(own?18:5),
+                        bottomRight:Radius.circular(own?5:18)),
+                      border:own?null:Border.all(color:MsColors.line),
+                      boxShadow:const [BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
                     child:plain==null
                       ? Row(mainAxisSize:MainAxisSize.min,children:[
                           Icon(Icons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
@@ -510,31 +633,12 @@ class _DmScreenState extends State<DmScreen> {
               crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
                   decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),
-                  child:const Text('...',style:TextStyle(fontWeight:FontWeight.w900,letterSpacing:2))),
+                  child:const Text('...',style:TextStyle(fontWeight:FontWeight.w900,letterSpacing:2,color:MsColors.black))),
                 const SizedBox(height:4),
                 Text('$first is typing...',style:const TextStyle(color:MsColors.muted,fontSize:12)),
               ])),
           ]))),
-      SafeArea(top:false,child:Container(color:const Color(0xFFF4F0E8),
-        padding:const EdgeInsets.fromLTRB(12,6,12,10),child:Row(children:[
-        Expanded(child:Container(decoration:BoxDecoration(color:Colors.white,
-            borderRadius:BorderRadius.circular(28),
-            boxShadow:const [BoxShadow(color:Color(0x14000000),blurRadius:5,offset:Offset(0,1))]),
-          child:Row(children:[
-            Expanded(child:TextField(controller:ctl,
-              decoration:InputDecoration(hintText:'Message $first...',
-                filled:false,border:InputBorder.none,
-                contentPadding:const EdgeInsets.fromLTRB(16,13,4,13)),
-              onSubmitted:(_)=>send())),
-            IconButton(icon:const Icon(Icons.attach_file),tooltip:'Attach picture, video or file',
-              onPressed:sendMedia),
-            VoiceRecorderButton(onRecorded:sendPicked),
-          ]))),
-        const SizedBox(width:9),
-        Material(color:MsColors.black,shape:const CircleBorder(),
-          child:IconButton(icon:const Icon(Icons.send,color:Colors.white,size:20),
-            tooltip:'Send',onPressed:sending?null:send)),
-      ]))),
+      chatComposer(c,ctl,'Message $first...',send,sendMedia,sendPicked,sending:sending),
     ]));
   }
 }
@@ -661,43 +765,104 @@ class _GroupScreenState extends State<GroupScreen> {
       await load();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
+  String clock(dynamic ms){
+    final t=ms is num?ms.toInt():int.tryParse('${ms ?? ''}')??0;
+    if(t==0) return '';
+    final d=DateTime.fromMillisecondsSinceEpoch(t);
+    final h=d.hour%12==0?12:d.hour%12;
+    return '$h:${d.minute.toString().padLeft(2,'0')} ${d.hour<12?'am':'pm'}';
+  }
   @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:Text(widget.name,style:const TextStyle(fontWeight:FontWeight.w800)),
-      actions:[IconButton(icon:const Icon(Icons.call_outlined),tooltip:'Group call (Premium)',
-        onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
-          peerName:widget.name,groupId:widget.groupId,kind:'voice'))))]),
+    backgroundColor:const Color(0xFFF7F2E9),
+    appBar:PreferredSize(preferredSize:const Size.fromHeight(112),
+      child:SafeArea(bottom:false,child:Container(
+        decoration:const BoxDecoration(color:Colors.white,
+          boxShadow:[BoxShadow(color:Color(0x0D000000),blurRadius:16,offset:Offset(0,6))]),
+        child:DefaultTextStyle(style:const TextStyle(color:MsColors.black,fontFamily:'Nunito'),
+        child:Column(children:[
+          const Padding(padding:EdgeInsets.fromLTRB(18,8,18,6),
+            child:Align(alignment:Alignment.centerLeft,child:MsLogo())),
+          const Divider(height:1,color:MsColors.line),
+          Expanded(child:Row(children:[
+            IconButton(icon:const Icon(Icons.arrow_back),tooltip:'Back',
+              onPressed:()=>Navigator.maybePop(c)),
+            Container(width:42,height:42,
+              decoration:BoxDecoration(shape:BoxShape.circle,
+                border:Border.all(color:MsColors.line,width:1.5)),
+              child:ClipOval(child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
+            const SizedBox(width:10),
+            Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
+              crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(widget.name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900),
+                  overflow:TextOverflow.ellipsis),
+                const Row(children:[
+                  Icon(Icons.lock,size:12,color:MsColors.green),SizedBox(width:4),
+                  Text('encrypted group',
+                    style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w700)),
+                ]),
+              ])),
+            MsIconButton(icon:Icons.call_outlined,
+              onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
+                peerName:widget.name,groupId:widget.groupId,kind:'voice')))),
+            const SizedBox(width:12),
+          ])),
+        ]))))),
     body:Column(children:[
-      if(note!=null) Container(width:double.infinity,padding:const EdgeInsets.all(10),
-        color:MsColors.grey,child:Text(note!,textAlign:TextAlign.center,
-          style:const TextStyle(color:MsColors.muted,fontSize:12))),
+      const SizedBox(height:10),
+      Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:7),
+        decoration:msCardDecoration(c,radius:999),
+        child:const Row(mainAxisSize:MainAxisSize.min,children:[
+          Icon(Icons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
+          Text('Messages are end-to-end encrypted',
+            style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w700)),
+        ])),
+      if(note!=null) Container(margin:const EdgeInsets.fromLTRB(16,10,16,0),
+        padding:const EdgeInsets.all(12),
+        decoration:msCardDecoration(c,radius:16,color:const Color(0xFFFFF3D6)),
+        child:Row(children:[
+          const Icon(Icons.schedule,size:18),const SizedBox(width:8),
+          Expanded(child:Text(note!,style:const TextStyle(fontSize:12.5,height:1.35,color:MsColors.black))),
+        ])),
       Expanded(child: loading||error!=null||messages.isEmpty
         ? LoadState(loading:loading,error:error,onRetry:load,empty:messages.isEmpty,emptyText:'No group messages yet.')
-        : RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
+        : RefreshIndicator(onRefresh:load,child:ListView(
+            padding:const EdgeInsets.fromLTRB(14,14,14,8),children:[
             for(final m in messages) Builder(builder:(_){
               final own=m['fromMe']==true; final plain=m['plain'] as String?;
               return Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
-                child:Container(margin:const EdgeInsets.only(bottom:10),padding:const EdgeInsets.all(12),
-                  constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.78),
-                  decoration:BoxDecoration(color:own?MsColors.black:MsColors.grey,
-                    borderRadius:BorderRadius.circular(16)),
-                  child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    if(!own) Text('${m['senderName'] ?? ''}',
-                      style:const TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
+                child:Container(margin:const EdgeInsets.only(bottom:9),
+                  padding:const EdgeInsets.fromLTRB(13,10,13,8),
+                  constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.80),
+                  decoration:BoxDecoration(color:own?MsColors.black:Colors.white,
+                    borderRadius:BorderRadius.only(
+                      topLeft:const Radius.circular(18),topRight:const Radius.circular(18),
+                      bottomLeft:Radius.circular(own?18:5),
+                      bottomRight:Radius.circular(own?5:18)),
+                    border:own?null:Border.all(color:MsColors.line),
+                    boxShadow:const[BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
+                  child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+                    if(!own && '${m['senderName'] ?? ''}'.isNotEmpty) ...[
+                      Text('${m['senderName']}',
+                        style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12.5,
+                          color:Color(0xFFB8860B))),
+                      const SizedBox(height:3)],
                     if(plain==null) Row(mainAxisSize:MainAxisSize.min,children:[
-                      const Icon(Icons.schedule,size:15,color:MsColors.muted),const SizedBox(width:6),
+                      Icon(Icons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
+                      const SizedBox(width:6),
                       Flexible(child:Text('Message unavailable, restoring in a moment',
                         style:TextStyle(color:own?Colors.white:MsColors.black)))])
                     else mediaBubble(c,plain,own),
+                    const SizedBox(height:2),
+                    Align(alignment:Alignment.centerRight,child:Row(
+                      mainAxisSize:MainAxisSize.min,children:[
+                      Text(clock(m['createdAt']),
+                        style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:10)),
+                      if(own) ...[const SizedBox(width:3),
+                        const Icon(Icons.done_all,size:15,color:Colors.white60)],
+                    ])),
                   ])));
             })]))),
-      SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
-        attachButton(c,sendMedia),
-        VoiceRecorderButton(onRecorded:sendPicked),
-        Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Message group'),
-          onSubmitted:(_)=>send())),
-        const SizedBox(width:8),
-        FilledButton(onPressed:send,child:const Text('Send')),
-      ]))),
+      chatComposer(c,ctl,'Message group...',send,sendMedia,sendPicked),
     ]));
 }
 List<int> base64DecodeSafe(String s){ try{ return base64Decode(s); }catch(_){ return []; } }
@@ -790,8 +955,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 maxLines:1,overflow:TextOverflow.ellipsis,
                 style:TextStyle(color:MsColors.muted,fontSize:14)))]),
           ])),
-          IconButton(icon:const Icon(Icons.more_vert,size:28),
-            onPressed:()=>showActionSheet(c,[
+          MsIconButton(icon:Icons.more_vert,
+            onTap:()=>showActionSheet(c,[
               (Icons.delete_outline,'Clear local cache',() async {
                 final prefs=await SharedPreferences.getInstance();
                 await prefs.remove(cacheKey);
@@ -802,9 +967,22 @@ class _AssistantScreenState extends State<AssistantScreen> {
         ])),
         const Divider(height:1),
         Expanded(child:msgs.isEmpty
-          ? const Center(child:Padding(padding:EdgeInsets.all(24),child:Text(
-              'Ask a schoolwork question. MiddleSchools Assistant explains step by step.',
-              textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted,fontSize:16))))
+          ? Center(child:Padding(padding:const EdgeInsets.all(24),child:MsCard(
+              padding:const EdgeInsets.all(24),
+              child:Column(mainAxisSize:MainAxisSize.min,children:[
+                Container(width:64,height:64,
+                  decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
+                    boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:14,offset:Offset(0,6))]),
+                  child:ClipRRect(borderRadius:BorderRadius.circular(18),
+                    child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
+                const SizedBox(height:14),
+                const Text('Ask a schoolwork question',
+                  style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
+                const SizedBox(height:6),
+                const Text('MiddleSchools Assistant explains step by step, private to you.',
+                  textAlign:TextAlign.center,
+                  style:TextStyle(color:MsColors.muted,height:1.4)),
+              ]))))
           : ListView(padding:const EdgeInsets.fromLTRB(16,12,16,8),children:[
               Center(child:Container(
                 padding:const EdgeInsets.symmetric(horizontal:16,vertical:6),
@@ -818,8 +996,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     Container(
                       padding:const EdgeInsets.all(16),
                       constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.82),
-                      decoration:BoxDecoration(color:MsColors.black,
-                        borderRadius:BorderRadius.circular(20)),
+                      decoration:const BoxDecoration(color:MsColors.black,
+                        borderRadius:BorderRadius.only(
+                          topLeft:Radius.circular(20),topRight:Radius.circular(20),
+                          bottomLeft:Radius.circular(20),bottomRight:Radius.circular(5)),
+                        boxShadow:[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))]),
                       child:mediaBubble(c,'${m['text']}',true)),
                     const SizedBox(height:4),
                     Row(mainAxisSize:MainAxisSize.min,children:[
@@ -833,11 +1014,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       child:Image.asset('assets/icon/icon-512.png',width:48,height:48,fit:BoxFit.cover)),
                     const SizedBox(width:10),
                     Expanded(child:Container(
-                      padding:const EdgeInsets.all(16),
-                      decoration:BoxDecoration(color:Colors.white,
-                        borderRadius:BorderRadius.circular(18),
-                        border:Border.all(color:MsColors.line)),
-                      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                      decoration:msCardDecoration(c,radius:18),
+                      child:ClipRRect(borderRadius:BorderRadius.circular(18),
+                        child:IntrinsicHeight(child:Row(
+                          crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                          Container(width:4,color:MsColors.green),
+                          Expanded(child:Padding(padding:const EdgeInsets.all(16),
+                            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                         const Text('MiddleSchools Assistant',
                           style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
                         const SizedBox(height:8),
@@ -847,13 +1030,28 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           InkWell(onTap:()=>copyText(c,'${m['text']}'),
                             child:const Icon(Icons.copy_outlined,size:20,color:MsColors.muted)),
                           const SizedBox(width:18),
-                          const Icon(Icons.thumb_up_outlined,size:20,color:MsColors.muted),
+                          InkWell(onTap:(){
+                              setState(()=>m['feedback']=m['feedback']=='up'?null:'up');
+                              saveCache();
+                            },
+                            child:Icon(m['feedback']=='up'
+                                ?Icons.thumb_up:Icons.thumb_up_outlined,
+                              size:20,color:m['feedback']=='up'
+                                ?MsColors.green:MsColors.muted)),
                           const SizedBox(width:18),
-                          const Icon(Icons.thumb_down_outlined,size:20,color:MsColors.muted),
+                          InkWell(onTap:(){
+                              setState(()=>m['feedback']=m['feedback']=='down'?null:'down');
+                              saveCache();
+                            },
+                            child:Icon(m['feedback']=='down'
+                                ?Icons.thumb_down:Icons.thumb_down_outlined,
+                              size:20,color:m['feedback']=='down'
+                                ?MsColors.red:MsColors.muted)),
                           const Spacer(),
                           Text(clock(m['at']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
                         ]),
-                      ]))),
+                            ]))),
+                        ]))))),
                   ]),
                 const SizedBox(height:14),
               ],
@@ -867,45 +1065,45 @@ class _AssistantScreenState extends State<AssistantScreen> {
               (Icons.help_outline,'Quiz me','Quiz me on this subject, one question at a time: '),
               (Icons.description_outlined,'Summarise my notes','Summarise these notes for revision: '),
             ])
-              OutlinedButton.icon(
-                style:OutlinedButton.styleFrom(foregroundColor:MsColors.black,
-                  side:const BorderSide(color:MsColors.line),
-                  shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16)),
-                  padding:const EdgeInsets.symmetric(horizontal:16,vertical:12)),
-                onPressed:busy?null:(){
+              InkWell(borderRadius:BorderRadius.circular(999),
+                onTap:busy?null:(){
                   ctl.text=chip.$3;
                   ctl.selection=TextSelection.collapsed(offset:ctl.text.length);
                 },
-                icon:Icon(chip.$1,size:20),label:Text(chip.$2,
-                  style:const TextStyle(fontWeight:FontWeight.w700))),
+                child:Container(
+                  padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),
+                  decoration:msCardDecoration(c,radius:999),
+                  child:Row(mainAxisSize:MainAxisSize.min,children:[
+                    Icon(chip.$1,size:20),const SizedBox(width:8),
+                    Text(chip.$2,style:const TextStyle(fontWeight:FontWeight.w800)),
+                  ]))),
           ])),
         Container(margin:const EdgeInsets.fromLTRB(16,12,16,0),
           padding:const EdgeInsets.all(14),
-          decoration:BoxDecoration(color:const Color(0xFFFFF6DC),
-            borderRadius:BorderRadius.circular(16),
-            border:Border.all(color:const Color(0xFFF3DF9E))),
+          decoration:msCardDecoration(c,radius:16,color:const Color(0xFFFFF6DC)),
           child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Icon(Icons.shield_outlined,size:24),SizedBox(width:10),
             Expanded(child:Text(
               'Note: This chat is saved in local cache on your phone only. For schoolwork only.',
-              style:TextStyle(height:1.4,fontSize:15)))])),
+              style:TextStyle(height:1.4,fontSize:15,color:MsColors.black)))])),
         SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,12),
           child:Row(children:[
-          Expanded(child:TextField(controller:ctl,
-            decoration:InputDecoration(hintText:'Ask about your schoolwork...',
-              filled:true,fillColor:Colors.white,
-              border:OutlineInputBorder(borderRadius:BorderRadius.circular(28),
-                borderSide:const BorderSide(color:MsColors.line)),
-              enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(28),
-                borderSide:const BorderSide(color:MsColors.line)),
-              suffixIcon:IconButton(icon:const Icon(Icons.attach_file),
-                tooltip:'Attach picture, video or file',onPressed:busy?null:sendMedia)),
-            onSubmitted:(_)=>send())),
+          Expanded(child:Container(decoration:msCardDecoration(c,radius:28),
+            child:TextField(controller:ctl,
+              textInputAction:TextInputAction.send,
+              decoration:InputDecoration(hintText:'Ask about your schoolwork...',
+                filled:false,border:InputBorder.none,
+                enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
+                contentPadding:const EdgeInsets.fromLTRB(18,15,4,15),
+                suffixIcon:IconButton(icon:const Icon(Icons.attach_file),
+                  tooltip:'Attach picture, video or file',onPressed:busy?null:sendMedia)),
+              onSubmitted:(_)=>send()))),
           const SizedBox(width:10),
           InkWell(onTap:busy?null:send,customBorder:const CircleBorder(),
             child:Container(width:56,height:56,
-              decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle),
-              child:const Icon(Icons.send,size:26,color:MsColors.black))),
+              decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle,
+                boxShadow:[BoxShadow(color:Color(0x40FFC531),blurRadius:16,offset:Offset(0,7))]),
+              child:const Icon(Icons.send_rounded,size:26,color:MsColors.black))),
         ]))),
       ])),
     );

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
@@ -7,15 +6,26 @@ import '../menu/menu_screens.dart';
 
 /// Real post card backed by /api/posts data and actions:
 /// like, comments, save, share (copy), report, edit and delete own.
+///
+/// Premium approved layout (ui-approved/home, post, school, class):
+/// white card, 20px radius, layered soft shadow, 16px inner gutter,
+/// avatar + bold name + badge, muted school/class line, body,
+/// image rounded 16, then the action row. Home/Post use icon +
+/// count with a bookmark on the right; School/Class use the divided
+/// Like / Comment / Share labelled row from their approved screens.
 class PostCard extends StatefulWidget {
   final Map<String,dynamic> post;
   final VoidCallback? onChanged;
-  const PostCard({super.key, required this.post, this.onChanged});
+  /// 'home' (default), 'school' or 'class' - picks the approved
+  /// meta line and action row for that surface.
+  final String scope;
+  const PostCard({super.key, required this.post, this.onChanged,
+    this.scope='home'});
   @override State<PostCard> createState()=>_PostCardState();
 }
 class _PostCardState extends State<PostCard> {
   late Map<String,dynamic> p;
-  bool busy=false;
+  bool busy=false; bool saved=false;
   @override void initState(){super.initState();p=Map.of(widget.post);}
   String get id=>'${p['id'] ?? ''}';
   Map<String,dynamic> get author {
@@ -34,6 +44,12 @@ class _PostCardState extends State<PostCard> {
     final r=await ApiClient.instance.postJson('/api/posts/$id/like');
     setState((){ p['like_count']=(r as Map)['likes']; p['my_reaction']=(r['liked']==true)?'like':null; });
   }
+  Future<void> save() async {
+    await ApiClient.instance.postJson('/api/save/$id');
+    if(mounted) setState(()=>saved=true);
+  }
+  void openComments()=>Navigator.push(context,MaterialPageRoute(
+    builder:(_)=>CommentsScreen(postId:id,post:p)));
   Future<void> edit() async {
     final ctl=TextEditingController(text:'${p['text'] ?? ''}');
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
@@ -50,7 +66,7 @@ class _PostCardState extends State<PostCard> {
     final text='${p['text'] ?? ''}';
     showActionSheet(context,[
       (Icons.copy,'Copy text',()=>copyText(context,text)),
-      (Icons.bookmark_outline,'Save',()=>act(()=>ApiClient.instance.postJson('/api/save/$id'),'Saved')),
+      (Icons.bookmark_outline,'Save',()=>act(save,'Saved')),
       (Icons.share_outlined,'Copy share link',()=>copyText(context,'${ApiClient.base}/p/$id')),
       (Icons.workspace_premium_outlined,'MiddleSchools Premium',() async {
         await Navigator.push(context,MaterialPageRoute(
@@ -67,45 +83,162 @@ class _PostCardState extends State<PostCard> {
       if (!own) (Icons.flag_outlined,'Report',()=>act(()=>ApiClient.instance.postJson('/api/posts/$id/report',{'reason':'Reported from mobile app'}),'Reported. Thank you.')),
     ]);
   }
+
+  /// Approved meta lines: Home "Saki Secondary School - 2h",
+  /// School "Event - 2h ago", Class "2h ago - Group Project".
+  String metaLine(Map<String,dynamic> a){
+    final rawAgo=timeAgo(p['created_at'] ?? p['createdAt']);
+    final ago=rawAgo=='now' ? 'now' : rawAgo;
+    final agoLong=ago.isEmpty||ago=='now' ? ago : '$ago ago';
+    final type='${p['type'] ?? ''}'.trim();
+    final school='${a['school'] ?? ''}'.trim();
+    final klass='${a['class_level'] ?? a['classLevel'] ?? ''}'.trim();
+    List<String> parts;
+    if (widget.scope=='school' && type.isNotEmpty) {
+      parts=[type, if(agoLong.isNotEmpty) agoLong];
+    } else if (widget.scope=='class' && type.isNotEmpty) {
+      parts=[if(agoLong.isNotEmpty) agoLong, type];
+    } else {
+      parts=[if(school.isNotEmpty) school else if(klass.isNotEmpty) klass,
+        if(ago.isNotEmpty) ago];
+    }
+    return parts.where((e)=>e.isNotEmpty && e!='null').join(' \u2022 ');
+  }
+
+  /// Body text with #hashtags and @mentions picked out bold,
+  /// like the approved post screen.
+  Widget bodyText(BuildContext c,String text){
+    final dark=Theme.of(c).brightness==Brightness.dark;
+    final base=TextStyle(fontSize:14.5,height:1.45,fontWeight:FontWeight.w600,
+      color:dark?Colors.white:const Color(0xFF262626));
+    final spans=<TextSpan>[];
+    final re=RegExp(r'([#@][\w.]+)');
+    var last=0;
+    for(final m in re.allMatches(text)){
+      if(m.start>last) spans.add(TextSpan(text:text.substring(last,m.start)));
+      spans.add(TextSpan(text:m.group(0),
+        style:const TextStyle(fontWeight:FontWeight.w900)));
+      last=m.end;
+    }
+    if(last<text.length) spans.add(TextSpan(text:text.substring(last)));
+    return SelectableText.rich(TextSpan(style:base,children:spans));
+  }
+
+  Widget countAction({required Widget icon,required String count,
+      required VoidCallback? onTap})=>InkWell(
+    onTap:onTap,borderRadius:BorderRadius.circular(10),
+    child:Padding(padding:const EdgeInsets.symmetric(horizontal:4,vertical:8),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        icon,const SizedBox(width:6),
+        Text(count,style:const TextStyle(fontSize:13.5,
+          fontWeight:FontWeight.w800)),
+      ])));
+
+  /// Approved curved share arrow.
+  Widget shareIcon(Color color)=>Transform.flip(flipX:true,
+    child:Icon(Icons.reply_outlined,size:21,color:color));
+
+  Widget labelledAction({required Widget icon,required String label,
+      String? count,required VoidCallback? onTap})=>Expanded(child:InkWell(
+    onTap:onTap,
+    child:Padding(padding:const EdgeInsets.symmetric(vertical:11),
+      child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        icon,const SizedBox(width:7),
+        Text(label,style:const TextStyle(fontSize:13.5,
+          fontWeight:FontWeight.w800)),
+        if(count!=null) ...[const SizedBox(width:6),
+          Text(count,style:const TextStyle(fontSize:13,
+            fontWeight:FontWeight.w600,color:MsColors.muted))],
+      ]))));
+
   @override Widget build(BuildContext c){
     final a=author;
     final name='${a['name'] ?? 'Student'}';
-    final meta=[a['school'],a['class_level'],timeAgo(p['created_at'] ?? p['createdAt'])]
-      .where((e)=>e!=null && '$e'.isNotEmpty && '$e'!='null').join(' - ');
+    final meta=metaLine(a);
     final image=ApiClient.instance.mediaUrl(p['image'] ?? (p['image_key']!=null?'/media/${p['image_key']}':null));
     final liked=p['my_reaction']!=null;
-    return Card(child:InkWell(onLongPress:longPress,onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CommentsScreen(postId:id,post:p))),borderRadius:BorderRadius.circular(18),
-      child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Row(children:[MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}',radius:20),const SizedBox(width:10),
-          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            VerifiedName(name:name,badge:hasVerifiedBadge({...a,'name':name}),pink:isPinkBadge(name)),
-            Text(meta,style:const TextStyle(color:MsColors.muted,fontSize:12)),
-          ])),
-          IconButton(icon:const Icon(Icons.more_horiz),onPressed:longPress),
-        ]),
-        if ('${p['text'] ?? ''}'.isNotEmpty) ...[const SizedBox(height:10),
-          SelectableText('${p['text']}',style:const TextStyle(fontSize:14.5,height:1.4))],
-        if ('${p['text'] ?? ''}'.startsWith('POLL:')) PollVote(postId:id,text:'${p['text']}'),
-        if (image.isNotEmpty) ...[const SizedBox(height:12),
-          ClipRRect(borderRadius:BorderRadius.circular(14),
-            child:AspectRatio(aspectRatio:1.9,child:Image.network(image,fit:BoxFit.cover,width:double.infinity,
-              errorBuilder:(_,__,___)=>const SizedBox.shrink())))],
-        const SizedBox(height:4),
-        Row(children:[
-          TextButton.icon(onPressed:busy?null:()=>act(like),
-            icon:Icon(liked?Icons.favorite:Icons.favorite_border,color:liked?MsColors.red:null,size:20),
-            label:Text('${p['like_count'] ?? p['likes'] ?? 0}')),
-          TextButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(
-              builder:(_)=>CommentsScreen(postId:id,post:p))),
-            icon:const Icon(Icons.mode_comment_outlined,size:20),
-            label:Text('${p['comment_count'] ?? p['comments'] ?? 0}')),
-          TextButton.icon(onPressed:()=>copyText(c,'${ApiClient.base}/p/$id'),
-            icon:const Icon(Icons.share_outlined,size:20),label:Text('${p['share_count'] ?? p['shares'] ?? 0}')),
-          const Spacer(),
-          IconButton(onPressed:()=>act(()=>ApiClient.instance.postJson('/api/save/$id'),'Saved'),
-            icon:const Icon(Icons.bookmark_outline)),
-        ]),
-      ]))));
+    final dark=Theme.of(c).brightness==Brightness.dark;
+    final ink=dark?Colors.white:MsColors.black;
+    final likes='${p['like_count'] ?? p['likes'] ?? 0}';
+    final comments='${p['comment_count'] ?? p['comments'] ?? 0}';
+    final shares='${p['share_count'] ?? p['shares'] ?? 0}';
+    final scoped=widget.scope=='school' || widget.scope=='class';
+    return Container(decoration:msCardDecoration(c),
+      child:Material(color:Colors.transparent,
+        borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,
+        child:InkWell(onLongPress:longPress,onTap:openComments,
+          child:Padding(padding:EdgeInsets.fromLTRB(16,14,16,scoped?2:6),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[
+                MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}',radius:21),
+                const SizedBox(width:11),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  VerifiedName(name:name,size:15.5,
+                    badge:hasVerifiedBadge({...a,'name':name}),
+                    pink:isPinkBadge(name)),
+                  if(meta.isNotEmpty) Padding(padding:const EdgeInsets.only(top:1),
+                    child:Text(meta,maxLines:1,overflow:TextOverflow.ellipsis,
+                      style:const TextStyle(color:MsColors.muted,fontSize:12.5,
+                        fontWeight:FontWeight.w600))),
+                ])),
+                IconButton(icon:const Icon(Icons.more_horiz,size:22,
+                    color:MsColors.muted),
+                  visualDensity:VisualDensity.compact,
+                  constraints:const BoxConstraints(minWidth:34,minHeight:34),
+                  padding:EdgeInsets.zero,onPressed:longPress),
+              ]),
+              if ('${p['text'] ?? ''}'.isNotEmpty) ...[const SizedBox(height:10),
+                bodyText(c,'${p['text']}')],
+              if ('${p['text'] ?? ''}'.startsWith('POLL:')) PollVote(postId:id,text:'${p['text']}'),
+              if (image.isNotEmpty) ...[const SizedBox(height:12),
+                ClipRRect(borderRadius:BorderRadius.circular(16),
+                  child:Stack(children:[
+                    AspectRatio(aspectRatio:1.72,child:Image.network(image,
+                      fit:BoxFit.cover,width:double.infinity,
+                      errorBuilder:(_,__,___)=>const SizedBox.shrink())),
+                    Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(
+                      borderRadius:BorderRadius.circular(16),
+                      border:Border.all(color:dark
+                        ?const Color(0xFF2A2A2A):MsColors.line)))),
+                  ]))],
+              if(!scoped) Row(children:[
+                countAction(
+                  icon:Icon(liked?Icons.favorite:Icons.favorite_border,
+                    size:21,color:liked?MsColors.red:ink),
+                  count:likes,onTap:busy?null:()=>act(like)),
+                const SizedBox(width:14),
+                countAction(
+                  icon:Icon(Icons.mode_comment_outlined,size:20,color:ink),
+                  count:comments,onTap:openComments),
+                const SizedBox(width:14),
+                countAction(icon:shareIcon(ink),count:shares,
+                  onTap:()=>copyText(c,'${ApiClient.base}/p/$id')),
+                const Spacer(),
+                IconButton(
+                  icon:Icon(saved?Icons.bookmark:Icons.bookmark_outline,
+                    size:21,color:ink),
+                  visualDensity:VisualDensity.compact,
+                  constraints:const BoxConstraints(minWidth:34,minHeight:34),
+                  padding:EdgeInsets.zero,
+                  onPressed:busy?null:()=>act(save,'Saved')),
+              ]) else ...[
+                const SizedBox(height:12),
+                Divider(height:1,thickness:1,
+                  color:dark?const Color(0xFF2A2A2A):MsColors.line),
+                Row(children:[
+                  labelledAction(
+                    icon:Icon(liked?Icons.favorite:Icons.favorite_border,
+                      size:20,color:liked?MsColors.red:ink),
+                    label:'Like',count:likes,
+                    onTap:busy?null:()=>act(like)),
+                  labelledAction(
+                    icon:Icon(Icons.mode_comment_outlined,size:20,color:ink),
+                    label:'Comment',count:comments,onTap:openComments),
+                  labelledAction(icon:shareIcon(ink),label:'Share',
+                    onTap:()=>copyText(c,'${ApiClient.base}/p/$id')),
+                ]),
+              ],
+            ])))));
   }
 }
 
@@ -171,8 +304,9 @@ class _CommentsScreenState extends State<CommentsScreen> {
               for(final st in stickers) InkWell(
                 onTap:(){ Navigator.pop(sheet); sendSticker(st); },
                 child:Container(width:64,height:64,alignment:Alignment.center,
-                  decoration:BoxDecoration(color:MsColors.grey,
-                    borderRadius:BorderRadius.circular(16)),
+                  decoration:BoxDecoration(color:const Color(0xFFFFF6D6),
+                    borderRadius:BorderRadius.circular(16),
+                    border:Border.all(color:MsColors.line)),
                   child:Text(st,style:const TextStyle(fontSize:38)))),
             ])
           else
@@ -187,35 +321,45 @@ class _CommentsScreenState extends State<CommentsScreen> {
   }
   @override Widget build(BuildContext c){
     final p=widget.post??{};
+    final dark=Theme.of(c).brightness==Brightness.dark;
     return Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:0),
-    appBar:AppBar(automaticallyImplyLeading:false,title:const MsLogo(),actions:[
-      IconButton(icon:const Icon(Icons.notifications_none),
-        onPressed:()=>snack(c,'Notifications'))]),
+    appBar:AppBar(automaticallyImplyLeading:false,titleSpacing:16,
+      toolbarHeight:62,title:const MsLogo(),actions:[
+        MsBellButton(onTap:()=>snack(c,'Notifications')),
+        const SizedBox(width:14)]),
     body:Column(children:[
-      Padding(padding:const EdgeInsets.fromLTRB(8,4,16,8),child:Row(children:[
-        IconButton(icon:const Icon(Icons.arrow_back),
+      Padding(padding:const EdgeInsets.fromLTRB(8,2,16,6),child:Row(children:[
+        IconButton(icon:const Icon(Icons.arrow_back,size:22),
+          visualDensity:VisualDensity.compact,
           onPressed:()=>Navigator.maybePop(c)),
-        const Text('Post',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+        const Text('Post',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,
+          letterSpacing:-0.4)),
         const Spacer(),
-        const Icon(Icons.more_horiz),
+        const Icon(Icons.more_horiz,color:MsColors.muted),
       ])),
       Expanded(child:loading||error!=null
         ? LoadState(loading:loading,error:error,onRetry:load)
         : ListView(padding:const EdgeInsets.fromLTRB(16,4,16,16),children:[
             if(p.isNotEmpty) PostCard(post:p),
-            const SizedBox(height:18),
+            const SizedBox(height:20),
             Row(children:[
-              Text('Comments  ${comments.length}',
-                style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+              const Text('Comments',
+                style:TextStyle(fontSize:17,fontWeight:FontWeight.w900,
+                  letterSpacing:-0.3)),
+              const SizedBox(width:7),
+              Text('${comments.length}',
+                style:const TextStyle(fontSize:14,fontWeight:FontWeight.w700,
+                  color:MsColors.muted)),
               const Spacer(),
-              const Text('Most recent',style:TextStyle(color:MsColors.muted,fontSize:12)),
+              const Text('Most recent',style:TextStyle(color:MsColors.muted,
+                fontSize:12.5,fontWeight:FontWeight.w600)),
               const Icon(Icons.keyboard_arrow_down,color:MsColors.muted,size:18),
             ]),
-            const SizedBox(height:12),
+            const SizedBox(height:14),
             if(comments.isEmpty) const Padding(padding:EdgeInsets.all(20),
               child:Text('No comments yet. Be first.',
-                style:TextStyle(color:MsColors.muted))),
+                style:TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))),
             for(final raw in comments) Builder(builder:(_){
               final m=Map<String,dynamic>.from(raw as Map);
               final name='${m['name'] ?? m['author_name'] ?? 'Student'}';
@@ -225,61 +369,90 @@ class _CommentsScreenState extends State<CommentsScreen> {
                 MsAvatar(name:name,imageUrl:'${m['avatar'] ?? ''}',radius:20),
                 const SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:10),
-                    decoration:BoxDecoration(color:MsColors.grey,
-                      borderRadius:BorderRadius.circular(15)),
+                  Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),
+                    decoration:BoxDecoration(
+                      color:dark?const Color(0xFF1E1E1E):MsColors.grey,
+                      borderRadius:BorderRadius.circular(16)),
                     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                       Row(children:[
-                        Text(name,style:const TextStyle(fontWeight:FontWeight.w900)),
+                        Flexible(child:Text(name,maxLines:1,
+                          overflow:TextOverflow.ellipsis,
+                          style:const TextStyle(fontWeight:FontWeight.w900,
+                            fontSize:13.5))),
                         const SizedBox(width:7),
                         Text(timeAgo(m['created_at'] ?? m['createdAt']),
-                          style:const TextStyle(color:MsColors.muted,fontSize:11)),
+                          style:const TextStyle(color:MsColors.muted,fontSize:11,
+                            fontWeight:FontWeight.w600)),
                       ]),
-                      const SizedBox(height:3),
+                      const SizedBox(height:2),
                       if('${m['text'] ?? ''}'.startsWith('MS_STICKER:'))
                         Text('${m['text']}'.substring(11),
                           style:const TextStyle(fontSize:56))
                       else
                         SelectableText('${m['text'] ?? ''}',
-                          style:const TextStyle(height:1.35)),
+                          style:const TextStyle(fontSize:14,height:1.4,
+                            fontWeight:FontWeight.w600)),
                     ])),
-                  Row(children:[
-                    TextButton(onPressed:() async {
-                      try{await ApiClient.instance.postJson(
-                        '/api/comments/${m['id']}/react',{'reaction':'love'}); load();
-                      }catch(e){if(c.mounted) snack(c,'$e');}
-                    },child:const Text('Like',style:TextStyle(color:MsColors.muted,fontSize:12))),
-                    TextButton(onPressed:()=>setState(()=>ctl.text='@$name '),
-                      child:const Text('Reply',style:TextStyle(color:MsColors.muted,fontSize:12))),
-                    const Icon(Icons.favorite,color:MsColors.red,size:15),
-                    const SizedBox(width:4),
-                    Text('$likes',style:const TextStyle(color:MsColors.muted,fontSize:12)),
-                  ]),
+                  Padding(padding:const EdgeInsets.only(left:6,top:2),
+                    child:Row(children:[
+                      InkWell(onTap:() async {
+                          try{await ApiClient.instance.postJson(
+                            '/api/comments/${m['id']}/react',{'reaction':'love'}); load();
+                          }catch(e){if(c.mounted) snack(c,'$e');}
+                        },
+                        child:const Padding(
+                          padding:EdgeInsets.symmetric(horizontal:6,vertical:5),
+                          child:Text('Like',style:TextStyle(
+                            color:MsColors.muted,fontSize:12,
+                            fontWeight:FontWeight.w700)))),
+                      InkWell(onTap:()=>setState(()=>ctl.text='@$name '),
+                        child:const Padding(
+                          padding:EdgeInsets.symmetric(horizontal:6,vertical:5),
+                          child:Text('Reply',style:TextStyle(
+                            color:MsColors.muted,fontSize:12,
+                            fontWeight:FontWeight.w700)))),
+                      const SizedBox(width:4),
+                      const Icon(Icons.favorite,color:MsColors.red,size:14),
+                      const SizedBox(width:4),
+                      Text('$likes',style:const TextStyle(
+                        color:MsColors.muted,fontSize:12,
+                        fontWeight:FontWeight.w700)),
+                    ])),
                 ])),
               ]));
             }),
           ])),
-      SafeArea(top:false,child:Padding(
-        padding:const EdgeInsets.fromLTRB(14,8,14,12),child:Row(children:[
-        MsAvatar(name:ApiClient.instance.myName,
-          imageUrl:'${ApiClient.instance.user?['avatar'] ?? ''}',radius:18),
-        const SizedBox(width:10),
-        Expanded(child:Container(decoration:BoxDecoration(color:MsColors.grey,
-            borderRadius:BorderRadius.circular(26)),
-          child:Row(children:[
-            Expanded(child:TextField(controller:ctl,
-              decoration:const InputDecoration(hintText:'Write a comment...',
-                filled:false,border:InputBorder.none,
-                contentPadding:EdgeInsets.fromLTRB(16,12,4,12)),
-              onSubmitted:(_)=>send())),
-            IconButton(icon:const Icon(Icons.emoji_emotions_outlined),
-              tooltip:'Emoji and premium stickers',onPressed:emojiSheet),
-          ]))),
-        const SizedBox(width:9),
-        Material(color:MsColors.black,shape:const CircleBorder(),
-          child:IconButton(icon:const Icon(Icons.send,color:Colors.white,size:19),
-            tooltip:'Send comment',onPressed:send)),
-      ]))),
+      Container(
+        decoration:BoxDecoration(
+          color:dark?const Color(0xFF111111):Colors.white,
+          border:Border(top:BorderSide(
+            color:dark?const Color(0xFF2A2A2A):MsColors.line))),
+        child:SafeArea(top:false,child:Padding(
+          padding:const EdgeInsets.fromLTRB(14,10,14,12),child:Row(children:[
+          MsAvatar(name:ApiClient.instance.myName,
+            imageUrl:'${ApiClient.instance.user?['avatar'] ?? ''}',radius:18),
+          const SizedBox(width:10),
+          Expanded(child:Container(
+            decoration:BoxDecoration(
+              color:dark?const Color(0xFF1E1E1E):MsColors.grey,
+              borderRadius:BorderRadius.circular(26)),
+            child:Row(children:[
+              Expanded(child:TextField(controller:ctl,
+                style:const TextStyle(fontSize:14.5,fontWeight:FontWeight.w600),
+                decoration:const InputDecoration(hintText:'Write a comment...',
+                  filled:false,border:InputBorder.none,
+                  enabledBorder:InputBorder.none,
+                  focusedBorder:InputBorder.none,
+                  contentPadding:EdgeInsets.fromLTRB(16,12,4,12)),
+                onSubmitted:(_)=>send())),
+              IconButton(icon:const Icon(Icons.emoji_emotions_outlined,size:22),
+                tooltip:'Emoji and premium stickers',onPressed:emojiSheet),
+            ]))),
+          const SizedBox(width:9),
+          Material(color:MsColors.black,shape:const CircleBorder(),
+            child:IconButton(icon:const Icon(Icons.send,color:Colors.white,size:19),
+              tooltip:'Send comment',onPressed:send)),
+        ])))),
     ]));
   }
 }
@@ -309,16 +482,41 @@ class _PollVoteState extends State<PollVote> {
   }
   @override Widget build(BuildContext c){
     final total=counts.values.fold<int>(0,(a,b)=>a+b);
-    return Padding(padding:const EdgeInsets.only(top:10),child:Column(children:[
-      for(var i=0;i<options.length;i++) Padding(padding:const EdgeInsets.only(bottom:8),
-        child:OutlinedButton(
-          onPressed:mine!=null?null:() async {
-            try{ await ApiClient.instance.postJson('/api/posts/${widget.postId}/comments',
-              {'text':'POLL_VOTE:$i'}); setState(()=>mine=i); load(); }
-            catch(e){ if(c.mounted) snack(c,'$e'); }
-          },
-          child:Align(alignment:Alignment.centerLeft,child:Text(
-            '${options[i]}${loading?'':' - ${counts[i]??0} votes${total>0?' (${((counts[i]??0)*100/total).round()}%)':''}'}${mine==i?' - your vote':''}')))),
+    final dark=Theme.of(c).brightness==Brightness.dark;
+    return Padding(padding:const EdgeInsets.only(top:12),child:Column(children:[
+      for(var i=0;i<options.length;i++) Padding(
+        padding:const EdgeInsets.only(bottom:8),
+        child:Material(color:Colors.transparent,
+          borderRadius:BorderRadius.circular(14),clipBehavior:Clip.antiAlias,
+          child:InkWell(
+            onTap:mine!=null?null:() async {
+              try{ await ApiClient.instance.postJson('/api/posts/${widget.postId}/comments',
+                {'text':'POLL_VOTE:$i'}); setState(()=>mine=i); load(); }
+              catch(e){ if(c.mounted) snack(c,'$e'); }
+            },
+            child:Container(
+              decoration:BoxDecoration(
+                borderRadius:BorderRadius.circular(14),
+                border:Border.all(color:mine==i?MsColors.yellow
+                  :(dark?const Color(0xFF2A2A2A):MsColors.line),
+                  width:mine==i?1.6:1)),
+              child:Stack(children:[
+                if(!loading && total>0) Positioned.fill(child:
+                  FractionallySizedBox(alignment:Alignment.centerLeft,
+                    widthFactor:(counts[i]??0)/total,
+                    child:Container(color:const Color(0xFFFFF0B8)))),
+                Padding(padding:const EdgeInsets.symmetric(
+                    horizontal:14,vertical:12),
+                  child:Row(children:[
+                    Expanded(child:Text(options[i],
+                      style:const TextStyle(fontSize:14,
+                        fontWeight:FontWeight.w800))),
+                    if(!loading) Text(
+                      '${counts[i]??0} votes${total>0?' (${((counts[i]??0)*100/total).round()}%)':''}${mine==i?' - your vote':''}',
+                      style:const TextStyle(fontSize:12,
+                        fontWeight:FontWeight.w700,color:MsColors.muted)),
+                  ])),
+              ]))))),
     ]));
   }
 }

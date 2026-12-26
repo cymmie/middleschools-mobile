@@ -56,6 +56,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
   @override Widget build(BuildContext c){
+    final dark=Theme.of(c).brightness==Brightness.dark;
     final shown=[for(final raw in items)
       if(raw is Map && matches(Map<String,dynamic>.from(raw)))
         Map<String,dynamic>.from(raw)];
@@ -63,34 +64,56 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       bottomNavigationBar:const MsBottomNav(selected:0),
       body:SafeArea(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Padding(padding:const EdgeInsets.fromLTRB(16,12,16,0),child:Row(children:[
-          ClipRRect(borderRadius:BorderRadius.circular(10),
-            child:Image.asset('assets/icon/icon-512.png',width:46,height:46,fit:BoxFit.cover)),
+          Container(width:48,height:48,
+            decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),
+              boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:14,offset:Offset(0,6))]),
+            child:ClipRRect(borderRadius:BorderRadius.circular(13),
+              child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
           const SizedBox(width:12),
           const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('Notifications',style:TextStyle(fontSize:27,fontWeight:FontWeight.w900)),
-            Text('MiddleSchools',style:TextStyle(color:MsColors.muted,fontSize:15)),
+            Text('Notifications',style:TextStyle(fontSize:28,fontWeight:FontWeight.w900,letterSpacing:-0.6)),
+            Text('MiddleSchools',style:TextStyle(color:MsColors.muted,fontSize:15,fontWeight:FontWeight.w600)),
           ])),
-          IconButton(icon:const Icon(Icons.search,size:28),
-            onPressed:()=>setState(()=>searching=!searching)),
-          IconButton(icon:const Icon(Icons.settings_outlined,size:28),
-            onPressed:()=>snack(c,'Notification settings are in Settings.')),
+          MsIconButton(icon:Icons.search_rounded,
+            onTap:()=>setState(()=>searching=!searching)),
+          const SizedBox(width:10),
+          Stack(children:[
+            MsIconButton(icon:Icons.settings_outlined,
+              onTap:()=>snack(c,'Notification settings are in Settings.')),
+            Positioned(right:8,top:8,child:Container(width:8,height:8,
+              decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
+                border:Border.all(color:Colors.white,width:1.5)))),
+          ]),
         ])),
-        if(searching) Padding(padding:const EdgeInsets.fromLTRB(16,8,16,0),
-          child:TextField(autofocus:true,
-            decoration:const InputDecoration(hintText:'Search notifications',
-              prefixIcon:Icon(Icons.search)),
-            onChanged:(v)=>setState(()=>query=v))),
+        if(searching) Padding(padding:const EdgeInsets.fromLTRB(16,10,16,0),
+          child:Container(decoration:msCardDecoration(c,radius:26,
+              color:const Color(0xFFF6F3EC)),
+            child:TextField(autofocus:true,style:const TextStyle(color:MsColors.black,fontWeight:FontWeight.w600),
+              textInputAction:TextInputAction.search,
+              decoration:InputDecoration(hintText:'Search notifications',
+                prefixIcon:const Icon(Icons.search_rounded,color:MsColors.muted),
+                suffixIcon:query.isEmpty?null:IconButton(
+                  icon:const Icon(Icons.close_rounded,size:19,color:MsColors.muted),
+                  onPressed:()=>setState(()=>query='')),
+                filled:false,border:InputBorder.none,
+                enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
+                contentPadding:const EdgeInsets.symmetric(vertical:14)),
+              onChanged:(v)=>setState(()=>query=v)))),
         SizedBox(height:58,child:ListView(scrollDirection:Axis.horizontal,
           padding:const EdgeInsets.fromLTRB(16,12,16,6),children:[
           for(final f in filters) Padding(padding:const EdgeInsets.only(right:8),
-            child:ChoiceChip(label:Text(f,style:TextStyle(
-                fontWeight:FontWeight.w700,
-                color:filter==f?MsColors.yellow:MsColors.black)),
-              selected:filter==f,showCheckmark:false,
-              selectedColor:MsColors.black,backgroundColor:Colors.white,
-              side:const BorderSide(color:MsColors.line),
-              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24)),
-              onSelected:(_)=>setState(()=>filter=f))),
+            child:InkWell(onTap:()=>setState(()=>filter=f),
+              borderRadius:BorderRadius.circular(999),
+              child:Container(
+                padding:const EdgeInsets.symmetric(horizontal:20,vertical:10),
+                decoration:filter==f
+                  ? BoxDecoration(color:MsColors.black,
+                      borderRadius:BorderRadius.circular(999),
+                      boxShadow:const[BoxShadow(color:Color(0x33000000),blurRadius:14,offset:Offset(0,6))])
+                  : msCardDecoration(c,radius:999),
+                child:Text(f,style:TextStyle(fontSize:15,
+                  fontWeight:FontWeight.w900,
+                  color:filter==f?MsColors.yellow:(dark?Colors.white:MsColors.black)))))),
         ])),
         Expanded(child: loading||error!=null
           ? LoadState(loading:loading,error:error,onRetry:load)
@@ -107,50 +130,80 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 final unread=n['read']!=true;
                 final badge=badgeFor(kind);
                 final actionable=n['actionable']==true;
+                final thumb='${n['image'] ?? n['postImage'] ?? n['thumbnail'] ?? ''}';
+                final bodyText='${n['text'] ?? n['message'] ?? kind}';
                 return Container(
-                  padding:const EdgeInsets.all(14),
-                  decoration:BoxDecoration(
-                    color:unread?const Color(0xFFFFF3D6):Colors.white,
-                    borderRadius:BorderRadius.circular(20),
-                    border:Border.all(color:MsColors.line)),
+                  padding:const EdgeInsets.all(15),
+                  decoration:msCardDecoration(c,radius:20,
+                    color:unread?const Color(0xFFFFF3D6):null),
                   child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
                       Stack(children:[
-                        MsAvatar(name:name,imageUrl:'${actor['avatar'] ?? ''}',radius:27),
+                        MsAvatar(name:name,imageUrl:'${actor['avatar'] ?? ''}',radius:28),
                         Positioned(right:0,bottom:0,child:Container(
-                          width:22,height:22,
+                          width:24,height:24,
                           decoration:BoxDecoration(color:badge.$2,shape:BoxShape.circle,
-                            border:Border.all(color:Colors.white,width:2)),
-                          child:Icon(badge.$1,size:12,color:Colors.white))),
+                            border:Border.all(color:Colors.white,width:2.5),
+                            boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:6,offset:Offset(0,2))]),
+                          child:Icon(badge.$1,size:13,color:Colors.white))),
                       ]),
                       const SizedBox(width:12),
                       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                        SelectableText('${n['text'] ?? n['message'] ?? kind}',
-                          style:const TextStyle(fontSize:16,height:1.3)),
+                        SelectableText.rich(TextSpan(children:[
+                          if(bodyText.startsWith(name)) ...[
+                            TextSpan(text:name,style:const TextStyle(
+                              fontSize:16,height:1.3,fontWeight:FontWeight.w900)),
+                            TextSpan(text:bodyText.substring(name.length),
+                              style:const TextStyle(fontSize:16,height:1.3,fontWeight:FontWeight.w600)),
+                          ] else
+                            TextSpan(text:bodyText,style:const TextStyle(
+                              fontSize:16,height:1.3,fontWeight:FontWeight.w600)),
+                        ])),
                         if('${actor['school'] ?? ''}'.isNotEmpty)
                           Text('${actor['school']}${actor['class_level']!=null?' - ${actor['class_level']}':''}',
                             style:const TextStyle(color:MsColors.muted,fontSize:13)),
                       ])),
+                      if(thumb.isNotEmpty) ...[
+                        const SizedBox(width:10),
+                        ClipRRect(borderRadius:BorderRadius.circular(12),
+                          child:Image.network(ApiClient.instance.mediaUrl(thumb),
+                            width:54,height:54,fit:BoxFit.cover,
+                            errorBuilder:(_,__,___)=>const SizedBox(width:54,height:54))),
+                      ],
+                      const SizedBox(width:8),
                       Column(children:[
                         Text(timeAgo(n['createdAt'] ?? n['created_at']),
-                          style:const TextStyle(color:MsColors.muted,fontSize:13)),
+                          style:const TextStyle(color:MsColors.muted,fontSize:13,fontWeight:FontWeight.w700)),
                         if(unread) Container(width:10,height:10,
-                          margin:const EdgeInsets.only(top:8),
-                          decoration:const BoxDecoration(color:MsColors.red,shape:BoxShape.circle)),
+                          margin:const EdgeInsets.only(top:9),
+                          decoration:const BoxDecoration(color:MsColors.red,shape:BoxShape.circle))
+                        else if(!actionable) const Padding(
+                          padding:EdgeInsets.only(top:7),
+                          child:Icon(Icons.chevron_right_rounded,
+                            color:MsColors.muted,size:20)),
                       ]),
                     ]),
                     if(actionable) Padding(padding:const EdgeInsets.only(top:12,left:66),
                       child:Row(children:[
-                        Expanded(child:FilledButton(
-                          style:FilledButton.styleFrom(backgroundColor:MsColors.black,
-                            foregroundColor:MsColors.yellow,
-                            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
-                          onPressed:()=>respond(n,true),child:const Text('Accept'))),
+                        Expanded(child:Container(
+                          decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),
+                            boxShadow:const[BoxShadow(color:Color(0x33000000),blurRadius:14,offset:Offset(0,6))]),
+                          child:FilledButton(
+                            style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+                              foregroundColor:MsColors.yellow,
+                              padding:const EdgeInsets.symmetric(vertical:13),
+                              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(999))),
+                            onPressed:()=>respond(n,true),
+                            child:const Text('Accept',style:TextStyle(fontWeight:FontWeight.w900))))),
                         const SizedBox(width:10),
                         Expanded(child:OutlinedButton(
                           style:OutlinedButton.styleFrom(foregroundColor:MsColors.black,
-                            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
-                          onPressed:()=>respond(n,false),child:const Text('Decline'))),
+                            backgroundColor:Colors.white,
+                            padding:const EdgeInsets.symmetric(vertical:13),
+                            side:const BorderSide(color:MsColors.line),
+                            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(999))),
+                          onPressed:()=>respond(n,false),
+                          child:const Text('Decline',style:TextStyle(fontWeight:FontWeight.w900)))),
                       ])),
                   ]));
               }),const SizedBox(height:12)],

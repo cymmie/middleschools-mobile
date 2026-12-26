@@ -22,6 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool busy=false; bool signup=false; bool showPassword=false; bool acceptedTerms=false;
   String? school; List<dynamic> schools=[];
   @override void initState(){super.initState();loadSchools();}
+  @override void dispose(){email.dispose();password.dispose();name.dispose();super.dispose();}
   Future<void> loadSchools() async {
     try{ final r=await ApiClient.instance.getJson('/api/schools');
       if(mounted) setState(()=>schools=((r as Map)['schools'] as List?)??[]);
@@ -63,29 +64,38 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(()=>acceptedTerms=true); Navigator.pop(c);
     },child:const Text('I accept'))]));
   InputDecoration field(String hint,IconData icon,{Widget? suffix})=>InputDecoration(
-    hintText:hint,prefixIcon:Icon(icon),suffixIcon:suffix,
+    hintText:hint,
+    hintStyle:const TextStyle(color:Color(0xFF9A9A9A),fontWeight:FontWeight.w600,fontSize:15),
+    prefixIcon:Icon(icon,size:22,color:MsColors.black),suffixIcon:suffix,
     filled:true,fillColor:Colors.white,
-    border:OutlineInputBorder(borderRadius:BorderRadius.circular(14),
+    contentPadding:const EdgeInsets.symmetric(horizontal:16,vertical:18),
+    border:OutlineInputBorder(borderRadius:BorderRadius.circular(16),
       borderSide:const BorderSide(color:MsColors.line)),
-    enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),
+    enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),
       borderSide:const BorderSide(color:MsColors.line)),
-    focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(14),
-      borderSide:const BorderSide(color:MsColors.black,width:1.4)));
+    focusedBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),
+      borderSide:const BorderSide(color:MsColors.black,width:1.6)));
   Widget label(String text)=>Padding(padding:const EdgeInsets.only(bottom:8),
-    child:Text(text,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800)));
+    child:Text(text,style:const TextStyle(fontSize:15.5,fontWeight:FontWeight.w900)));
   Widget passwordField(String hint)=>TextField(controller:password,
     obscureText:!showPassword,onSubmitted:(_)=>submit(),
+    autofillHints:[signup?AutofillHints.newPassword:AutofillHints.password],
+    textInputAction:TextInputAction.done,
     decoration:field(hint,Icons.lock_outline,suffix:IconButton(
       icon:Icon(showPassword?Icons.visibility_off_outlined:Icons.visibility_outlined),
       onPressed:()=>setState(()=>showPassword=!showPassword))));
   @override Widget build(BuildContext c)=>Theme(data:msTheme(Brightness.light),child:Scaffold(backgroundColor:MsColors.cream,body:SafeArea(
     child:ListView(padding:const EdgeInsets.fromLTRB(28,28,28,24),children:[
-      Center(child:ClipRRect(borderRadius:BorderRadius.circular(signup?20:28),
-        child:Image.asset('assets/icon/icon-512.png',
-          width:signup?84:132,height:signup?84:132,fit:BoxFit.cover))),
+      Center(child:Container(
+        width:signup?92:140,height:signup?92:140,
+        decoration:BoxDecoration(borderRadius:BorderRadius.circular(signup?22:30),
+          boxShadow:const[BoxShadow(color:Color(0x33000000),blurRadius:30,offset:Offset(0,16)),
+            BoxShadow(color:Color(0x14FFC531),blurRadius:44,offset:Offset(0,10))]),
+        child:ClipRRect(borderRadius:BorderRadius.circular(signup?22:30),
+          child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover)))),
       const SizedBox(height:18),
       const Center(child:Text('MiddleSchools',
-        style:TextStyle(fontSize:36,fontWeight:FontWeight.w900))),
+        style:TextStyle(fontSize:37,fontWeight:FontWeight.w900,letterSpacing:-1))),
       const SizedBox(height:6),
       if(signup) ...[
         const Center(child:Text('Built for students. Built for the future.',
@@ -105,13 +115,14 @@ class _LoginScreenState extends State<LoginScreen> {
         ])),
       const SizedBox(height:34),
       if(!signup) ...[
-        const Text('Welcome back',style:TextStyle(fontSize:32,fontWeight:FontWeight.w900)),
+        const Text('Welcome back',style:TextStyle(fontSize:33,fontWeight:FontWeight.w900,letterSpacing:-0.7)),
         const SizedBox(height:6),
         const Text('Log in to your school community.',
           style:TextStyle(color:MsColors.muted,fontSize:16)),
         const SizedBox(height:26),
         label('Email'),
         TextField(controller:email,keyboardType:TextInputType.emailAddress,
+          autofillHints:const [AutofillHints.email],textInputAction:TextInputAction.next,
           decoration:field('Enter your email',Icons.mail_outline)),
         const SizedBox(height:18),
         label('Password'),
@@ -127,13 +138,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 Container(width:38,height:3,color:col)]),
           ]))),
         const SizedBox(height:22),
-        FilledButton(
-          style:FilledButton.styleFrom(backgroundColor:MsColors.black,
-            foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:18),
-            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16))),
-          onPressed:busy?null:submit,
-          child:Text(busy?'Please wait...':'Log In',
-            style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
+        Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
+            boxShadow:const[BoxShadow(color:Color(0x33000000),blurRadius:20,offset:Offset(0,10))]),
+          child:SizedBox(width:double.infinity,child:FilledButton(
+            style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+              foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:19),
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
+            onPressed:busy?null:submit,
+            child:Text(busy?'Please wait...':'Log In',
+              style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))))),
         const SizedBox(height:26),
         const Row(children:[Expanded(child:Divider()),Padding(
           padding:EdgeInsets.symmetric(horizontal:14),
@@ -152,10 +165,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 Container(width:44,height:3,color:col)]),
           ]))),
       ] else ...[
-        Container(padding:const EdgeInsets.all(20),
-          decoration:BoxDecoration(color:const Color(0xFFFBF8F2),
-            borderRadius:BorderRadius.circular(22),
-            border:Border.all(color:MsColors.line)),
+        MsCard(padding:const EdgeInsets.all(20),radius:24,
           child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(children:[
               Container(width:48,height:48,
@@ -171,11 +181,13 @@ class _LoginScreenState extends State<LoginScreen> {
             ]),
             const SizedBox(height:20),
             label('Full name'),
-            TextField(controller:name,
+            TextField(controller:name,autofillHints:const [AutofillHints.name],
+              textInputAction:TextInputAction.next,textCapitalization:TextCapitalization.words,
               decoration:field('e.g. Adaeze Okafor',Icons.person_outline)),
             const SizedBox(height:16),
             label('Email'),
             TextField(controller:email,keyboardType:TextInputType.emailAddress,
+          autofillHints:const [AutofillHints.email],textInputAction:TextInputAction.next,
               decoration:field('you@example.com',Icons.mail_outline)),
             const SizedBox(height:16),
             label('Password'),
@@ -207,7 +219,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 style:TextStyle(color:MsColors.muted))),
             ]),
             const SizedBox(height:16),
-            Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Container(padding:const EdgeInsets.fromLTRB(4,4,12,4),
+              decoration:msCardDecoration(c,radius:16,color:const Color(0xFFFFF6DC)),
+              child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Checkbox(value:acceptedTerms,activeColor:MsColors.black,
                 onChanged:(v)=>setState(()=>acceptedTerms=v??false)),
               Expanded(child:Padding(padding:const EdgeInsets.only(top:12),
@@ -218,15 +232,19 @@ class _LoginScreenState extends State<LoginScreen> {
                       decoration:TextDecoration.underline))),
                   const Text(' and Community Standards.',style:TextStyle(fontSize:15)),
                 ]))),
-            ]),
+              ])),
             const SizedBox(height:12),
-            SizedBox(width:double.infinity,child:FilledButton(
-              style:FilledButton.styleFrom(backgroundColor:MsColors.black,
-                foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:17),
-                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16))),
-              onPressed:(busy||!acceptedTerms)?null:submit,
-              child:Text(busy?'Please wait...':'Create account',
-                style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)))),
+            Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
+                boxShadow:acceptedTerms
+                  ?const[BoxShadow(color:Color(0x33000000),blurRadius:20,offset:Offset(0,10))]
+                  :const[]),
+              child:SizedBox(width:double.infinity,child:FilledButton(
+                style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+                  foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:18),
+                  shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
+                onPressed:(busy||!acceptedTerms)?null:submit,
+                child:Text(busy?'Please wait...':'Create account',
+                  style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900))))),
           ])),
         const SizedBox(height:18),
         Center(child:InkWell(onTap:()=>setState(()=>signup=false),

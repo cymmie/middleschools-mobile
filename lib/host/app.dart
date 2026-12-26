@@ -74,10 +74,10 @@ class _HostShellState extends State<HostShell> {
     child:Text(t,style:const TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w800,letterSpacing:1.2)));
   Widget item(IconData icon,String label,VoidCallback onTap,{Color? color,bool isNew=false})=>ListTile(
     dense:true,visualDensity:VisualDensity.compact,
-    leading:Container(width:38,height:38,decoration:BoxDecoration(
-      color:(color??MsColors.yellow).withValues(alpha:0.25),borderRadius:BorderRadius.circular(11)),
-      child:Icon(icon,color:MsColors.black,size:20)),
-    title:Text(label,style:const TextStyle(fontWeight:FontWeight.w700)),
+    leading:Container(width:42,height:42,decoration:BoxDecoration(
+      color:(color??MsColors.yellow).withValues(alpha:0.22),borderRadius:BorderRadius.circular(13)),
+      child:Icon(icon,color:MsColors.black,size:21)),
+    title:Text(label,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:15)),
     trailing:Row(mainAxisSize:MainAxisSize.min,children:[
       if(isNew) Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
         decoration:BoxDecoration(color:MsColors.red,borderRadius:BorderRadius.circular(10)),
@@ -172,7 +172,7 @@ class _HostShellState extends State<HostShell> {
       key:scaffoldKey,
       drawer: onProfile ? buildDrawer(c) : null,
       appBar:AppBar(
-        automaticallyImplyLeading:false,
+        automaticallyImplyLeading:false,titleSpacing:16,toolbarHeight:62,
         title:const MsLogo(),
         actions:[
           if(onProfile)
@@ -182,11 +182,13 @@ class _HostShellState extends State<HostShell> {
                 tooltip:'Side menu',
                 onPressed:()=>scaffoldKey.currentState?.openDrawer())))
           else ...[
-            if(index==0) IconButton(icon:const Icon(Icons.search),
+            if(index==0) ...[MsIconButton(icon:Icons.search_rounded,
               onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const SearchScreen()))),
+              const SizedBox(width:10)],
             MsBellButton(onTap:()=>Navigator.push(c,MaterialPageRoute(
               builder:(_)=>const NotificationsScreen()))),
-            if(index>=2) Padding(padding:const EdgeInsets.only(right:14),
+            const SizedBox(width:14),
+            if(index>=2) Padding(padding:const EdgeInsets.only(right:16),
               child:MsAvatar(name:ApiClient.instance.myName,
                 imageUrl:'${ApiClient.instance.user?['avatar'] ?? ''}',radius:18)),
           ],

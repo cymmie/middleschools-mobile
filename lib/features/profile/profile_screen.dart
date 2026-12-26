@@ -65,9 +65,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }catch(e){if(mounted) snack(context,'$e');}
   }
   Widget stat(String value,String label)=>Expanded(child:Column(children:[
-    Text(value,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
-    Text(label,style:const TextStyle(color:MsColors.muted,fontSize:12)),
+    Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+    const SizedBox(height:2),
+    Text(label,style:const TextStyle(color:MsColors.muted,fontSize:12,
+      fontWeight:FontWeight.w600)),
   ]));
+  Future<void> profileMenu(Map<String,dynamic> u) async {
+    await showActionSheet(context,[
+      (Icons.photo_camera_outlined,'Change profile picture',() async => pickUpload('avatar')),
+      (Icons.image_outlined,'Change cover photo',() async => pickUpload('cover')),
+      (Icons.edit_outlined,'Edit profile',() async => editProfile(u)),
+    ]);
+  }
   @override Widget build(BuildContext c){
     if(loading||error!=null) return Scaffold(body:SafeArea(child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     final u=me ?? ApiClient.instance.user ?? {};
@@ -76,39 +85,48 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return RefreshIndicator(onRefresh:load,child:ListView(
       padding:const EdgeInsets.only(bottom:24),children:[
       Stack(clipBehavior:Clip.none,children:[
-        Container(height:150,width:double.infinity,color:MsColors.black,
+        Container(height:168,width:double.infinity,color:MsColors.black,
           child:cover.isNotEmpty?Image.network(cover,fit:BoxFit.cover,
-            errorBuilder:(_,__,___)=>const SizedBox.shrink())
+            errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter()))
           :CustomPaint(painter:_CoverPainter())),
-        Positioned(top:14,right:16,child:Container(
-          padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
-          decoration:BoxDecoration(color:const Color(0xCC000000),
-            borderRadius:BorderRadius.circular(9)),
-          child:Row(mainAxisSize:MainAxisSize.min,children:[
-            const Icon(Icons.emoji_events,color:MsColors.yellow,size:15),SizedBox(width:5),
-            Text('${u['class_level'] ?? u['classLevel'] ?? ''}',style:const TextStyle(color:Colors.white,
-              fontSize:11,fontWeight:FontWeight.w900))])),
-        ),
-        Positioned(right:16,bottom:18,child:Material(color:Colors.white,
-          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10)),
-          child:IconButton(icon:const Icon(Icons.photo_camera_outlined),
+        if('${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty)
+          Positioned(top:14,right:16,child:Container(
+            padding:const EdgeInsets.symmetric(horizontal:11,vertical:6),
+            decoration:BoxDecoration(color:const Color(0xCC000000),
+              borderRadius:BorderRadius.circular(9)),
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              const Icon(Icons.workspace_premium_rounded,color:MsColors.yellow,size:15),
+              const SizedBox(width:5),
+              Text('${u['class_level'] ?? u['classLevel'] ?? ''}',
+                style:const TextStyle(color:Colors.white,
+                  fontSize:11,fontWeight:FontWeight.w900,letterSpacing:0.6))]))),
+        Positioned(right:16,bottom:16,child:Material(color:Colors.white,
+          elevation:3,shadowColor:const Color(0x33000000),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11)),
+          child:IconButton(icon:const Icon(Icons.photo_camera_outlined,color:MsColors.black),
             tooltip:'Change cover',onPressed:()=>pickUpload('cover')))),
-        Positioned(left:18,bottom:-42,child:Stack(children:[
+        Positioned(left:18,bottom:-44,child:Stack(children:[
           Container(decoration:BoxDecoration(shape:BoxShape.circle,
-            border:Border.all(color:Colors.white,width:4)),
+            border:Border.all(color:Colors.white,width:4),
+            boxShadow:const[BoxShadow(color:Color(0x2A000000),blurRadius:16,offset:Offset(0,6))]),
             child:MsAvatar(name:'${u['name'] ?? 'Student'}',
-              imageUrl:'${u['avatar'] ?? ''}',radius:42)),
-          Positioned(right:0,bottom:2,child:Container(
-            padding:const EdgeInsets.all(5),
-            decoration:const BoxDecoration(color:MsColors.pink,shape:BoxShape.circle),
-            child:const Icon(Icons.emoji_events,color:Colors.white,size:16))),
+              imageUrl:'${u['avatar'] ?? ''}',radius:45)),
+          if(isAdmin||ApiClient.instance.isPremium)
+            Positioned(right:0,bottom:2,child:Container(
+              padding:const EdgeInsets.all(5),
+              decoration:BoxDecoration(
+                color:isAdmin?MsColors.pink:const Color(0xFF1D9BF0),
+                shape:BoxShape.circle,
+                border:Border.all(color:Colors.white,width:2)),
+              child:const Icon(Icons.workspace_premium_rounded,
+                color:Colors.white,size:15))),
         ])),
       ]),
-      const SizedBox(height:50),
+      const SizedBox(height:56),
       Padding(padding:const EdgeInsets.symmetric(horizontal:18),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
-          Expanded(child:VerifiedName(name:'${u['name'] ?? 'Student'}',size:25,
+          Expanded(child:VerifiedName(name:'${u['name'] ?? 'Student'}',size:27,
             badge:hasVerifiedBadge(u)||isAdmin,pink:isPinkBadge('${u['name']}')||isAdmin)),
           CircleAvatar(backgroundColor:MsColors.black,
             child:IconButton(icon:const Icon(Icons.share_outlined,color:Colors.white,size:19),
@@ -120,124 +138,206 @@ class _ProfileScreenState extends State<ProfileScreen> {
               })),
         ]),
         const SizedBox(height:7),
-        Wrap(spacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+        Wrap(spacing:8,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
           if(isAdmin) Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
             decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(12)),
-            child:const Text('Admin',style:TextStyle(color:Colors.white,
-              fontSize:11,fontWeight:FontWeight.w800))),
-          Text('${u['school'] ?? ''} - ${u['class_level'] ?? u['classLevel'] ?? ''}',
-            style:const TextStyle(fontWeight:FontWeight.w700)),
+            child:const Row(mainAxisSize:MainAxisSize.min,children:[
+              Icon(Icons.workspace_premium_rounded,color:MsColors.pink,size:13),
+              SizedBox(width:4),
+              Text('Admin',style:TextStyle(color:Colors.white,
+                fontSize:11,fontWeight:FontWeight.w900))])),
+          Row(mainAxisSize:MainAxisSize.min,children:[
+            const Icon(Icons.school_outlined,size:16,color:MsColors.muted),
+            const SizedBox(width:5),
+            Text('${u['school'] ?? ''}'
+              '${'${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty
+                ? '  \u2022  ${u['class_level'] ?? u['classLevel']}' : ''}',
+              style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13.5)),
+          ]),
         ]),
-        const SizedBox(height:6),
-        Text('Saki, Oyo State',
-          style:const TextStyle(color:MsColors.muted,fontSize:12)),
+        const SizedBox(height:7),
+        const Row(children:[
+          Icon(Icons.location_on_rounded,size:15,color:MsColors.yellow),
+          SizedBox(width:4),
+          Text('Saki, Oyo State',
+            style:TextStyle(color:MsColors.muted,fontSize:12.5,fontWeight:FontWeight.w600)),
+        ]),
         if('${u['bio'] ?? ''}'.isNotEmpty) Padding(
           padding:const EdgeInsets.only(top:8),child:Text('${u['bio']}')),
         const SizedBox(height:18),
-        Row(children:[
+        MsCard(padding:const EdgeInsets.symmetric(horizontal:8,vertical:15),
+          child:Row(children:[
           stat('${friends.length}','Friends'),
+          Container(width:1,height:36,color:MsColors.line),
           stat('${myPosts.length}','Posts'),
+          Container(width:1,height:36,color:MsColors.line),
           stat('${discover.length}','Classmates'),
-        ]),
+        ])),
         const SizedBox(height:16),
         Row(children:[
-          Expanded(child:FilledButton.icon(onPressed:()=>editProfile(u),
-            icon:const Icon(Icons.edit_outlined,size:18),label:const Text('Edit Profile'))),
+          Expanded(child:SizedBox(height:50,child:FilledButton.icon(
+            onPressed:()=>editProfile(u),
+            style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+              foregroundColor:Colors.white,
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
+            icon:const Icon(Icons.edit_outlined,size:18),
+            label:const Text('Edit Profile',style:TextStyle(fontWeight:FontWeight.w900))))),
           const SizedBox(width:10),
-          Expanded(child:OutlinedButton.icon(onPressed:() async {
+          Expanded(child:SizedBox(height:50,child:OutlinedButton.icon(onPressed:() async {
               await Clipboard.setData(ClipboardData(
                 text:'https://middleschools.pages.dev/u/${ApiClient.instance.myId}'));
               if(c.mounted) snack(c,'Profile link copied');
-            },icon:const Icon(Icons.share_outlined,size:18),
-            label:const Text('Share Profile'))),
+            },style:OutlinedButton.styleFrom(side:const BorderSide(color:MsColors.line),
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
+            icon:const Icon(Icons.share_outlined,size:18),
+            label:const Text('Share Profile',style:TextStyle(fontWeight:FontWeight.w900))))),
           const SizedBox(width:8),
-          OutlinedButton(onPressed:()=>pickUpload('avatar'),
-            child:const Icon(Icons.more_horiz)),
+          SizedBox(width:50,height:50,child:OutlinedButton(
+            onPressed:()=>profileMenu(u),
+            style:OutlinedButton.styleFrom(padding:EdgeInsets.zero,
+              side:const BorderSide(color:MsColors.line),
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
+            child:const Icon(Icons.more_horiz_rounded))),
         ]),
-        const SizedBox(height:14),
-        FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(
-            builder:(_)=>const PremiumScreen())),
-          icon:const Icon(Icons.verified),
-          label:Text(ApiClient.instance.isPremium?'Premium active':'Get Verified'),
-          style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(46))),
-        const SizedBox(height:22),
-        Row(children:[const Expanded(child:Text('Friends',
-          style:TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
-          TextButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(
-            builder:(_)=>const FriendsScreen())),
-            child:const Text('See all'))]),
-        Text('${friends.length} friends',style:const TextStyle(color:MsColors.muted,fontSize:12)),
         const SizedBox(height:12),
-        if(friends.isEmpty) const Text('No friends yet. Discover students in Friends.',
-          style:TextStyle(color:MsColors.muted))
-        else Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          for(final raw in friends.take(4)) Expanded(child:Builder(builder:(_){
+        SizedBox(height:52,child:FilledButton(
+          onPressed:()=>Navigator.push(c,MaterialPageRoute(
+            builder:(_)=>const PremiumScreen())),
+          style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+            foregroundColor:Colors.white,
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(26))),
+          child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+            const Icon(Icons.workspace_premium_rounded,color:MsColors.yellow,size:23),
+            const SizedBox(width:9),
+            Text(ApiClient.instance.isPremium?'Premium active':'Get Verified',
+              style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+          ]))),
+        const SizedBox(height:24),
+        MsCard(padding:const EdgeInsets.all(16),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[const Expanded(child:Text('Friends',
+            style:TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
+            InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
+              builder:(_)=>const FriendsScreen())),
+              child:const Row(mainAxisSize:MainAxisSize.min,children:[
+                Text('See all',style:TextStyle(fontWeight:FontWeight.w800)),
+                SizedBox(width:3),Icon(Icons.arrow_forward_rounded,size:17)]))]),
+          const SizedBox(height:3),
+          Row(children:[
+            Container(width:8,height:8,decoration:const BoxDecoration(
+              color:MsColors.green,shape:BoxShape.circle)),
+            const SizedBox(width:6),
+            Text('${friends.length} friends',
+              style:const TextStyle(color:MsColors.muted,fontSize:12.5,
+                fontWeight:FontWeight.w600)),
+          ]),
+          const SizedBox(height:14),
+          if(friends.isEmpty) const Text('No friends yet. Discover students in Friends.',
+            style:TextStyle(color:MsColors.muted))
+          else Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            for(final raw in friends.take(4)) Expanded(child:Builder(builder:(_){
+              final f=Map<String,dynamic>.from(raw as Map);
+              return Column(children:[
+                MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:'${f['avatar'] ?? ''}',
+                  radius:35,online:f['online']==true),
+                const SizedBox(height:7),
+                Text('${f['name'] ?? ''}'.split(' ').first,
+                  style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13),
+                  maxLines:1,overflow:TextOverflow.ellipsis),
+                Text('${f['class_level'] ?? f['classLevel'] ?? ''}',
+                  style:const TextStyle(color:MsColors.muted,fontSize:11)),
+              ]);
+            })),
+          ]),
+          if(friends.isNotEmpty) ...[
+            const SizedBox(height:14),
+            InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
+                builder:(_)=>const FriendsScreen())),
+              borderRadius:BorderRadius.circular(13),
+              child:Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:11),
+                decoration:BoxDecoration(color:MsColors.grey,
+                  borderRadius:BorderRadius.circular(13)),
+                child:Row(children:[
+                  const Icon(Icons.groups_outlined,size:20),
+                  const SizedBox(width:10),
+                  Expanded(child:Text(
+                    'Mutual friends: ${friends.take(2).map((e)=>'${(e as Map)['name']}'.split(' ').first).join(', ')}'
+                    '${friends.length>2?' + ${friends.length-2} others':''}',
+                    style:const TextStyle(fontSize:12.5,fontWeight:FontWeight.w700))),
+                  const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+                ]))),
+          ],
+        ])),
+        const SizedBox(height:16),
+        MsCard(padding:const EdgeInsets.all(16),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[
+            const Text('Friend Requests',
+              style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+            if(incoming.isNotEmpty) Container(margin:const EdgeInsets.only(left:8),
+              padding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
+              decoration:BoxDecoration(color:MsColors.red,borderRadius:BorderRadius.circular(11)),
+              child:Text('${incoming.length}',style:const TextStyle(
+                color:Colors.white,fontWeight:FontWeight.w900,fontSize:11))),
+            const Spacer(),
+            InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
+                builder:(_)=>const FriendsScreen())),
+              child:const Text('View all',style:TextStyle(
+                color:MsColors.red,fontWeight:FontWeight.w800))),
+          ]),
+          const SizedBox(height:3),
+          Text('${incoming.length} pending requests',
+            style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
+          const SizedBox(height:12),
+          if(incoming.isEmpty) const Text('No pending friend requests.',
+            style:TextStyle(color:MsColors.muted)),
+          for(final raw in incoming.take(3)) Builder(builder:(_){
             final f=Map<String,dynamic>.from(raw as Map);
-            return Column(children:[
-              MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:'${f['avatar'] ?? ''}',
-                radius:34,online:f['online']==true),
-              const SizedBox(height:6),
-              Text('${f['name'] ?? ''}'.split(' ').first,
-                style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13),
-                maxLines:1,overflow:TextOverflow.ellipsis),
-              Text('${f['class_level'] ?? f['classLevel'] ?? ''}',
-                style:const TextStyle(color:MsColors.muted,fontSize:11)),
-            ]);
-          })),
-        ]),
-        if(friends.isNotEmpty) Card(margin:const EdgeInsets.only(top:14),
-          child:ListTile(dense:true,
-            leading:const Icon(Icons.groups_outlined),
-            title:Text('Mutual friends: ${friends.take(2).map((e)=>'${(e as Map)['name']}'.split(' ').first).join(', ')}'
-              '${friends.length>2?' + ${friends.length-2} others':''}',
-              style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600)),
-            trailing:const Icon(Icons.chevron_right),
-            onTap:()=>Navigator.push(c,MaterialPageRoute(
-              builder:(_)=>const FriendsScreen())))),
-        const SizedBox(height:22),
-        Row(children:[
-          const Text('Friend Requests',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
-          if(incoming.isNotEmpty) Container(margin:const EdgeInsets.only(left:8),
-            padding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
-            decoration:BoxDecoration(color:MsColors.red,borderRadius:BorderRadius.circular(11)),
-            child:Text('${incoming.length}',style:const TextStyle(
-              color:Colors.white,fontWeight:FontWeight.w900,fontSize:11))),
-          const Spacer(),
-          TextButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(
-            builder:(_)=>const FriendsScreen())),
-            child:const Text('View all',style:TextStyle(color:MsColors.red))),
-        ]),
-        Text('${incoming.length} pending requests',
-          style:const TextStyle(color:MsColors.muted,fontSize:12)),
-        const SizedBox(height:10),
-        if(incoming.isEmpty) const Text('No pending friend requests.',
-          style:TextStyle(color:MsColors.muted)),
-        for(final raw in incoming.take(3)) Builder(builder:(_){
-          final f=Map<String,dynamic>.from(raw as Map);
-          return Padding(padding:const EdgeInsets.only(bottom:12),child:Row(children:[
-            MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:'${f['avatar'] ?? ''}',radius:24),
-            const SizedBox(width:11),
-            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('${f['name'] ?? 'Student'}',style:const TextStyle(fontWeight:FontWeight.w800)),
-              Text('${f['school'] ?? ''}',style:const TextStyle(
-                color:MsColors.muted,fontSize:12)),
-            ])),
-            FilledButton(onPressed:()=>friendAction('/api/friends/respond',
-              {'userId':f['id'],'accept':true},'Friend added'),
-              child:const Text('Confirm')),
-            const SizedBox(width:8),
-            OutlinedButton(onPressed:()=>friendAction('/api/friends/respond',
-              {'userId':f['id'],'accept':false},'Request removed'),
-              child:const Text('Remove')),
-          ]));
-        }),
-        const SizedBox(height:14),
+            return Padding(padding:const EdgeInsets.only(bottom:14),child:Row(children:[
+              MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:'${f['avatar'] ?? ''}',radius:25),
+              const SizedBox(width:11),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                VerifiedName(name:'${f['name'] ?? 'Student'}',size:15,
+                  badge:hasVerifiedBadge(f),pink:isPinkBadge('${f['name']}')),
+                const SizedBox(height:2),
+                Text('${f['school'] ?? ''}',maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(color:MsColors.muted,fontSize:12)),
+              ])),
+              SizedBox(height:40,child:FilledButton(
+                style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+                  foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:16),
+                  shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),
+                onPressed:()=>friendAction('/api/friends/respond',
+                  {'userId':f['id'],'accept':true},'Friend added'),
+                child:const Text('Confirm',style:TextStyle(fontWeight:FontWeight.w900)))),
+              const SizedBox(width:8),
+              SizedBox(height:40,child:OutlinedButton(
+                style:OutlinedButton.styleFrom(foregroundColor:MsColors.black,
+                  backgroundColor:MsColors.grey,side:BorderSide.none,
+                  padding:const EdgeInsets.symmetric(horizontal:14),
+                  shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),
+                onPressed:()=>friendAction('/api/friends/respond',
+                  {'userId':f['id'],'accept':false},'Request removed'),
+                child:const Text('Remove',style:TextStyle(fontWeight:FontWeight.w800)))),
+            ]));
+          }),
+        ])),
+        const SizedBox(height:24),
         Row(children:[const Expanded(child:Text('Posts',
           style:TextStyle(fontSize:20,fontWeight:FontWeight.w900))),
-          TextButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(
+          InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
               builder:(_)=>const CreatePostScreen())),
-            icon:const Icon(Icons.add),label:const Text('New Post'))]),
-        Container(width:42,height:3,color:MsColors.yellow),
+            borderRadius:BorderRadius.circular(20),
+            child:Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:8),
+              decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
+                borderRadius:BorderRadius.circular(20)),
+              child:const Row(mainAxisSize:MainAxisSize.min,children:[
+                Icon(Icons.add_rounded,size:18,color:MsColors.black),SizedBox(width:5),
+                Text('New Post',style:TextStyle(fontWeight:FontWeight.w900,
+                  color:MsColors.black,fontSize:13))])))]),
+        Container(width:42,height:4,margin:const EdgeInsets.only(top:5),
+          decoration:BoxDecoration(color:MsColors.yellow,
+            borderRadius:BorderRadius.circular(2))),
         const SizedBox(height:14),
         if(myPosts.isEmpty) const Text('Your posts will appear here.',
           style:TextStyle(color:MsColors.muted)),
@@ -251,12 +351,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
 class _CoverPainter extends CustomPainter {
   @override void paint(Canvas canvas,Size size){
     canvas.drawRect(Offset.zero&size,Paint()..color=MsColors.black);
-    canvas.drawPath(Path()..moveTo(0,size.height)..lineTo(size.width*0.48,0)
-      ..lineTo(size.width*0.72,0)..lineTo(size.width*0.24,size.height)..close(),
+    canvas.drawPath(Path()..moveTo(0,size.height)..lineTo(size.width*0.46,0)
+      ..lineTo(size.width*0.70,0)..lineTo(size.width*0.22,size.height)..close(),
       Paint()..color=MsColors.yellow);
-    canvas.drawPath(Path()..moveTo(size.width*0.72,0)..lineTo(size.width,0)
-      ..lineTo(size.width,size.height)..lineTo(size.width*0.48,size.height)..close(),
+    canvas.drawPath(Path()..moveTo(size.width*0.70,0)..lineTo(size.width,0)
+      ..lineTo(size.width,size.height)..lineTo(size.width*0.46,size.height)..close(),
       Paint()..color=const Color(0xFF2A2118));
+    for(final (col,off) in [(MsColors.red,0.0),(MsColors.yellow,9.0),(MsColors.green,18.0)]){
+      canvas.drawPath(Path()..moveTo(size.width*0.55,size.height+4)
+        ..quadraticBezierTo(size.width*0.82,size.height*0.35-off,
+          size.width+8,size.height*0.30-off),
+        Paint()..color=col..style=PaintingStyle.stroke..strokeWidth=4
+          ..strokeCap=StrokeCap.round);
+    }
+    canvas.drawCircle(Offset(size.width*0.86,size.height*0.30),5,
+      Paint()..color=MsColors.yellow);
   }
   @override bool shouldRepaint(covariant CustomPainter old)=>false;
 }

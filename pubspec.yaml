@@ -33,3 +33,7 @@ flutter:
   assets:
     - assets/data/pastquestions.json
     - assets/icon/icon-512.png
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf

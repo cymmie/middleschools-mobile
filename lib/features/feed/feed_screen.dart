@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +13,12 @@ import '../create_post/create_post_screen.dart';
 /// inside feed, never popup. Adsterra Smart Link opens only when
 /// the student taps Learn More inside this same card; placement
 /// is unchanged and it never auto-opens or pops up.
+///
+/// Premium approved layout (ui-approved/home, school, class):
+/// warm white background, 16px gutters, tight 16px card spacing,
+/// white 20px-radius cards with layered soft shadow (MsCard /
+/// msCardDecoration), Nunito hierarchy - 900 headings, 800 names,
+/// 600 body, muted 12.5 meta lines.
 class FeedScreen extends StatefulWidget {
   final String scope; final String title;
   const FeedScreen({super.key, required this.scope, required this.title});
@@ -50,10 +55,46 @@ class _FeedScreenState extends State<FeedScreen> {
       CreatePostScreen(initialScope:widget.scope,initialType:type,initialText:text)));
     if(done==true) load();
   }
-  Widget typeChip(String label,IconData icon,Color bg,String type,String prefix)=>
-    ActionChip(avatar:Icon(icon,size:17),label:Text(label),
-      backgroundColor:bg,side:BorderSide.none,
-      onPressed:()=>openCreate(type:type,text:prefix));
+
+  /// Approved create-post type chip: tinted rounded pill,
+  /// coloured icon, bold label. Tints stay yellow/red/green.
+  Widget typeChip(String label,IconData icon,Color bg,Color iconColor,
+      String type,String prefix)=>Material(color:bg,
+    borderRadius:BorderRadius.circular(12),clipBehavior:Clip.antiAlias,
+    child:InkWell(onTap:()=>openCreate(type:type,text:prefix),
+      child:Padding(padding:const EdgeInsets.symmetric(
+          horizontal:13,vertical:9),
+        child:Row(mainAxisSize:MainAxisSize.min,children:[
+          Icon(icon,size:18,color:iconColor),const SizedBox(width:7),
+          Text(label,style:const TextStyle(fontSize:12.5,
+            fontWeight:FontWeight.w800,color:MsColors.black)),
+        ]))));
+
+  /// Distinct real post authors, for the school members avatar stack.
+  List<Map<String,dynamic>> memberAvatars(){
+    final seen=<String>{}; final out=<Map<String,dynamic>>[];
+    for(final raw in posts){
+      final e=Map<String,dynamic>.from(raw as Map);
+      final a=e['author'] is Map
+        ? Map<String,dynamic>.from(e['author'] as Map)
+        : {'id':e['uid'],'name':e['name'],'avatar':e['avatar']};
+      final key='${a['id'] ?? a['name'] ?? ''}';
+      if(key.isEmpty || !seen.add(key)) continue;
+      out.add(a);
+      if(out.length==4) break;
+    }
+    return out;
+  }
+
+  Widget statBlock(String value,String label)=>Column(
+    crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900,
+        letterSpacing:-0.4,height:1.1)),
+      const SizedBox(height:1),
+      Text(label,style:const TextStyle(color:MsColors.muted,fontSize:12,
+        fontWeight:FontWeight.w600)),
+    ]);
+
   Widget schoolHeader(Map<String,dynamic> me){
     final school=Map<String,dynamic>.from((community?['school'] as Map?)??{});
     final name='${school['name'] ?? me['school'] ?? 'School'}';
@@ -61,314 +102,615 @@ class _FeedScreenState extends State<FeedScreen> {
     final online=school['onlineCount'] ?? school['online'];
     final photos=posts.where((e)=>'${(e as Map)['image'] ?? e['imageKey'] ?? ''}'.isNotEmpty).toList();
     final cover=photos.isEmpty?'':ApiClient.instance.mediaUrl('${(photos.first as Map)['image'] ?? ''}');
-    return Card(clipBehavior:Clip.antiAlias,child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Stack(children:[
-          Container(height:170,width:double.infinity,color:MsColors.black,
-            child:cover.isEmpty?const Center(child:Icon(Icons.school_outlined,color:MsColors.yellow,size:72))
-              :Image.network(cover,fit:BoxFit.cover)),
-          Positioned(left:16,bottom:12,child:ClipRRect(
-            borderRadius:BorderRadius.circular(14),
-            child:Image.asset('assets/icon/icon-512.png',width:72,height:72,fit:BoxFit.cover))),
-          if(photos.isNotEmpty) Positioned(right:12,bottom:12,child:Container(
-            padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),
-            decoration:BoxDecoration(color:Colors.black87,borderRadius:BorderRadius.circular(20)),
-            child:Row(mainAxisSize:MainAxisSize.min,children:[
-              const Icon(Icons.photo_camera_outlined,color:Colors.white,size:16),
-              const SizedBox(width:5),
-              Text('${photos.length} photos',style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w700)),
-            ]))),
-        ]),
-        Padding(padding:const EdgeInsets.all(16),child:Column(
-          crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Row(children:[Expanded(child:Text(name,style:const TextStyle(fontSize:24,fontWeight:FontWeight.w900))),
-              const Icon(Icons.verified,size:21)]),
-            const SizedBox(height:4),
-            const Row(children:[Icon(Icons.location_on_outlined,size:17,color:MsColors.muted),
-              SizedBox(width:4),Text('Saki, Oyo State',style:TextStyle(color:MsColors.muted))]),
-            const SizedBox(height:14),
-            Row(children:[
-              Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text('$members',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
-                const Text('Members',style:TextStyle(color:MsColors.muted,fontSize:12))]),
-              if(online!=null) ...[const SizedBox(width:28),
-                Container(width:10,height:10,decoration:const BoxDecoration(color:MsColors.green,shape:BoxShape.circle)),
-                const SizedBox(width:7),
-                Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text('$online',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
-                  const Text('Online now',style:TextStyle(color:MsColors.muted,fontSize:12))])],
-              const Spacer(),const Icon(Icons.people_outline,color:MsColors.muted),
-            ]),
-            const SizedBox(height:14),
-            // Auto joined and followed from school/class on signup:
-            // no Join or Follow button here, Share only.
-            OutlinedButton.icon(onPressed:() async {
-                await Clipboard.setData(ClipboardData(text:'$name on MiddleSchools - https://middleschools.pages.dev'));
-                if(mounted) snack(context,'School link copied');
-              },icon:const Icon(Icons.share_outlined,size:18),label:const Text('Share'),
-              style:OutlinedButton.styleFrom(minimumSize:const Size(double.infinity,46))),
-          ])),
-      ]));
+    final avatars=memberAvatars();
+    final dark=Theme.of(context).brightness==Brightness.dark;
+    return Container(decoration:msCardDecoration(context),
+      child:ClipRRect(borderRadius:BorderRadius.circular(20),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Stack(children:[
+            Container(height:178,width:double.infinity,color:MsColors.black,
+              child:cover.isEmpty
+                ? const Center(child:Icon(Icons.school_outlined,
+                    color:MsColors.yellow,size:72))
+                : Image.network(cover,fit:BoxFit.cover,
+                    errorBuilder:(_,__,___)=>const Center(child:Icon(
+                      Icons.school_outlined,color:MsColors.yellow,size:72)))),
+            const Positioned.fill(child:DecoratedBox(
+              decoration:BoxDecoration(gradient:LinearGradient(
+                begin:Alignment.topCenter,end:Alignment.bottomCenter,
+                colors:[Colors.transparent,Color(0x33000000)],
+                stops:[0.55,1])))),
+            Positioned(left:16,bottom:14,child:Container(
+              decoration:BoxDecoration(
+                borderRadius:BorderRadius.circular(18),
+                border:Border.all(color:Colors.white,width:3),
+                boxShadow:const[BoxShadow(color:Color(0x33000000),
+                  blurRadius:14,offset:Offset(0,5))]),
+              child:ClipRRect(borderRadius:BorderRadius.circular(15),
+                child:Image.asset('assets/icon/icon-512.png',
+                  width:72,height:72,fit:BoxFit.cover)))),
+            if(photos.isNotEmpty) Positioned(right:12,bottom:12,child:Container(
+              padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
+              decoration:BoxDecoration(color:const Color(0xB3000000),
+                borderRadius:BorderRadius.circular(20)),
+              child:Row(mainAxisSize:MainAxisSize.min,children:[
+                const Icon(Icons.photo_camera_outlined,
+                  color:Colors.white,size:15),
+                const SizedBox(width:5),
+                Text('${photos.length} photos',
+                  style:const TextStyle(color:Colors.white,fontSize:12,
+                    fontWeight:FontWeight.w800)),
+              ]))),
+          ]),
+          Padding(padding:const EdgeInsets.fromLTRB(16,14,16,16),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Row(children:[
+                Flexible(child:Text(name,maxLines:2,
+                  overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(fontSize:23,fontWeight:FontWeight.w900,
+                    letterSpacing:-0.5,height:1.12))),
+                const SizedBox(width:6),
+                Icon(Icons.verified,size:20,
+                  color:dark?Colors.white:MsColors.black),
+              ]),
+              const SizedBox(height:5),
+              const Row(children:[
+                Icon(Icons.location_on_outlined,size:16,color:MsColors.muted),
+                SizedBox(width:4),
+                Text('Saki, Oyo State',style:TextStyle(color:MsColors.muted,
+                  fontSize:13.5,fontWeight:FontWeight.w600)),
+              ]),
+              const SizedBox(height:16),
+              Row(children:[
+                statBlock('$members','Members'),
+                if(avatars.isNotEmpty) ...[
+                  const SizedBox(width:12),
+                  SizedBox(width:30.0+(avatars.length-1)*17,height:30,
+                    child:Stack(children:[
+                      for(var i=0;i<avatars.length;i++)
+                        Positioned(left:i*17.0,child:Container(
+                          decoration:BoxDecoration(shape:BoxShape.circle,
+                            border:Border.all(
+                              color:dark?const Color(0xFF171717):Colors.white,
+                              width:2)),
+                          child:MsAvatar(name:'${avatars[i]['name'] ?? 'S'}',
+                            imageUrl:'${avatars[i]['avatar'] ?? ''}',
+                            radius:13))),
+                    ])),
+                ],
+                if(online!=null) ...[
+                  const SizedBox(width:14),
+                  Container(width:1,height:34,
+                    color:dark?const Color(0xFF2A2A2A):MsColors.line),
+                  const SizedBox(width:14),
+                  Container(width:10,height:10,decoration:const BoxDecoration(
+                    color:MsColors.green,shape:BoxShape.circle)),
+                  const SizedBox(width:8),
+                  statBlock('$online','Online now'),
+                ],
+                const Spacer(),
+                const Icon(Icons.people_outline,color:MsColors.muted,size:22),
+              ]),
+              const SizedBox(height:16),
+              // Auto joined and followed from school/class on signup:
+              // no Join or Follow button here, Share only.
+              Material(color:Colors.transparent,
+                borderRadius:BorderRadius.circular(14),
+                clipBehavior:Clip.antiAlias,
+                child:InkWell(onTap:() async {
+                    await Clipboard.setData(ClipboardData(
+                      text:'$name on MiddleSchools - https://middleschools.pages.dev'));
+                    if(mounted) snack(context,'School link copied');
+                  },
+                  child:Container(height:47,alignment:Alignment.center,
+                    decoration:BoxDecoration(
+                      borderRadius:BorderRadius.circular(14),
+                      border:Border.all(
+                        color:dark?const Color(0xFF2A2A2A):MsColors.line)),
+                    child:const Row(mainAxisAlignment:MainAxisAlignment.center,
+                      children:[
+                        Icon(Icons.share_outlined,size:18),
+                        SizedBox(width:8),
+                        Text('Share',style:TextStyle(fontSize:14.5,
+                          fontWeight:FontWeight.w900)),
+                      ])))),
+            ])),
+        ])));
   }
+
   Widget classHeader(Map<String,dynamic> me){
     final klass=Map<String,dynamic>.from((community?['class'] as Map?)??{});
     final name='${klass['name'] ?? me['class_level'] ?? 'Class'}';
     final members=klass['memberCount'] ?? '';
     final online=klass['onlineCount'] ?? klass['online'];
     final rep=klass['rep'] as Map?;
-    return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
+    final dark=Theme.of(context).brightness==Brightness.dark;
+    return MsCard(padding:const EdgeInsets.all(16),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          ClipRRect(borderRadius:BorderRadius.circular(14),
-            child:Image.asset('assets/icon/icon-512.png',width:72,height:72,fit:BoxFit.cover)),
+          ClipRRect(borderRadius:BorderRadius.circular(16),
+            child:Image.asset('assets/icon/icon-512.png',
+              width:72,height:72,fit:BoxFit.cover)),
           const SizedBox(width:14),
-          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Row(children:[Text(name,style:const TextStyle(fontSize:27,fontWeight:FontWeight.w900)),
-              const SizedBox(width:8),
-              Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
-                decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(20)),
-                child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                  Icon(Icons.circle,color:MsColors.yellow,size:8),SizedBox(width:5),
-                  Text('Class',style:TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.w800))]))]),
-            const SizedBox(height:5),
-            Row(children:[const Icon(Icons.location_on_outlined,size:16,color:MsColors.muted),
-              const SizedBox(width:4),Expanded(child:Text('${me['school'] ?? ''}',
-                style:const TextStyle(fontWeight:FontWeight.w700)))]),
-            if(rep!=null) Padding(padding:const EdgeInsets.only(top:4),
-              child:Text('Class rep: ${rep['name'] ?? ''}',style:const TextStyle(color:MsColors.muted))),
-          ])),
-          FilledButton(onPressed:load,child:const Text('View Class')),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+            children:[
+              Row(children:[
+                Flexible(child:Text(name,maxLines:1,
+                  overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(fontSize:26,fontWeight:FontWeight.w900,
+                    letterSpacing:-0.6,height:1.1))),
+                const SizedBox(width:8),
+                Container(padding:const EdgeInsets.symmetric(
+                    horizontal:9,vertical:4),
+                  decoration:BoxDecoration(color:MsColors.black,
+                    borderRadius:BorderRadius.circular(20)),
+                  child:const Row(mainAxisSize:MainAxisSize.min,children:[
+                    Icon(Icons.circle,color:MsColors.yellow,size:8),
+                    SizedBox(width:5),
+                    Text('Class',style:TextStyle(color:Colors.white,
+                      fontSize:12,fontWeight:FontWeight.w800))])),
+              ]),
+              const SizedBox(height:6),
+              Row(children:[
+                const Icon(Icons.location_on_outlined,size:16,
+                  color:MsColors.muted),
+                const SizedBox(width:4),
+                Expanded(child:Text('${me['school'] ?? ''}',maxLines:1,
+                  overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(fontSize:13.5,
+                    fontWeight:FontWeight.w800))),
+              ]),
+              if(rep!=null) Padding(padding:const EdgeInsets.only(top:4),
+                child:Row(children:[
+                  const Icon(Icons.person_outline,size:16,
+                    color:MsColors.muted),
+                  const SizedBox(width:4),
+                  Expanded(child:Text('Class rep: ${rep['name'] ?? ''}',
+                    maxLines:1,overflow:TextOverflow.ellipsis,
+                    style:const TextStyle(color:MsColors.muted,fontSize:13,
+                      fontWeight:FontWeight.w600))),
+                ])),
+            ])),
+          const SizedBox(width:10),
+          Material(color:MsColors.black,
+            borderRadius:BorderRadius.circular(12),
+            clipBehavior:Clip.antiAlias,
+            child:InkWell(onTap:load,
+              child:const Padding(padding:EdgeInsets.symmetric(
+                  horizontal:13,vertical:10),
+                child:Row(mainAxisSize:MainAxisSize.min,children:[
+                  Text('View Class',style:TextStyle(color:Colors.white,
+                    fontSize:13,fontWeight:FontWeight.w900)),
+                  SizedBox(width:4),
+                  Icon(Icons.chevron_right,color:Colors.white,size:16),
+                ])))),
         ]),
-        const SizedBox(height:14),
-        Row(children:[const Icon(Icons.people_outline,size:19),const SizedBox(width:6),
-          Text('$members Members',style:const TextStyle(fontWeight:FontWeight.w800)),
-          if(online!=null) ...[const SizedBox(width:18),
-            Container(width:10,height:10,decoration:const BoxDecoration(color:MsColors.green,shape:BoxShape.circle)),
-            const SizedBox(width:6),Text('$online Online',style:const TextStyle(fontWeight:FontWeight.w800))],
-          const Spacer(),const Icon(Icons.more_horiz,color:MsColors.muted)]),
-      ])));
+        const SizedBox(height:16),
+        Row(children:[
+          const Icon(Icons.people_outline,size:19),
+          const SizedBox(width:7),
+          Text('$members Members',style:const TextStyle(fontSize:13.5,
+            fontWeight:FontWeight.w800)),
+          if(online!=null) ...[
+            const SizedBox(width:18),
+            Container(width:9,height:9,decoration:const BoxDecoration(
+              color:MsColors.green,shape:BoxShape.circle)),
+            const SizedBox(width:6),
+            Text('$online Online',style:const TextStyle(fontSize:13.5,
+              fontWeight:FontWeight.w800))],
+          const Spacer(),
+          Container(width:34,height:26,alignment:Alignment.center,
+            decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),
+              border:Border.all(
+                color:dark?const Color(0xFF2A2A2A):MsColors.line)),
+            child:const Icon(Icons.more_horiz,size:18,color:MsColors.muted)),
+        ]),
+      ]));
   }
+
   Widget scopedComposer(Map<String,dynamic> me){
     final school=widget.scope=='school';
-    return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Row(children:[MsAvatar(name:ApiClient.instance.myName,imageUrl:'${me['avatar'] ?? ''}',radius:22),
+    final dark=Theme.of(context).brightness==Brightness.dark;
+    final fieldBg=dark?const Color(0xFF1E1E1E):MsColors.grey;
+    return MsCard(padding:const EdgeInsets.all(14),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[
+          MsAvatar(name:ApiClient.instance.myName,
+            imageUrl:'${me['avatar'] ?? ''}',radius:21),
           const SizedBox(width:10),
-          Expanded(child:InkWell(onTap:()=>openCreate(),child:Container(
-            padding:const EdgeInsets.symmetric(horizontal:14,vertical:13),
-            decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(10)),
-            child:Text(school?'Share with your school':'Share with your class...',
-              style:const TextStyle(color:MsColors.muted))))),
-          IconButton(onPressed:()=>openCreate(),icon:const Icon(Icons.image_outlined)),
-          if(!school) IconButton.filled(onPressed:()=>openCreate(),
-            icon:const Icon(Icons.send,size:18)),
+          Expanded(child:InkWell(onTap:()=>openCreate(),
+            borderRadius:BorderRadius.circular(12),
+            child:Container(
+              padding:const EdgeInsets.symmetric(horizontal:14,vertical:13),
+              decoration:BoxDecoration(color:fieldBg,
+                borderRadius:BorderRadius.circular(12)),
+              child:Row(children:[
+                Expanded(child:Text(
+                  school?'Share with your school':'Share with your class...',
+                  maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(color:MsColors.muted,fontSize:14,
+                    fontWeight:FontWeight.w600))),
+                if(!school) ...[
+                  const Icon(Icons.image_outlined,size:20,
+                    color:MsColors.muted),
+                  const SizedBox(width:10),
+                  const Icon(Icons.add_circle_outline,size:20,
+                    color:MsColors.muted),
+                ],
+              ])))),
+          if(school) IconButton(onPressed:()=>openCreate(),
+            icon:const Icon(Icons.image_outlined,size:23))
+          else ...[
+            const SizedBox(width:10),
+            Material(color:MsColors.black,shape:const CircleBorder(),
+              child:IconButton(onPressed:()=>openCreate(),
+                icon:const Icon(Icons.send,size:18,color:Colors.white))),
+          ],
         ]),
-        const SizedBox(height:12),
+        const SizedBox(height:13),
         if(school) Wrap(spacing:8,runSpacing:8,children:[
-          typeChip('Announcement',Icons.campaign_outlined,const Color(0xFFFFF0B8),'Announcement','Announcement: '),
-          typeChip('Big news',Icons.bolt_outlined,const Color(0xFFFFE0DE),'Achievement','Big news! '),
-          typeChip('School news',Icons.newspaper_outlined,const Color(0xFFFFF0B8),'School News','School news: '),
-          typeChip('Upcoming event',Icons.event_outlined,const Color(0xFFFFE0DE),'Event','Upcoming event: '),
-          typeChip('School activity',Icons.groups_outlined,const Color(0xFFDDF3E4),'Activity','School activity: '),
+          typeChip('Announcement',Icons.campaign_outlined,
+            const Color(0xFFFFF0B8),MsColors.black,
+            'Announcement','Announcement: '),
+          typeChip('Big news',Icons.bolt_outlined,
+            const Color(0xFFFFE0DE),MsColors.red,
+            'Achievement','Big news! '),
+          typeChip('School news',Icons.newspaper_outlined,
+            const Color(0xFFFFF6D6),const Color(0xFFB8860B),
+            'School News','School news: '),
+          typeChip('Upcoming event',Icons.event_outlined,
+            const Color(0xFFFFE0DE),MsColors.red,
+            'Event','Upcoming event: '),
+          typeChip('School activity',Icons.groups_outlined,
+            const Color(0xFFDDF3E4),const Color(0xFF15803D),
+            'Activity','School activity: '),
         ]) else Row(children:[
           for(final t in [
             ('Announcement',Icons.campaign_outlined,const Color(0xFFFFF0B8),'Class Announcement','Class announcement: '),
             ('Assignment',Icons.assignment_outlined,const Color(0xFFFFE0DE),'Assignment','Assignment: '),
-            ('Lesson update',Icons.menu_book_outlined,const Color(0xFFFFF0B8),'Lesson Update','Lesson update: '),
+            ('Lesson update',Icons.menu_book_outlined,const Color(0xFFFFF6D6),'Lesson Update','Lesson update: '),
             ('Study material',Icons.layers_outlined,const Color(0xFFDDF3E4),'Study Material','Study material: '),
             ('Quick question',Icons.help_outline,const Color(0xFFFFE0DE),'Question','Quick question: '),
-          ]) Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),
-            child:InkWell(onTap:()=>openCreate(type:t.$4,text:t.$5),
-              child:Container(padding:const EdgeInsets.symmetric(vertical:12,horizontal:2),
-                decoration:BoxDecoration(color:t.$3,borderRadius:BorderRadius.circular(12)),
-                child:Column(children:[Icon(t.$2,size:24),const SizedBox(height:6),
-                  Text(t.$1,textAlign:TextAlign.center,style:const TextStyle(fontSize:10,fontWeight:FontWeight.w700))]))))),
-        ]),
-      ])));
-  }
-  @override Widget build(BuildContext c){
-    if (loading||error!=null) return Scaffold(body:SafeArea(child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
-    final me=ApiClient.instance.user ?? {};
-    final headerName = widget.scope=='home' ? 'Good day, ${ApiClient.instance.myName.split(' ').first}'
-      : widget.scope=='school' ? '${community?['school']?['name'] ?? me['school'] ?? 'School'}'
-      : '${community?['class']?['name'] ?? me['class_level'] ?? 'Class'}';
-    final sub = widget.scope=='home' ? '${me['school'] ?? ''}'
-      : widget.scope=='school' ? '${community?['school']?['memberCount'] ?? ''} members - school community'
-      : '${community?['class']?['memberCount'] ?? ''} classmates - class community';
-    return RefreshIndicator(onRefresh:load,child:ListView(
-      padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
-        if(widget.scope=='school') ...[schoolHeader(me),const SizedBox(height:14),scopedComposer(me)],
-        if(widget.scope=='class') ...[classHeader(me),const SizedBox(height:14)],
-        if (widget.scope=='home') ...[
-          SizedBox(height:96,child:ListView.separated(scrollDirection:Axis.horizontal,
-            itemCount:stories.length+1,separatorBuilder:(_,__)=>const SizedBox(width:14),
-            itemBuilder:(_,rawIndex){
-              if(rawIndex==0){
-                return GestureDetector(
-                  onTap:()=>Navigator.push(c,MaterialPageRoute(
-                    builder:(_)=>const CreatePostScreen(initialMode:'story'))),
+          ]) Expanded(child:Padding(
+            padding:const EdgeInsets.symmetric(horizontal:3),
+            child:Material(color:t.$3,borderRadius:BorderRadius.circular(14),
+              clipBehavior:Clip.antiAlias,
+              child:InkWell(onTap:()=>openCreate(type:t.$4,text:t.$5),
+                child:Padding(padding:const EdgeInsets.symmetric(
+                    vertical:12,horizontal:2),
                   child:Column(children:[
-                    Stack(children:[
-                      MsAvatar(name:ApiClient.instance.myName,
-                        imageUrl:'${me['avatar'] ?? ''}',radius:30),
-                      Positioned(right:0,bottom:0,child:Container(
-                        padding:const EdgeInsets.all(2),
-                        decoration:const BoxDecoration(color:MsColors.grey,shape:BoxShape.circle),
-                        child:const Icon(Icons.add,size:15))),
-                    ]),
+                    Icon(t.$2,size:24,color:MsColors.black),
                     const SizedBox(height:6),
-                    const SizedBox(width:64,child:Text('Your Story',
-                      textAlign:TextAlign.center,
-                      style:TextStyle(fontSize:12,fontWeight:FontWeight.w600))),
-                  ]));
-              }
-              final i=rawIndex-1;
-              final s=Map<String,dynamic>.from(stories[i] as Map);
-              final a=Map<String,dynamic>.from((s['author'] as Map?) ?? {});
-              return GestureDetector(onTap:(){
-                Navigator.push(c,MaterialPageRoute(builder:(_)=>StoryViewerScreen(
-                  stories:stories.map((e)=>Map<String,dynamic>.from(e as Map)).toList(),
-                  initialIndex:i)));
-              },child:Column(children:[
-                Container(padding:const EdgeInsets.all(3),
-                  decoration:BoxDecoration(shape:BoxShape.circle,
-                    border:Border.all(color:[MsColors.yellow,MsColors.red,MsColors.green][i%3],width:3)),
-                  child:MsAvatar(name:'${a['name'] ?? 'S'}',imageUrl:'${a['avatar'] ?? ''}',radius:27)),
-                const SizedBox(height:6),
-                SizedBox(width:64,child:Text('${a['name'] ?? ''}'.split(' ').first,maxLines:1,overflow:TextOverflow.ellipsis,
-                  textAlign:TextAlign.center,style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600))),
-              ]));
-            }))],
-        if (widget.scope=='class' && timetable.isNotEmpty) ...[
-          Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
-            crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Row(children:[const Expanded(child:Text('Timetable',
-                style:TextStyle(fontSize:20,fontWeight:FontWeight.w900))),
-                Chip(avatar:const Icon(Icons.calendar_today_outlined,size:16),
-                  label:Text('${timetable.first['day'] ?? 'Today'} >'))]),
-              const SizedBox(height:10),
-              for(var i=0;i<timetable.length;i++) Builder(builder:(_){
-                final t=Map<String,dynamic>.from(timetable[i] as Map);
-                return Padding(padding:const EdgeInsets.symmetric(vertical:8),
-                  child:Row(children:[
-                    Container(width:4,height:46,color:[MsColors.yellow,MsColors.red,MsColors.green][i%3]),
-                    const SizedBox(width:10),
-                    Container(width:58,padding:const EdgeInsets.symmetric(vertical:7),
-                      decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(8)),
-                      child:Text('Period\n${t['period'] ?? ''}',textAlign:TextAlign.center,
-                        style:const TextStyle(fontWeight:FontWeight.w800,fontSize:12))),
-                    const SizedBox(width:12),
-                    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                      Text('${t['subject'] ?? ''}',style:const TextStyle(fontWeight:FontWeight.w900)),
-                      if('${t['teacher'] ?? ''}'.isNotEmpty)
-                        Text('${t['teacher']}',style:const TextStyle(color:MsColors.muted,fontSize:12)),
-                    ])),
-                    CircleAvatar(backgroundColor:[const Color(0xFFFFF0B8),const Color(0xFFFFE0DE),const Color(0xFFDDF3E4)][i%3],
-                      child:Icon([Icons.calculate_outlined,Icons.menu_book_outlined,Icons.eco_outlined][i%3],color:MsColors.black)),
-                  ]));
-              }),
-            ]))),
+                    FittedBox(fit:BoxFit.scaleDown,
+                      child:Text(t.$1,textAlign:TextAlign.center,maxLines:1,
+                        softWrap:false,
+                        style:const TextStyle(fontSize:10.5,height:1.15,
+                          fontWeight:FontWeight.w800,color:MsColors.black))),
+                  ])))))),
+        ]),
+      ]));
+  }
+
+  /// Approved Home stories row: Your Story with the grey plus badge,
+  /// then photo rings in yellow / red / green with first names.
+  Widget storiesRow(Map<String,dynamic> me){
+    const rings=[MsColors.yellow,MsColors.red,MsColors.green];
+    return SizedBox(height:94,child:ListView.separated(
+      scrollDirection:Axis.horizontal,
+      itemCount:stories.length+1,
+      separatorBuilder:(_,__)=>const SizedBox(width:16),
+      itemBuilder:(_,rawIndex){
+        if(rawIndex==0){
+          return GestureDetector(
+            onTap:()=>Navigator.push(context,MaterialPageRoute(
+              builder:(_)=>const CreatePostScreen(initialMode:'story'))),
+            child:Column(children:[
+              Stack(children:[
+                MsAvatar(name:ApiClient.instance.myName,
+                  imageUrl:'${me['avatar'] ?? ''}',radius:32),
+                Positioned(right:0,bottom:0,child:Container(
+                  width:21,height:21,alignment:Alignment.center,
+                  decoration:BoxDecoration(color:MsColors.grey,
+                    shape:BoxShape.circle,
+                    border:Border.all(color:Colors.white,width:2)),
+                  child:const Icon(Icons.add,size:14,color:MsColors.black))),
+              ]),
+              const SizedBox(height:7),
+              const SizedBox(width:66,child:Text('Your Story',
+                textAlign:TextAlign.center,maxLines:1,
+                style:TextStyle(fontSize:12,fontWeight:FontWeight.w700))),
+            ]));
+        }
+        final i=rawIndex-1;
+        final s=Map<String,dynamic>.from(stories[i] as Map);
+        final a=Map<String,dynamic>.from((s['author'] as Map?) ?? {});
+        return GestureDetector(onTap:(){
+          Navigator.push(context,MaterialPageRoute(builder:(_)=>StoryViewerScreen(
+            stories:stories.map((e)=>Map<String,dynamic>.from(e as Map)).toList(),
+            initialIndex:i)));
+        },child:Column(children:[
+          MsStoryRing(name:'${a['name'] ?? 'S'}',
+            imageUrl:'${a['avatar'] ?? ''}',ring:rings[i%3],size:64),
+          const SizedBox(height:7),
+          SizedBox(width:66,child:Text(
+            '${a['name'] ?? ''}'.trim().split(' ').first,
+            maxLines:1,overflow:TextOverflow.ellipsis,
+            textAlign:TextAlign.center,
+            style:const TextStyle(fontSize:12,fontWeight:FontWeight.w700))),
+        ]));
+      }));
+  }
+
+  Widget timetableCard(){
+    const bars=[MsColors.yellow,MsColors.red,MsColors.green];
+    const tints=[Color(0xFFFFF0B8),Color(0xFFFFE0DE),Color(0xFFDDF3E4)];
+    const icons=[Icons.calculate_outlined,Icons.menu_book_outlined,
+      Icons.eco_outlined];
+    final dark=Theme.of(context).brightness==Brightness.dark;
+    return MsCard(padding:const EdgeInsets.all(16),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+            children:[
+              const Text('Timetable',style:TextStyle(fontSize:19,
+                fontWeight:FontWeight.w900,letterSpacing:-0.4)),
+              const SizedBox(height:2),
+              Text('${timetable.first['day'] ?? 'Today'}',
+                style:const TextStyle(color:MsColors.muted,fontSize:12.5,
+                  fontWeight:FontWeight.w600)),
+            ])),
+          Material(color:dark?const Color(0xFF1E1E1E):MsColors.grey,
+            borderRadius:BorderRadius.circular(10),
+            clipBehavior:Clip.antiAlias,
+            child:InkWell(onTap:load,
+              child:const Padding(padding:EdgeInsets.symmetric(
+                  horizontal:11,vertical:7),
+                child:Row(mainAxisSize:MainAxisSize.min,children:[
+                  Icon(Icons.calendar_today_outlined,size:15),
+                  SizedBox(width:6),
+                  Text('Today',style:TextStyle(fontSize:12.5,
+                    fontWeight:FontWeight.w800)),
+                  SizedBox(width:2),
+                  Icon(Icons.chevron_right,size:15),
+                ])))),
+        ]),
+        const SizedBox(height:8),
+        for(var i=0;i<timetable.length;i++) Builder(builder:(_){
+          final t=Map<String,dynamic>.from(timetable[i] as Map);
+          final time='${t['time'] ?? ''}'.trim();
+          return Column(children:[
+            if(i>0) Divider(height:1,thickness:1,indent:14,
+              color:dark?const Color(0xFF2A2A2A):MsColors.line),
+            Padding(padding:const EdgeInsets.symmetric(vertical:10),
+              child:Row(children:[
+                Container(width:4,height:48,decoration:BoxDecoration(
+                  color:bars[i%3],borderRadius:BorderRadius.circular(3))),
+                const SizedBox(width:11),
+                Container(width:56,padding:const EdgeInsets.symmetric(
+                    vertical:7,horizontal:2),
+                  decoration:BoxDecoration(
+                    color:dark?const Color(0xFF1E1E1E):MsColors.grey,
+                    borderRadius:BorderRadius.circular(10)),
+                  child:Text(time.isNotEmpty?time:'Period\n${t['period'] ?? ''}',
+                    textAlign:TextAlign.center,maxLines:2,
+                    style:const TextStyle(fontWeight:FontWeight.w900,
+                      fontSize:12,height:1.2))),
+                const SizedBox(width:12),
+                Expanded(child:Column(
+                  crossAxisAlignment:CrossAxisAlignment.start,children:[
+                    Text('${t['subject'] ?? ''}',maxLines:1,
+                      overflow:TextOverflow.ellipsis,
+                      style:const TextStyle(fontSize:15,
+                        fontWeight:FontWeight.w900,letterSpacing:-0.2)),
+                    if('${t['teacher'] ?? ''}'.isNotEmpty) ...[
+                      const SizedBox(height:1),
+                      Text('${t['teacher']}',maxLines:1,
+                        overflow:TextOverflow.ellipsis,
+                        style:const TextStyle(color:MsColors.muted,
+                          fontSize:12.5,fontWeight:FontWeight.w600)),
+                    ],
+                  ])),
+                Container(width:42,height:42,alignment:Alignment.center,
+                  decoration:BoxDecoration(color:tints[i%3],
+                    shape:BoxShape.circle),
+                  child:Icon(icons[i%3],size:21,color:MsColors.black)),
+              ])),
+          ]);
+        }),
+      ]));
+  }
+
+  Widget assignmentCard(){
+    final assignments=posts.where(
+      (e)=>'${(e as Map)['type'] ?? ''}'=='Assignment').toList();
+    if(assignments.isEmpty) return const SizedBox.shrink();
+    final a=Map<String,dynamic>.from(assignments.first as Map);
+    return Padding(padding:const EdgeInsets.only(bottom:16),
+      child:MsCard(padding:const EdgeInsets.all(16),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Container(width:46,height:46,alignment:Alignment.center,
+              decoration:BoxDecoration(color:const Color(0xFFFFE0DE),
+                borderRadius:BorderRadius.circular(13)),
+              child:const Icon(Icons.description_outlined,
+                color:MsColors.red,size:24)),
+            const SizedBox(width:12),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+              children:[
+                const Text('Assignment',style:TextStyle(fontSize:16.5,
+                  fontWeight:FontWeight.w900,letterSpacing:-0.3)),
+                const SizedBox(height:2),
+                Text('${a['text'] ?? ''}',maxLines:2,
+                  overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(color:MsColors.muted,fontSize:13,
+                    height:1.35,fontWeight:FontWeight.w600)),
+              ])),
+            const Icon(Icons.more_vert,color:MsColors.red,size:20),
+          ]),
           const SizedBox(height:14),
-        ],
+          Material(color:MsColors.black,borderRadius:BorderRadius.circular(14),
+            clipBehavior:Clip.antiAlias,
+            child:InkWell(onTap:load,
+              child:const SizedBox(height:50,
+                child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+                  Text('View Assignment',style:TextStyle(color:Colors.white,
+                    fontSize:14.5,fontWeight:FontWeight.w900)),
+                  SizedBox(width:8),
+                  Icon(Icons.arrow_forward,color:Colors.white,size:17),
+                ])))),
+        ])));
+  }
+
+  @override Widget build(BuildContext c){
+    if (loading||error!=null) return Scaffold(body:SafeArea(
+      child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
+    final me=ApiClient.instance.user ?? {};
+    return RefreshIndicator(onRefresh:load,color:MsColors.black,
+      child:ListView(padding:const EdgeInsets.fromLTRB(16,10,16,28),children:[
+        if(widget.scope=='school') ...[
+          schoolHeader(me),const SizedBox(height:16),scopedComposer(me),
+          const SizedBox(height:16)],
         if(widget.scope=='class') ...[
-          Builder(builder:(_){
-            final assignments=posts.where((e)=>'${(e as Map)['type'] ?? ''}'=='Assignment').toList();
-            if(assignments.isEmpty) return const SizedBox.shrink();
-            final a=Map<String,dynamic>.from(assignments.first as Map);
-            return Padding(padding:const EdgeInsets.only(bottom:14),
-              child:Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(
-                crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Row(children:[Container(padding:const EdgeInsets.all(10),
-                      decoration:BoxDecoration(color:const Color(0xFFFFE0DE),borderRadius:BorderRadius.circular(10)),
-                      child:const Icon(Icons.description_outlined,color:MsColors.red)),
-                    const SizedBox(width:12),
-                    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                      const Text('Assignment',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
-                      Text('${a['text'] ?? ''}',maxLines:2,overflow:TextOverflow.ellipsis,
-                        style:const TextStyle(color:MsColors.muted)),
-                    ])),const Icon(Icons.more_vert,color:MsColors.red)]),
-                  const SizedBox(height:14),
-                  FilledButton(onPressed:load,style:FilledButton.styleFrom(
-                    minimumSize:const Size(double.infinity,48)),
-                    child:const Text('View Assignment')),
-                ]))));
-          }),
+          classHeader(me),const SizedBox(height:16)],
+        if (widget.scope=='home') ...[
+          storiesRow(me),const SizedBox(height:16)],
+        if (widget.scope=='class' && timetable.isNotEmpty) ...[
+          timetableCard(),const SizedBox(height:16)],
+        if(widget.scope=='class') ...[
+          assignmentCard(),
           scopedComposer(me),
-          const SizedBox(height:16),
-          Row(children:[const Expanded(child:Text('Class Posts',
-            style:TextStyle(fontSize:20,fontWeight:FontWeight.w900))),
-            TextButton(onPressed:load,child:const Text('See All'))]),
+          const SizedBox(height:20),
+          Row(children:[
+            const Expanded(child:Text('Class Posts',
+              style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,
+                letterSpacing:-0.4))),
+            InkWell(onTap:load,borderRadius:BorderRadius.circular(8),
+              child:const Padding(padding:EdgeInsets.symmetric(
+                  horizontal:4,vertical:4),
+                child:Row(mainAxisSize:MainAxisSize.min,children:[
+                  Text('See All',style:TextStyle(fontSize:13,
+                    fontWeight:FontWeight.w800)),
+                  SizedBox(width:2),
+                  Icon(Icons.chevron_right,size:16),
+                ]))),
+          ]),
+          const SizedBox(height:12),
         ],
-        const SizedBox(height:14),
-        if (posts.isEmpty) LoadState(loading:false,onRetry:load,empty:true,
-          emptyText:'No posts here yet. Create the first post.'),
+        if (posts.isEmpty) ...[
+          MsCard(padding:const EdgeInsets.all(8),
+            child:LoadState(loading:false,onRetry:load,empty:true,
+              emptyText:'No posts here yet. Create the first post.')),
+          const SizedBox(height:16),
+        ],
         for (var i=0;i<posts.length;i++) ...[
-          PostCard(post:Map<String,dynamic>.from(posts[i] as Map),onChanged:load),
-          const SizedBox(height:14),
-          if (widget.scope=='home' && i==0) ...[const SponsoredCard(),const SizedBox(height:14)],
+          PostCard(post:Map<String,dynamic>.from(posts[i] as Map),
+            onChanged:load,scope:widget.scope),
+          const SizedBox(height:16),
+          if (widget.scope=='home' && i==0) ...[
+            const SponsoredCard(),const SizedBox(height:16)],
         ],
         if (widget.scope=='home' && posts.isEmpty) const SponsoredCard(),
       ]));
   }
 }
+
+/// Approved Advertisement Sponsored card (ui-approved/home):
+/// Advertisement pill + Sponsored, Back-to-School Essentials,
+/// black Learn More pill, yellow school-supplies artwork.
+/// The Smart Link opens only from that Learn More tap - never a
+/// popup, never auto-opened.
 class SponsoredCard extends StatefulWidget {
   const SponsoredCard({super.key});
   @override State<SponsoredCard> createState()=>_SponsoredCardState();
 }
 class _SponsoredCardState extends State<SponsoredCard> {
-  int likes=0; bool liked=false;
   // Adsterra Smart Link, opened only from Learn More inside this card.
   String smartLink='https://full-measure.org/4/4162804160d7424f0df76e48c546cc29';
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     try{ final r=await ApiClient.instance.getJson('/api/ad/like');
-      if(mounted) setState((){likes=(r as Map)['likes']??0;liked=r['liked']==true;final backendLink='${r['smartLink'] ?? r['smart_link'] ?? ''}';
-        if(backendLink.startsWith('https://')) smartLink=backendLink;}); }catch(_){}
+      if(mounted) setState((){
+        final backendLink='${(r as Map)['smartLink'] ?? r['smart_link'] ?? ''}';
+        if(backendLink.startsWith('https://')) smartLink=backendLink;
+      }); }catch(_){}
   }
-  @override Widget build(BuildContext c)=>Card(child:Padding(
-    padding:const EdgeInsets.all(14),child:Column(
-    crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[
-        Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
-          decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(6)),
-          child:const Text('Advertisement',style:TextStyle(fontSize:11,fontWeight:FontWeight.w700))),
-        const SizedBox(width:8),
-        const Text('Sponsored',style:TextStyle(color:MsColors.muted,fontSize:12)),
-        const Spacer(),const Icon(Icons.more_horiz,color:MsColors.muted),
-      ]),
-      const SizedBox(height:12),
-      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Back-to-School\nEssentials',style:TextStyle(
-            fontSize:21,height:1.1,fontWeight:FontWeight.w900)),
-          const SizedBox(height:8),
-          const Text('Notebooks, pens, bags\n& more from \u20A6500.',
-            style:TextStyle(color:MsColors.muted,fontSize:13,height:1.35)),
-          const SizedBox(height:14),
-          FilledButton(onPressed:() async {
-              // Smart Link only from this card tap, never popup/auto.
-              final uri=Uri.tryParse(smartLink);
-              if(uri!=null && uri.scheme=='https'){
-                await launchUrl(uri,mode:LaunchMode.externalApplication);
-              } else if(c.mounted) {
-                snack(c,'Advertisement link is opening soon.');
-              }
-            },child:Row(mainAxisSize:MainAxisSize.min,children:[
-              const Text('Learn More'),const SizedBox(width:6),
-              const Icon(Icons.arrow_forward,size:16,color:Colors.white),
+  Future<void> openSmartLink() async {
+    // Smart Link only from this card tap, never popup/auto.
+    final uri=Uri.tryParse(smartLink);
+    if(uri!=null && uri.scheme=='https'){
+      await launchUrl(uri,mode:LaunchMode.externalApplication);
+    } else if(mounted) {
+      snack(context,'Advertisement link is opening soon.');
+    }
+  }
+  @override Widget build(BuildContext c){
+    final dark=Theme.of(c).brightness==Brightness.dark;
+    return MsCard(padding:const EdgeInsets.fromLTRB(16,14,16,16),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[
+          Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
+            decoration:BoxDecoration(
+              color:dark?const Color(0xFF1E1E1E):MsColors.grey,
+              borderRadius:BorderRadius.circular(7)),
+            child:const Text('Advertisement',style:TextStyle(fontSize:11,
+              fontWeight:FontWeight.w800))),
+          const SizedBox(width:8),
+          const Text('Sponsored',style:TextStyle(color:MsColors.muted,
+            fontSize:12.5,fontWeight:FontWeight.w600)),
+          const Spacer(),
+          const Icon(Icons.more_horiz,color:MsColors.muted,size:20),
+        ]),
+        const SizedBox(height:14),
+        Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+            children:[
+              const Text('Back-to-School\nEssentials',
+                style:TextStyle(fontSize:21,height:1.08,
+                  fontWeight:FontWeight.w900,letterSpacing:-0.5)),
+              const SizedBox(height:8),
+              const Text('Notebooks, pens, bags\n& more from \u20A6500.',
+                style:TextStyle(color:MsColors.muted,fontSize:13,height:1.4,
+                  fontWeight:FontWeight.w600)),
+              const SizedBox(height:15),
+              Material(color:MsColors.black,
+                borderRadius:BorderRadius.circular(999),
+                clipBehavior:Clip.antiAlias,
+                child:InkWell(onTap:openSmartLink,
+                  child:const Padding(padding:EdgeInsets.symmetric(
+                      horizontal:16,vertical:10),
+                    child:Row(mainAxisSize:MainAxisSize.min,children:[
+                      Text('Learn More',style:TextStyle(color:Colors.white,
+                        fontSize:13.5,fontWeight:FontWeight.w900)),
+                      SizedBox(width:6),
+                      Icon(Icons.arrow_forward,size:15,color:Colors.white),
+                    ])))),
             ])),
-        ])),
-        const SizedBox(width:12),
-        Container(width:140,height:118,decoration:BoxDecoration(
-            color:MsColors.yellow,borderRadius:BorderRadius.circular(24)),
-          alignment:Alignment.center,
-          child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-            Text('SCHOOL\nSUPPLIES',textAlign:TextAlign.center,
-              style:TextStyle(fontSize:10,fontWeight:FontWeight.w900)),
-            SizedBox(height:6),
-            Icon(Icons.backpack_outlined,size:58,color:MsColors.black),
-            Icon(Icons.menu_book_outlined,size:30,color:MsColors.black),
+          const SizedBox(width:12),
+          // Yellow blob artwork with school supplies, as approved.
+          SizedBox(width:136,height:118,child:Stack(children:[
+            Positioned.fill(child:Container(decoration:const BoxDecoration(
+              color:MsColors.yellow,
+              borderRadius:BorderRadius.only(
+                topLeft:Radius.circular(64),topRight:Radius.circular(28),
+                bottomLeft:Radius.circular(28),
+                bottomRight:Radius.circular(64))))),
+            Positioned(right:12,top:10,child:Container(width:34,height:34,
+              decoration:const BoxDecoration(color:Color(0xFFFFD968),
+                shape:BoxShape.circle))),
+            const Positioned(right:10,top:12,child:Text('SCHOOL\nSUPPLIES',
+              textAlign:TextAlign.right,
+              style:TextStyle(fontSize:8.5,height:1.15,
+                fontWeight:FontWeight.w900,color:MsColors.black))),
+            const Positioned(left:16,bottom:20,
+              child:Icon(Icons.edit_outlined,size:34,color:MsColors.black)),
+            const Positioned(right:22,bottom:26,
+              child:Icon(Icons.backpack_outlined,size:62,
+                color:MsColors.black)),
+            const Positioned(left:30,bottom:10,
+              child:Icon(Icons.menu_book_outlined,size:32,
+                color:MsColors.black)),
           ])),
-      ]),
-    ])));
+        ]),
+      ]));
+  }
 }

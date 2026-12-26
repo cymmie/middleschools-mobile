@@ -125,20 +125,42 @@ class _CallScreenState extends State<CallScreen> {
       if(action=='speaker') speaker=!speaker;
     });
   }
-  Widget control(IconData icon,String label,VoidCallback onTap,{bool end=false}) =>
+  Widget control(IconData icon,String label,VoidCallback onTap,
+      {bool end=false,bool accept=false,bool active=false}) =>
     Column(mainAxisSize:MainAxisSize.min,children:[
       InkWell(onTap:onTap,customBorder:const CircleBorder(),child:Container(
-        width:64,height:64,
+        width:66,height:66,
         decoration:BoxDecoration(shape:BoxShape.circle,
-          color:end?MsColors.red:const Color(0xFF1C1C1E),
-          border:Border.all(color:Colors.white24)),
-        child:Icon(icon,color:Colors.white,size:28))),
-      const SizedBox(height:6),
-      Text(label,style:const TextStyle(color:Colors.white,fontSize:13)),
+          gradient:end
+            ? const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+                colors:[Color(0xFFFF6B6B),MsColors.red])
+            : accept
+              ? const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+                  colors:[Color(0xFF2BD97B),Color(0xFF159947)])
+              : active
+                ? const LinearGradient(colors:[Colors.white,Color(0xFFEDEDEA)])
+                : const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+                    colors:[Color(0xFF2A2A2C),Color(0xFF151517)]),
+          border:Border.all(color:end||accept||active?Colors.transparent:Colors.white24),
+          boxShadow:end
+            ? const[BoxShadow(color:Color(0x66FF4D4D),blurRadius:22,offset:Offset(0,8))]
+            : accept
+              ? const[BoxShadow(color:Color(0x5522C55E),blurRadius:22,offset:Offset(0,8))]
+              : const[]),
+        child:Icon(icon,color:active?MsColors.black:Colors.white,size:29))),
+      const SizedBox(height:7),
+      Text(label,style:const TextStyle(color:Colors.white,fontSize:13,
+        fontWeight:FontWeight.w600)),
     ]);
   @override Widget build(BuildContext c)=>Scaffold(
     backgroundColor:Colors.black,
-    body:SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,14,20,18),
+    body:Stack(children:[
+      const Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(
+        gradient:RadialGradient(center:Alignment(0,-0.25),radius:1.15,
+          colors:[Color(0xFF17251C),Colors.black])))),
+      const Positioned(left:0,right:0,bottom:6,
+        child:Opacity(opacity:0.55,child:MsArcs(height:64))),
+      SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,14,20,18),
       child:Column(children:[
       Row(children:[
         ClipRRect(borderRadius:BorderRadius.circular(10),
@@ -157,50 +179,63 @@ class _CallScreenState extends State<CallScreen> {
       const SizedBox(height:18),
       Align(alignment:Alignment.centerRight,child:Container(
         width:118,height:158,
-        decoration:BoxDecoration(color:const Color(0xFF1C1C1E),
-          borderRadius:BorderRadius.circular(18),
-          border:Border.all(color:Colors.white24)),
+        decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
+          gradient:const LinearGradient(begin:Alignment.topCenter,
+            end:Alignment.bottomCenter,
+            colors:[Color(0xFF333336),Color(0xFF171719)]),
+          border:Border.all(color:Colors.white24),
+          boxShadow:const[BoxShadow(color:Color(0x66000000),blurRadius:18,offset:Offset(0,8))]),
         child:Stack(children:[
-          const Center(child:Icon(Icons.person,size:72,color:Colors.white38)),
+          const Center(child:Icon(Icons.person_rounded,size:78,color:Colors.white38)),
           Positioned(left:8,bottom:8,child:Container(
             padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
             decoration:BoxDecoration(color:Colors.black54,borderRadius:BorderRadius.circular(8)),
             child:const Text('You',style:TextStyle(color:Colors.white,fontSize:13)))),
         ]))),
       const Spacer(),
-      Container(width:168,height:168,
-        decoration:const BoxDecoration(shape:BoxShape.circle,
-          gradient:RadialGradient(colors:[Color(0xFF0E7A4A),Color(0xFF064E33)])),
-        child:Center(child:Text(initials,
-          style:const TextStyle(color:Colors.white,fontSize:64,fontWeight:FontWeight.w800)))),
+      Container(width:176,height:176,padding:const EdgeInsets.all(5),
+        decoration:BoxDecoration(shape:BoxShape.circle,
+          border:Border.all(color:MsColors.green.withValues(alpha:0.45),width:2),
+          boxShadow:const[BoxShadow(color:Color(0x4422C55E),blurRadius:44,spreadRadius:6)]),
+        child:Container(decoration:const BoxDecoration(shape:BoxShape.circle,
+            gradient:RadialGradient(center:Alignment(-0.35,-0.4),
+              colors:[Color(0xFF11945F),Color(0xFF064E33)])),
+          child:Center(child:Text(initials,
+            style:const TextStyle(color:Colors.white,fontSize:64,
+              fontWeight:FontWeight.w800,letterSpacing:1))))),
       const SizedBox(height:22),
       Text(widget.peerName,textAlign:TextAlign.center,
-        style:const TextStyle(color:Colors.white,fontSize:34,fontWeight:FontWeight.w800)),
+        style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w900,letterSpacing:-0.5)),
       const SizedBox(height:8),
       Text(status,style:const TextStyle(color:Colors.white70,fontSize:18)),
       const SizedBox(height:6),
       Text(elapsed,style:const TextStyle(color:Colors.white,fontSize:20)),
       const Spacer(),
       Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-        _pill(Icons.hd_outlined,widget.kind=='video'?'HD Video':'Voice clear'),
-        const SizedBox(width:10),
-        _pill(Icons.graphic_eq,'Voice clear'),
+        if(widget.kind=='video') ...[
+          _pill(Icons.hd_outlined,'HD Video'),
+          const SizedBox(width:10),
+        ],
+        _pill(Icons.graphic_eq_rounded,'Voice clear'),
       ]),
       const SizedBox(height:24),
       if(widget.incoming && answeredAt==null)
         Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
-          control(Icons.call,'Accept',accept),
+          control(Icons.call_rounded,'Accept',accept,accept:true),
           control(Icons.call_end,'Decline',()=>end(true),end:true),
         ])
       else
         Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
-          control(speaker?Icons.volume_up:Icons.volume_off,'Speaker',()=>toggle('speaker')),
-          control(videoOn?Icons.videocam:Icons.videocam_off,'Video',()=>toggle('video')),
-          control(muted?Icons.mic_off:Icons.mic,'Mute',()=>toggle('mute')),
+          control(speaker?Icons.volume_up_rounded:Icons.volume_off_rounded,
+            'Speaker',()=>toggle('speaker'),active:speaker),
+          control(videoOn?Icons.videocam_rounded:Icons.videocam_off_rounded,
+            'Video',()=>toggle('video'),active:!videoOn),
+          control(muted?Icons.mic_off_rounded:Icons.mic_rounded,
+            'Mute',()=>toggle('mute'),active:muted),
           control(Icons.cameraswitch_outlined,'Flip',()=>toggle('flip')),
           control(Icons.call_end,'End',()=>end(false),end:true),
         ]),
-    ]))));
+    ])))]));
   Widget _pill(IconData icon,String label)=>Container(
     padding:const EdgeInsets.symmetric(horizontal:16,vertical:9),
     decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),
