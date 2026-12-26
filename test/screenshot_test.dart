@@ -244,7 +244,7 @@ class _FakeRequest with _FakeNoSuch implements HttpClientRequest {
   @override
   Future<void> flush() async {}
   @override
-  Future<void> get done async {}
+  Future<HttpClientResponse> get done async => _FakeResponse(uri.path);
   @override
   void write(Object? object) {}
   @override
