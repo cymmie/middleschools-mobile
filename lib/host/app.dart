@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'expo_icons.dart';
 import 'api_client.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -82,7 +83,7 @@ class _HostShellState extends State<HostShell> {
       if(isNew) Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
         decoration:BoxDecoration(color:MsColors.red,borderRadius:BorderRadius.circular(10)),
         child:const Text('NEW',style:TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w800))),
-      const Icon(Icons.chevron_right,color:MsColors.muted)]),onTap:onTap);
+      const Icon(ExpoIcons.chevron_right,color:MsColors.muted)]),onTap:onTap);
 
   Widget buildDrawer(BuildContext c)=>Drawer(width:MediaQuery.of(c).size.width*0.86,child:SafeArea(child:ListView(children:[
     Stack(children:[
@@ -97,36 +98,36 @@ class _HostShellState extends State<HostShell> {
             SizedBox(height:3),
             Text('Learn  •  Connect  •  Grow',style:TextStyle(color:MsColors.muted,fontSize:13)),
           ])),
-          IconButton(icon:const Icon(Icons.close),tooltip:'Close menu',
+          IconButton(icon:const Icon(ExpoIcons.close),tooltip:'Close menu',
             onPressed:()=>Navigator.of(c).pop()),
         ])),
     ]),
     heading('COMMUNITY'),
-    item(Icons.school_outlined,'School Community',()=>goTab(1)),
-    item(Icons.groups_outlined,'Class Community',()=>goTab(2),color:MsColors.green),
+    item(ExpoIcons.school_outlined,'School Community',()=>goTab(1)),
+    item(ExpoIcons.groups_outlined,'Class Community',()=>goTab(2),color:MsColors.green),
     heading('CONNECT'),
-    item(Icons.explore_outlined,'Discover Students',()=>go(const SearchScreen()),color:MsColors.red),
-    item(Icons.groups_outlined,'Groups and Clubs',()=>go(const ClubsScreen())),
+    item(ExpoIcons.explore_outlined,'Discover Students',()=>go(const SearchScreen()),color:MsColors.red),
+    item(ExpoIcons.groups_outlined,'Groups and Clubs',()=>go(const ClubsScreen())),
     heading('SCHOOL LIFE'),
-    item(Icons.menu_book_outlined,'My Classes',()=>go(const MyClassesScreen()),color:MsColors.green),
-    item(Icons.library_books_outlined,'Notes Library',()=>go(const NotesScreen())),
-    item(Icons.event_outlined,'School Events',()=>go(const EventsScreen()),color:MsColors.red),
+    item(ExpoIcons.menu_book_outlined,'My Classes',()=>go(const MyClassesScreen()),color:MsColors.green),
+    item(ExpoIcons.library_books_outlined,'Notes Library',()=>go(const NotesScreen())),
+    item(ExpoIcons.event_outlined,'School Events',()=>go(const EventsScreen()),color:MsColors.red),
     heading('ACCOUNT'),
-    item(Icons.bookmark_outline,'Saved and Study Library',()=>go(const GenericListScreen(
+    item(ExpoIcons.bookmark_outline,'Saved and Study Library',()=>go(const GenericListScreen(
       title:'Saved and Study Library',path:'/api/saved',listKey:'posts',emptyText:'No saved posts yet.'))),
-    item(Icons.person_add_alt_outlined,'Invite Friends',()=>go(const InviteScreen()),color:MsColors.green),
-    item(Icons.card_giftcard_outlined,'Weekly Giveaway',()=>go(const GiveawayScreen()),color:MsColors.red,isNew:true),
-    item(Icons.settings_outlined,'Settings',()=>go(SettingsScreen(onSignedOut:widget.onSignedOut))),
+    item(ExpoIcons.person_add_alt_outlined,'Invite Friends',()=>go(const InviteScreen()),color:MsColors.green),
+    item(ExpoIcons.card_giftcard_outlined,'Weekly Giveaway',()=>go(const GiveawayScreen()),color:MsColors.red,isNew:true),
+    item(ExpoIcons.settings_outlined,'Settings',()=>go(SettingsScreen(onSignedOut:widget.onSignedOut))),
     ListTile(dense:true,
       leading:Container(width:38,height:38,decoration:BoxDecoration(
         color:MsColors.grey,borderRadius:BorderRadius.circular(11)),
-        child:Icon(AppSettings.instance.themeChoice=='dark'?Icons.dark_mode_outlined
-          :AppSettings.instance.themeChoice=='light'?Icons.light_mode_outlined
-          :Icons.brightness_auto_outlined,color:MsColors.black,size:20)),
+        child:Icon(AppSettings.instance.themeChoice=='dark'?ExpoIcons.dark_mode_outlined
+          :AppSettings.instance.themeChoice=='light'?ExpoIcons.light_mode_outlined
+          :ExpoIcons.brightness_auto_outlined,color:MsColors.black,size:20)),
       title:const Text('Theme',style:TextStyle(fontWeight:FontWeight.w700)),
-      trailing:const Icon(Icons.chevron_right,color:MsColors.muted),
+      trailing:const Icon(ExpoIcons.chevron_right,color:MsColors.muted),
       onTap:() async { await AppSettings.instance.cycleTheme(); if(mounted) setState((){}); }),
-    item(Icons.shield_outlined,'Community Standards',()=>go(const CommunityStandardsScreen()),color:MsColors.green),
+    item(ExpoIcons.shield_outlined,'Community Standards',()=>go(const CommunityStandardsScreen()),color:MsColors.green),
     Padding(padding:const EdgeInsets.fromLTRB(20,18,20,20),child:Row(children:[
       ClipRRect(borderRadius:BorderRadius.circular(7),
         child:Image.asset('assets/icon/icon-512.png',width:30,height:30,fit:BoxFit.cover)),
@@ -178,11 +179,11 @@ class _HostShellState extends State<HostShell> {
           if(onProfile)
             Padding(padding:const EdgeInsets.only(right:14),child:Material(
               color:MsColors.black,borderRadius:BorderRadius.circular(12),
-              child:IconButton(icon:const Icon(Icons.menu,color:Colors.white),
+              child:IconButton(icon:const Icon(ExpoIcons.menu,color:Colors.white),
                 tooltip:'Side menu',
                 onPressed:()=>scaffoldKey.currentState?.openDrawer())))
           else ...[
-            if(index==0) ...[MsIconButton(icon:Icons.search_rounded,
+            if(index==0) ...[MsIconButton(icon:ExpoIcons.search_rounded,
               onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const SearchScreen()))),
               const SizedBox(width:10)],
             MsBellButton(onTap:()=>Navigator.push(c,MaterialPageRoute(

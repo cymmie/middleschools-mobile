@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../host/expo_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/services.dart';
 import '../../host/api_client.dart';
@@ -110,11 +111,11 @@ class _FeedScreenState extends State<FeedScreen> {
           Stack(children:[
             Container(height:178,width:double.infinity,color:MsColors.black,
               child:cover.isEmpty
-                ? const Center(child:Icon(Icons.school_outlined,
+                ? const Center(child:Icon(ExpoIcons.school_outlined,
                     color:MsColors.yellow,size:72))
                 : Image.network(cover,fit:BoxFit.cover,
                     errorBuilder:(_,__,___)=>const Center(child:Icon(
-                      Icons.school_outlined,color:MsColors.yellow,size:72)))),
+                      ExpoIcons.school_outlined,color:MsColors.yellow,size:72)))),
             const Positioned.fill(child:DecoratedBox(
               decoration:BoxDecoration(gradient:LinearGradient(
                 begin:Alignment.topCenter,end:Alignment.bottomCenter,
@@ -134,7 +135,7 @@ class _FeedScreenState extends State<FeedScreen> {
               decoration:BoxDecoration(color:const Color(0xB3000000),
                 borderRadius:BorderRadius.circular(20)),
               child:Row(mainAxisSize:MainAxisSize.min,children:[
-                const Icon(Icons.photo_camera_outlined,
+                const Icon(ExpoIcons.photo_camera_outlined,
                   color:Colors.white,size:15),
                 const SizedBox(width:5),
                 Text('${photos.length} photos',
@@ -150,12 +151,12 @@ class _FeedScreenState extends State<FeedScreen> {
                   style:const TextStyle(fontSize:23,fontWeight:FontWeight.w900,
                     letterSpacing:-0.5,height:1.12))),
                 const SizedBox(width:6),
-                Icon(Icons.verified,size:20,
+                Icon(ExpoIcons.verified,size:20,
                   color:dark?Colors.white:MsColors.black),
               ]),
               const SizedBox(height:5),
               const Row(children:[
-                Icon(Icons.location_on_outlined,size:16,color:MsColors.muted),
+                Icon(ExpoIcons.location_on_outlined,size:16,color:MsColors.muted),
                 SizedBox(width:4),
                 Text('Saki, Oyo State',style:TextStyle(color:MsColors.muted,
                   fontSize:13.5,fontWeight:FontWeight.w600)),
@@ -189,7 +190,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   statBlock('$online','Online now'),
                 ],
                 const Spacer(),
-                const Icon(Icons.people_outline,color:MsColors.muted,size:22),
+                const Icon(ExpoIcons.people_outline,color:MsColors.muted,size:22),
               ]),
               const SizedBox(height:16),
               // Auto joined and followed from school/class on signup:
@@ -209,7 +210,7 @@ class _FeedScreenState extends State<FeedScreen> {
                         color:dark?const Color(0xFF2A2A2A):MsColors.line)),
                     child:const Row(mainAxisAlignment:MainAxisAlignment.center,
                       children:[
-                        Icon(Icons.share_outlined,size:18),
+                        Icon(ExpoIcons.share_outlined,size:18),
                         SizedBox(width:8),
                         Text('Share',style:TextStyle(fontSize:14.5,
                           fontWeight:FontWeight.w900)),
@@ -245,14 +246,14 @@ class _FeedScreenState extends State<FeedScreen> {
                   decoration:BoxDecoration(color:MsColors.black,
                     borderRadius:BorderRadius.circular(20)),
                   child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                    Icon(Icons.circle,color:MsColors.yellow,size:8),
+                    Icon(ExpoIcons.circle,color:MsColors.yellow,size:8),
                     SizedBox(width:5),
                     Text('Class',style:TextStyle(color:Colors.white,
                       fontSize:12,fontWeight:FontWeight.w800))])),
               ]),
               const SizedBox(height:6),
               Row(children:[
-                const Icon(Icons.location_on_outlined,size:16,
+                const Icon(ExpoIcons.location_on_outlined,size:16,
                   color:MsColors.muted),
                 const SizedBox(width:4),
                 Expanded(child:Text('${me['school'] ?? ''}',maxLines:1,
@@ -262,7 +263,7 @@ class _FeedScreenState extends State<FeedScreen> {
               ]),
               if(rep!=null) Padding(padding:const EdgeInsets.only(top:4),
                 child:Row(children:[
-                  const Icon(Icons.person_outline,size:16,
+                  const Icon(ExpoIcons.person_outline,size:16,
                     color:MsColors.muted),
                   const SizedBox(width:4),
                   Expanded(child:Text('Class rep: ${rep['name'] ?? ''}',
@@ -282,12 +283,12 @@ class _FeedScreenState extends State<FeedScreen> {
                   Text('View Class',style:TextStyle(color:Colors.white,
                     fontSize:13,fontWeight:FontWeight.w900)),
                   SizedBox(width:4),
-                  Icon(Icons.chevron_right,color:Colors.white,size:16),
+                  Icon(ExpoIcons.chevron_right,color:Colors.white,size:16),
                 ])))),
         ]),
         const SizedBox(height:16),
         Row(children:[
-          const Icon(Icons.people_outline,size:19),
+          const Icon(ExpoIcons.people_outline,size:19),
           const SizedBox(width:7),
           Text('$members Members',style:const TextStyle(fontSize:13.5,
             fontWeight:FontWeight.w800)),
@@ -303,7 +304,7 @@ class _FeedScreenState extends State<FeedScreen> {
             decoration:BoxDecoration(borderRadius:BorderRadius.circular(9),
               border:Border.all(
                 color:dark?const Color(0xFF2A2A2A):MsColors.line)),
-            child:const Icon(Icons.more_horiz,size:18,color:MsColors.muted)),
+            child:const Icon(ExpoIcons.more_horiz,size:18,color:MsColors.muted)),
         ]),
       ]));
   }
@@ -331,46 +332,46 @@ class _FeedScreenState extends State<FeedScreen> {
                   style:const TextStyle(color:MsColors.muted,fontSize:14,
                     fontWeight:FontWeight.w600))),
                 if(!school) ...[
-                  const Icon(Icons.image_outlined,size:20,
+                  const Icon(ExpoIcons.image_outlined,size:20,
                     color:MsColors.muted),
                   const SizedBox(width:10),
-                  const Icon(Icons.add_circle_outline,size:20,
+                  const Icon(ExpoIcons.add_circle_outline,size:20,
                     color:MsColors.muted),
                 ],
               ])))),
           if(school) IconButton(onPressed:()=>openCreate(),
-            icon:const Icon(Icons.image_outlined,size:23))
+            icon:const Icon(ExpoIcons.image_outlined,size:23))
           else ...[
             const SizedBox(width:10),
             Material(color:MsColors.black,shape:const CircleBorder(),
               child:IconButton(onPressed:()=>openCreate(),
-                icon:const Icon(Icons.send,size:18,color:Colors.white))),
+                icon:const Icon(ExpoIcons.send,size:18,color:Colors.white))),
           ],
         ]),
         const SizedBox(height:13),
         if(school) Wrap(spacing:8,runSpacing:8,children:[
-          typeChip('Announcement',Icons.campaign_outlined,
+          typeChip('Announcement',ExpoIcons.campaign_outlined,
             const Color(0xFFFFF0B8),MsColors.black,
             'Announcement','Announcement: '),
-          typeChip('Big news',Icons.bolt_outlined,
+          typeChip('Big news',ExpoIcons.bolt_outlined,
             const Color(0xFFFFE0DE),MsColors.red,
             'Achievement','Big news! '),
-          typeChip('School news',Icons.newspaper_outlined,
+          typeChip('School news',ExpoIcons.newspaper_outlined,
             const Color(0xFFFFF6D6),const Color(0xFFB8860B),
             'School News','School news: '),
-          typeChip('Upcoming event',Icons.event_outlined,
+          typeChip('Upcoming event',ExpoIcons.event_outlined,
             const Color(0xFFFFE0DE),MsColors.red,
             'Event','Upcoming event: '),
-          typeChip('School activity',Icons.groups_outlined,
+          typeChip('School activity',ExpoIcons.groups_outlined,
             const Color(0xFFDDF3E4),const Color(0xFF15803D),
             'Activity','School activity: '),
         ]) else Row(children:[
           for(final t in [
-            ('Announcement',Icons.campaign_outlined,const Color(0xFFFFF0B8),'Class Announcement','Class announcement: '),
-            ('Assignment',Icons.assignment_outlined,const Color(0xFFFFE0DE),'Assignment','Assignment: '),
-            ('Lesson update',Icons.menu_book_outlined,const Color(0xFFFFF6D6),'Lesson Update','Lesson update: '),
-            ('Study material',Icons.layers_outlined,const Color(0xFFDDF3E4),'Study Material','Study material: '),
-            ('Quick question',Icons.help_outline,const Color(0xFFFFE0DE),'Question','Quick question: '),
+            ('Announcement',ExpoIcons.campaign_outlined,const Color(0xFFFFF0B8),'Class Announcement','Class announcement: '),
+            ('Assignment',ExpoIcons.assignment_outlined,const Color(0xFFFFE0DE),'Assignment','Assignment: '),
+            ('Lesson update',ExpoIcons.menu_book_outlined,const Color(0xFFFFF6D6),'Lesson Update','Lesson update: '),
+            ('Study material',ExpoIcons.layers_outlined,const Color(0xFFDDF3E4),'Study Material','Study material: '),
+            ('Quick question',ExpoIcons.help_outline,const Color(0xFFFFE0DE),'Question','Quick question: '),
           ]) Expanded(child:Padding(
             padding:const EdgeInsets.symmetric(horizontal:3),
             child:Material(color:t.$3,borderRadius:BorderRadius.circular(14),
@@ -413,7 +414,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   decoration:BoxDecoration(color:MsColors.grey,
                     shape:BoxShape.circle,
                     border:Border.all(color:Colors.white,width:2)),
-                  child:const Icon(Icons.add,size:14,color:MsColors.black))),
+                  child:const Icon(ExpoIcons.add,size:14,color:MsColors.black))),
               ]),
               const SizedBox(height:7),
               const SizedBox(width:66,child:Text('Your Story',
@@ -444,8 +445,8 @@ class _FeedScreenState extends State<FeedScreen> {
   Widget timetableCard(){
     const bars=[MsColors.yellow,MsColors.red,MsColors.green];
     const tints=[Color(0xFFFFF0B8),Color(0xFFFFE0DE),Color(0xFFDDF3E4)];
-    const icons=[Icons.calculate_outlined,Icons.menu_book_outlined,
-      Icons.eco_outlined];
+    const icons=[ExpoIcons.calculate_outlined,ExpoIcons.menu_book_outlined,
+      ExpoIcons.eco_outlined];
     final dark=Theme.of(context).brightness==Brightness.dark;
     return MsCard(padding:const EdgeInsets.all(16),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -466,12 +467,12 @@ class _FeedScreenState extends State<FeedScreen> {
               child:const Padding(padding:EdgeInsets.symmetric(
                   horizontal:11,vertical:7),
                 child:Row(mainAxisSize:MainAxisSize.min,children:[
-                  Icon(Icons.calendar_today_outlined,size:15),
+                  Icon(ExpoIcons.calendar_today_outlined,size:15),
                   SizedBox(width:6),
                   Text('Today',style:TextStyle(fontSize:12.5,
                     fontWeight:FontWeight.w800)),
                   SizedBox(width:2),
-                  Icon(Icons.chevron_right,size:15),
+                  Icon(ExpoIcons.chevron_right,size:15),
                 ])))),
         ]),
         const SizedBox(height:8),
@@ -532,7 +533,7 @@ class _FeedScreenState extends State<FeedScreen> {
             Container(width:46,height:46,alignment:Alignment.center,
               decoration:BoxDecoration(color:const Color(0xFFFFE0DE),
                 borderRadius:BorderRadius.circular(13)),
-              child:const Icon(Icons.description_outlined,
+              child:const Icon(ExpoIcons.description_outlined,
                 color:MsColors.red,size:24)),
             const SizedBox(width:12),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
@@ -545,7 +546,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   style:const TextStyle(color:MsColors.muted,fontSize:13,
                     height:1.35,fontWeight:FontWeight.w600)),
               ])),
-            const Icon(Icons.more_vert,color:MsColors.red,size:20),
+            const Icon(ExpoIcons.more_vert,color:MsColors.red,size:20),
           ]),
           const SizedBox(height:14),
           Material(color:MsColors.black,borderRadius:BorderRadius.circular(14),
@@ -556,7 +557,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   Text('View Assignment',style:TextStyle(color:Colors.white,
                     fontSize:14.5,fontWeight:FontWeight.w900)),
                   SizedBox(width:8),
-                  Icon(Icons.arrow_forward,color:Colors.white,size:17),
+                  Icon(ExpoIcons.arrow_forward,color:Colors.white,size:17),
                 ])))),
         ])));
   }
@@ -591,7 +592,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   Text('See All',style:TextStyle(fontSize:13,
                     fontWeight:FontWeight.w800)),
                   SizedBox(width:2),
-                  Icon(Icons.chevron_right,size:16),
+                  Icon(ExpoIcons.chevron_right,size:16),
                 ]))),
           ]),
           const SizedBox(height:12),
@@ -658,7 +659,7 @@ class _SponsoredCardState extends State<SponsoredCard> {
           const Text('Sponsored',style:TextStyle(color:MsColors.muted,
             fontSize:12.5,fontWeight:FontWeight.w600)),
           const Spacer(),
-          const Icon(Icons.more_horiz,color:MsColors.muted,size:20),
+          const Icon(ExpoIcons.more_horiz,color:MsColors.muted,size:20),
         ]),
         const SizedBox(height:14),
         Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
@@ -682,7 +683,7 @@ class _SponsoredCardState extends State<SponsoredCard> {
                       Text('Learn More',style:TextStyle(color:Colors.white,
                         fontSize:13.5,fontWeight:FontWeight.w900)),
                       SizedBox(width:6),
-                      Icon(Icons.arrow_forward,size:15,color:Colors.white),
+                      Icon(ExpoIcons.arrow_forward,size:15,color:Colors.white),
                     ])))),
             ])),
           const SizedBox(width:12),
@@ -702,12 +703,12 @@ class _SponsoredCardState extends State<SponsoredCard> {
               style:TextStyle(fontSize:8.5,height:1.15,
                 fontWeight:FontWeight.w900,color:MsColors.black))),
             const Positioned(left:16,bottom:20,
-              child:Icon(Icons.edit_outlined,size:34,color:MsColors.black)),
+              child:Icon(ExpoIcons.edit_outlined,size:34,color:MsColors.black)),
             const Positioned(right:22,bottom:26,
-              child:Icon(Icons.backpack_outlined,size:62,
+              child:Icon(ExpoIcons.backpack_outlined,size:62,
                 color:MsColors.black)),
             const Positioned(left:30,bottom:10,
-              child:Icon(Icons.menu_book_outlined,size:32,
+              child:Icon(ExpoIcons.menu_book_outlined,size:32,
                 color:MsColors.black)),
           ])),
         ]),

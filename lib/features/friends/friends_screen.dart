@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -46,7 +47,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           ]),
           const SizedBox(height:4),
           if('${u['school'] ?? ''}'.isNotEmpty) Row(children:[
-            const Icon(Icons.school_outlined,size:15,color:MsColors.muted),
+            const Icon(ExpoIcons.school_outlined,size:15,color:MsColors.muted),
             const SizedBox(width:5),
             Expanded(child:Text('${u['school']}',
               style:const TextStyle(color:MsColors.muted,fontSize:12.5,
@@ -55,7 +56,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
           if(u['mutual']!=null||u['mutualFriends']!=null) ...[
             const SizedBox(height:3),
             Row(children:[
-              const Icon(Icons.people_alt_outlined,size:15,color:MsColors.muted),
+              const Icon(ExpoIcons.people_alt_outlined,size:15,color:MsColors.muted),
               const SizedBox(width:5),
               Text('${u['mutual'] ?? u['mutualFriends']} mutual friends',
                 style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
@@ -65,7 +66,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
         InkWell(onTap:()=>setState(()=>dismissed.add('${u['id']}')),
           customBorder:const CircleBorder(),
           child:const Padding(padding:EdgeInsets.all(5),
-            child:Icon(Icons.close_rounded,size:19,color:MsColors.muted))),
+            child:Icon(ExpoIcons.close_rounded,size:19,color:MsColors.muted))),
       ]),
       const SizedBox(height:14),
       Row(children:[
@@ -115,7 +116,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 child:Container(width:48,height:48,
                   decoration:const BoxDecoration(color:MsColors.black,shape:BoxShape.circle,
                     boxShadow:[BoxShadow(color:Color(0x33000000),blurRadius:14,offset:Offset(0,6))]),
-                  child:const Icon(Icons.person_add_alt_1_rounded,color:Colors.white,size:23))),
+                  child:const Icon(ExpoIcons.person_add_alt_1_rounded,color:Colors.white,size:23))),
             ]),
             const SizedBox(height:20),
             Container(padding:const EdgeInsets.all(4),

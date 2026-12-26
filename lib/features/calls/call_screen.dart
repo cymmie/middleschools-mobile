@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../host/expo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:realtimekit_core/realtimekit_core.dart';
 import '../../host/api_client.dart';
@@ -169,7 +170,7 @@ class _CallScreenState extends State<CallScreen> {
         const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('MiddleSchools Premium',
             style:TextStyle(color:Colors.white,fontSize:19,fontWeight:FontWeight.w800)),
-          Row(children:[Icon(Icons.lock,size:14,color:Colors.white70),SizedBox(width:4),
+          Row(children:[Icon(ExpoIcons.lock,size:14,color:Colors.white70),SizedBox(width:4),
             Text('End-to-end encrypted',style:TextStyle(color:Colors.white70,fontSize:13))]),
         ])),
         Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
@@ -186,7 +187,7 @@ class _CallScreenState extends State<CallScreen> {
           border:Border.all(color:Colors.white24),
           boxShadow:const[BoxShadow(color:Color(0x66000000),blurRadius:18,offset:Offset(0,8))]),
         child:Stack(children:[
-          const Center(child:Icon(Icons.person_rounded,size:78,color:Colors.white38)),
+          const Center(child:Icon(ExpoIcons.person_rounded,size:78,color:Colors.white38)),
           Positioned(left:8,bottom:8,child:Container(
             padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
             decoration:BoxDecoration(color:Colors.black54,borderRadius:BorderRadius.circular(8)),
@@ -213,27 +214,27 @@ class _CallScreenState extends State<CallScreen> {
       const Spacer(),
       Row(mainAxisAlignment:MainAxisAlignment.center,children:[
         if(widget.kind=='video') ...[
-          _pill(Icons.hd_outlined,'HD Video'),
+          _pill(ExpoIcons.hd_outlined,'HD Video'),
           const SizedBox(width:10),
         ],
-        _pill(Icons.graphic_eq_rounded,'Voice clear'),
+        _pill(ExpoIcons.graphic_eq_rounded,'Voice clear'),
       ]),
       const SizedBox(height:24),
       if(widget.incoming && answeredAt==null)
         Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
-          control(Icons.call_rounded,'Accept',accept,accept:true),
-          control(Icons.call_end,'Decline',()=>end(true),end:true),
+          control(ExpoIcons.call_rounded,'Accept',accept,accept:true),
+          control(ExpoIcons.call_end,'Decline',()=>end(true),end:true),
         ])
       else
         Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
-          control(speaker?Icons.volume_up_rounded:Icons.volume_off_rounded,
+          control(speaker?ExpoIcons.volume_up_rounded:ExpoIcons.volume_off_rounded,
             'Speaker',()=>toggle('speaker'),active:speaker),
-          control(videoOn?Icons.videocam_rounded:Icons.videocam_off_rounded,
+          control(videoOn?ExpoIcons.videocam_rounded:ExpoIcons.videocam_off_rounded,
             'Video',()=>toggle('video'),active:!videoOn),
-          control(muted?Icons.mic_off_rounded:Icons.mic_rounded,
+          control(muted?ExpoIcons.mic_off_rounded:ExpoIcons.mic_rounded,
             'Mute',()=>toggle('mute'),active:muted),
-          control(Icons.cameraswitch_outlined,'Flip',()=>toggle('flip')),
-          control(Icons.call_end,'End',()=>end(false),end:true),
+          control(ExpoIcons.cameraswitch_outlined,'Flip',()=>toggle('flip')),
+          control(ExpoIcons.call_end,'End',()=>end(false),end:true),
         ]),
     ])))]));
   Widget _pill(IconData icon,String label)=>Container(

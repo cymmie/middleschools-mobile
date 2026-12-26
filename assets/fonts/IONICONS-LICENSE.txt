@@ -1,0 +1,4 @@
+Ionicons icon font, as distributed in @expo/vector-icons (Expo icon library).
+Ionicons is MIT licensed (Copyright Ionic). Only the icon glyphs are used
+in this app; no Expo build tooling, Expo API or Expo credentials are used.
+Font subset to the glyphs referenced by lib/host/expo_icons.dart.

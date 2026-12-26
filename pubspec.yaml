@@ -37,3 +37,8 @@ flutter:
     - family: Nunito
       fonts:
         - asset: assets/fonts/Nunito.ttf
+    # Expo icon library glyphs only (@expo/vector-icons Ionicons).
+    # No Expo build, API or credentials anywhere in this app.
+    - family: Ionicons
+      fonts:
+        - asset: assets/fonts/Ionicons.ttf

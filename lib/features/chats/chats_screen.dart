@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import '../../host/expo_icons.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../host/api_client.dart';
@@ -39,10 +40,10 @@ Future<PickedMedia?> pickChatMedia(BuildContext c) async {
         const SizedBox(height:16),
         Row(children:[
           for(final o in [
-            (Icons.photo_outlined,'Picture','picture',const Color(0xFFDFF5E6),MsColors.green),
-            (Icons.videocam_outlined,'Video','video',const Color(0xFFFFE3E3),MsColors.red),
-            (Icons.attach_file,'File','file',const Color(0xFFFFF0C2),Color(0xFFB8860B)),
-            (Icons.camera_alt_outlined,'Camera','camera',const Color(0xFFFFEAD1),Color(0xFFD97706)),
+            (ExpoIcons.photo_outlined,'Picture','picture',const Color(0xFFDFF5E6),MsColors.green),
+            (ExpoIcons.videocam_outlined,'Video','video',const Color(0xFFFFE3E3),MsColors.red),
+            (ExpoIcons.attach_file,'File','file',const Color(0xFFFFF0C2),Color(0xFFB8860B)),
+            (ExpoIcons.camera_alt_outlined,'Camera','camera',const Color(0xFFFFEAD1),Color(0xFFD97706)),
           ]) Expanded(child:InkWell(
             onTap:()=>Navigator.pop(sheet,o.$3),
             borderRadius:BorderRadius.circular(18),
@@ -91,7 +92,7 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
           ClipRRect(borderRadius:BorderRadius.circular(14),
             child:Image.network(url,width:262,height:168,fit:BoxFit.cover,
               errorBuilder:(_,__,___)=>const SizedBox(width:262,height:168,
-                child:Icon(Icons.broken_image_outlined,size:40)))),
+                child:Icon(ExpoIcons.broken_image_outlined,size:40)))),
           const SizedBox(height:7),
           Text('${m['name'] ?? 'Picture'}',
             style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:14)),
@@ -99,7 +100,7 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
     }
     if(kind=='audio'&&url.isNotEmpty) return VoiceBubble(url:url,own:own);
     return ListTile(contentPadding:EdgeInsets.zero,dense:true,
-      leading:Icon(kind=='video'?Icons.play_circle_outline:Icons.insert_drive_file_outlined,
+      leading:Icon(kind=='video'?ExpoIcons.play_circle_outline:ExpoIcons.insert_drive_file_outlined,
         color:own?Colors.white:MsColors.black,size:34),
       title:Text('${m['name'] ?? kind}',style:TextStyle(color:own?Colors.white:MsColors.black)),
       subtitle:Text(kind=='video'?'Video - tap to play':'File - tap to open',
@@ -108,7 +109,7 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
   }catch(_){ return SelectableText(plain,style:TextStyle(color:own?Colors.white:MsColors.black)); }
 }
 Widget attachButton(BuildContext c,Future<void> Function() onTap)=>IconButton(
-  icon:const Icon(Icons.attach_file,size:23),tooltip:'Attach picture, video or file',
+  icon:const Icon(ExpoIcons.attach_file,size:23),tooltip:'Attach picture, video or file',
   onPressed:()=>onTap());
 
 /// Approved conversation composer: white pill card, attach and mic
@@ -135,7 +136,7 @@ Widget chatComposer(BuildContext c,TextEditingController ctl,String hint,
       Container(width:50,height:50,
         decoration:BoxDecoration(color:MsColors.black,shape:BoxShape.circle,
           boxShadow:const [BoxShadow(color:Color(0x33000000),blurRadius:14,offset:Offset(0,6))]),
-        child:IconButton(icon:const Icon(Icons.send_rounded,color:Colors.white,size:21),
+        child:IconButton(icon:const Icon(ExpoIcons.send_rounded,color:Colors.white,size:21),
           tooltip:'Send',onPressed:sending?null:()=>onSend())),
     ])));
 
@@ -182,7 +183,7 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
   @override Widget build(BuildContext c)=>Row(mainAxisSize:MainAxisSize.min,children:[
     if(recording) Text('${seconds~/60}:${(seconds%60).toString().padLeft(2,'0')}',
       style:const TextStyle(color:MsColors.red,fontWeight:FontWeight.w800)),
-    IconButton(icon:Icon(recording?Icons.stop_circle:Icons.mic_none,
+    IconButton(icon:Icon(recording?ExpoIcons.stop_circle:ExpoIcons.mic_none,
       color:recording?MsColors.red:null),
       tooltip:recording?'Stop and send voice note':'Record voice note',
       onPressed:toggle),
@@ -215,7 +216,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         width:48,height:48,
         decoration:BoxDecoration(shape:BoxShape.circle,
           color:widget.own?MsColors.yellow:MsColors.black),
-        child:Icon(playing?Icons.pause:Icons.play_arrow,
+        child:Icon(playing?ExpoIcons.pause:ExpoIcons.play_arrow,
           color:widget.own?MsColors.black:Colors.white))),
       const SizedBox(width:10),
       Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -262,12 +263,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
       : DmScreen(userId:'${m['id']}',name:'${m['name']}',
           avatar:'${m['avatar'] ?? ''}',online:m['online']==true))),
     onLongPress:group?null:()=>showActionSheet(context,[
-      (Icons.copy,'Copy name',()=>copyText(context,'${m['name']}')),
-      (Icons.block,'Block',() async {
+      (ExpoIcons.copy,'Copy name',()=>copyText(context,'${m['name']}')),
+      (ExpoIcons.block,'Block',() async {
         try{await ApiClient.instance.postJson('/api/block/${m['id']}');
           if(context.mounted) snack(context,'Blocked'); load();
         }catch(e){if(context.mounted) snack(context,'$e');}}),
-      (Icons.flag_outlined,'Report',() async {
+      (ExpoIcons.flag_outlined,'Report',() async {
         try{await ApiClient.instance.postJson('/api/report-user/${m['id']}',
           {'reason':'Reported from mobile app'});
           if(context.mounted) snack(context,'Reported. Thank you.');
@@ -337,7 +338,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         decoration:const BoxDecoration(color:MsColors.black,shape:BoxShape.circle,
           boxShadow:[BoxShadow(color:Color(0x40000000),blurRadius:18,offset:Offset(0,8))]),
         child:IconButton(tooltip:'New chat',
-          icon:const Icon(Icons.edit_outlined,color:Colors.white,size:26),
+          icon:const Icon(ExpoIcons.edit_outlined,color:Colors.white,size:26),
           onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const FriendsScreen())))),
       body:RefreshIndicator(onRefresh:load,child:ListView(
         padding:const EdgeInsets.fromLTRB(16,8,16,96),children:[
@@ -346,9 +347,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
           child:TextField(onChanged:(v)=>setState(()=>query=v),
             textInputAction:TextInputAction.search,
             decoration:InputDecoration(hintText:'Search chats',
-              prefixIcon:const Icon(Icons.search_rounded,color:MsColors.muted),
+              prefixIcon:const Icon(ExpoIcons.search_rounded,color:MsColors.muted),
               suffixIcon:query.isEmpty?null:IconButton(
-                icon:const Icon(Icons.close_rounded,size:19,color:MsColors.muted),
+                icon:const Icon(ExpoIcons.close_rounded,size:19,color:MsColors.muted),
                 tooltip:'Clear search',
                 onPressed:()=>setState(()=>query='')),
               filled:false,border:InputBorder.none,
@@ -381,12 +382,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   decoration:BoxDecoration(color:MsColors.black,
                     borderRadius:BorderRadius.circular(10)),
                   child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                    Icon(Icons.push_pin,size:11,color:MsColors.yellow),
+                    Icon(ExpoIcons.push_pin,size:11,color:MsColors.yellow),
                     SizedBox(width:3),
                     Text('Pinned',style:TextStyle(color:Colors.white,
                       fontSize:10.5,fontWeight:FontWeight.w900))])),
                 const SizedBox(height:8),
-                const Icon(Icons.chevron_right_rounded,color:MsColors.muted,size:20),
+                const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted,size:20),
               ]),
             ]))),
         const SizedBox(height:8),
@@ -396,7 +397,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             child:Column(children:[
               Container(width:56,height:56,
                 decoration:const BoxDecoration(color:Color(0xFFFFF0C2),shape:BoxShape.circle),
-                child:const Icon(Icons.chat_bubble_outline_rounded,size:27)),
+                child:const Icon(ExpoIcons.chat_bubble_outline_rounded,size:27)),
               const SizedBox(height:12),
               Text(query.isEmpty?'No chats yet':'No chats match your search',
                 style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
@@ -545,7 +546,7 @@ class _DmScreenState extends State<DmScreen> {
             child:Align(alignment:Alignment.centerLeft,child:MsLogo())),
           const Divider(height:1,color:MsColors.line),
           Expanded(child:Row(children:[
-            IconButton(icon:const Icon(Icons.arrow_back),tooltip:'Back',
+            IconButton(icon:const Icon(ExpoIcons.arrow_back),tooltip:'Back',
               onPressed:()=>Navigator.maybePop(c)),
             MsAvatar(name:widget.name,imageUrl:widget.avatar,radius:21,online:peerOnline),
             const SizedBox(width:10),
@@ -562,11 +563,11 @@ class _DmScreenState extends State<DmScreen> {
                     style:const TextStyle(color:MsColors.muted,fontSize:12)),
                 ]),
               ])),
-            MsIconButton(icon:Icons.call_outlined,
+            MsIconButton(icon:ExpoIcons.call_outlined,
               onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
                 peerName:widget.name,peerId:widget.userId,kind:'voice')))),
             const SizedBox(width:8),
-            MsIconButton(icon:Icons.videocam_outlined,
+            MsIconButton(icon:ExpoIcons.videocam_outlined,
               onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
                 peerName:widget.name,peerId:widget.userId,kind:'video')))),
             const SizedBox(width:12),
@@ -577,7 +578,7 @@ class _DmScreenState extends State<DmScreen> {
       Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:7),
         decoration:msCardDecoration(c,radius:999),
         child:const Row(mainAxisSize:MainAxisSize.min,children:[
-          Icon(Icons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
+          Icon(ExpoIcons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
           Text('Messages are end-to-end encrypted',
             style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w600)),
         ])),
@@ -597,8 +598,8 @@ class _DmScreenState extends State<DmScreen> {
               return Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
                 child:GestureDetector(
                   onLongPress:plain==null?null:()=>showActionSheet(c,[
-                    (Icons.copy,'Copy text',()=>copyText(c,plain)),
-                    (Icons.select_all,'Select text',() async {}),
+                    (ExpoIcons.copy,'Copy text',()=>copyText(c,plain)),
+                    (ExpoIcons.select_all,'Select text',() async {}),
                   ]),
                   child:Container(margin:const EdgeInsets.only(bottom:9),
                     padding:EdgeInsets.fromLTRB(plain!=null&&plain.startsWith('MS_MEDIA:')?6:13,
@@ -613,7 +614,7 @@ class _DmScreenState extends State<DmScreen> {
                       boxShadow:const [BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
                     child:plain==null
                       ? Row(mainAxisSize:MainAxisSize.min,children:[
-                          Icon(Icons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
+                          Icon(ExpoIcons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
                           const SizedBox(width:6),
                           Flexible(child:Text('Message unavailable, restoring in a moment',
                             style:TextStyle(color:own?Colors.white:MsColors.black)))])
@@ -624,7 +625,7 @@ class _DmScreenState extends State<DmScreen> {
                             Text(clock(m['createdAt']),
                               style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:10)),
                             if(own) ...[const SizedBox(width:3),
-                              Icon(Icons.done_all,size:15,
+                              Icon(ExpoIcons.done_all,size:15,
                                 color:read?MsColors.green:Colors.white60)],
                           ]),
                         ]))));
@@ -784,7 +785,7 @@ class _GroupScreenState extends State<GroupScreen> {
             child:Align(alignment:Alignment.centerLeft,child:MsLogo())),
           const Divider(height:1,color:MsColors.line),
           Expanded(child:Row(children:[
-            IconButton(icon:const Icon(Icons.arrow_back),tooltip:'Back',
+            IconButton(icon:const Icon(ExpoIcons.arrow_back),tooltip:'Back',
               onPressed:()=>Navigator.maybePop(c)),
             Container(width:42,height:42,
               decoration:BoxDecoration(shape:BoxShape.circle,
@@ -796,12 +797,12 @@ class _GroupScreenState extends State<GroupScreen> {
                 Text(widget.name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900),
                   overflow:TextOverflow.ellipsis),
                 const Row(children:[
-                  Icon(Icons.lock,size:12,color:MsColors.green),SizedBox(width:4),
+                  Icon(ExpoIcons.lock,size:12,color:MsColors.green),SizedBox(width:4),
                   Text('encrypted group',
                     style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w700)),
                 ]),
               ])),
-            MsIconButton(icon:Icons.call_outlined,
+            MsIconButton(icon:ExpoIcons.call_outlined,
               onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
                 peerName:widget.name,groupId:widget.groupId,kind:'voice')))),
             const SizedBox(width:12),
@@ -812,7 +813,7 @@ class _GroupScreenState extends State<GroupScreen> {
       Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:7),
         decoration:msCardDecoration(c,radius:999),
         child:const Row(mainAxisSize:MainAxisSize.min,children:[
-          Icon(Icons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
+          Icon(ExpoIcons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
           Text('Messages are end-to-end encrypted',
             style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w700)),
         ])),
@@ -820,7 +821,7 @@ class _GroupScreenState extends State<GroupScreen> {
         padding:const EdgeInsets.all(12),
         decoration:msCardDecoration(c,radius:16,color:const Color(0xFFFFF3D6)),
         child:Row(children:[
-          const Icon(Icons.schedule,size:18),const SizedBox(width:8),
+          const Icon(ExpoIcons.schedule,size:18),const SizedBox(width:8),
           Expanded(child:Text(note!,style:const TextStyle(fontSize:12.5,height:1.35,color:MsColors.black))),
         ])),
       Expanded(child: loading||error!=null||messages.isEmpty
@@ -847,7 +848,7 @@ class _GroupScreenState extends State<GroupScreen> {
                           color:Color(0xFFB8860B))),
                       const SizedBox(height:3)],
                     if(plain==null) Row(mainAxisSize:MainAxisSize.min,children:[
-                      Icon(Icons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
+                      Icon(ExpoIcons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
                       const SizedBox(width:6),
                       Flexible(child:Text('Message unavailable, restoring in a moment',
                         style:TextStyle(color:own?Colors.white:MsColors.black)))])
@@ -858,7 +859,7 @@ class _GroupScreenState extends State<GroupScreen> {
                       Text(clock(m['createdAt']),
                         style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:10)),
                       if(own) ...[const SizedBox(width:3),
-                        const Icon(Icons.done_all,size:15,color:Colors.white60)],
+                        const Icon(ExpoIcons.done_all,size:15,color:Colors.white60)],
                     ])),
                   ])));
             })]))),
@@ -942,7 +943,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       bottomNavigationBar:const MsBottomNav(selected:3),
       body:SafeArea(child:Column(children:[
         Padding(padding:const EdgeInsets.fromLTRB(8,10,8,8),child:Row(children:[
-          IconButton(icon:const Icon(Icons.arrow_back_ios_new,size:22),
+          IconButton(icon:const Icon(ExpoIcons.arrow_back_ios_new,size:22),
             onPressed:()=>Navigator.pop(c)),
           ClipRRect(borderRadius:BorderRadius.circular(12),
             child:Image.asset('assets/icon/icon-512.png',width:44,height:44,fit:BoxFit.cover)),
@@ -950,14 +951,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
           const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('MiddleSchools Assistant',maxLines:1,overflow:TextOverflow.ellipsis,
               style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
-            Row(children:[Icon(Icons.circle,size:9,color:MsColors.green),SizedBox(width:6),
+            Row(children:[Icon(ExpoIcons.circle,size:9,color:MsColors.green),SizedBox(width:6),
               Expanded(child:Text('Schoolwork help - private to you',
                 maxLines:1,overflow:TextOverflow.ellipsis,
                 style:TextStyle(color:MsColors.muted,fontSize:14)))]),
           ])),
-          MsIconButton(icon:Icons.more_vert,
+          MsIconButton(icon:ExpoIcons.more_vert,
             onTap:()=>showActionSheet(c,[
-              (Icons.delete_outline,'Clear local cache',() async {
+              (ExpoIcons.delete_outline,'Clear local cache',() async {
                 final prefs=await SharedPreferences.getInstance();
                 await prefs.remove(cacheKey);
                 if(mounted) setState(()=>msgs.clear());
@@ -1006,7 +1007,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     Row(mainAxisSize:MainAxisSize.min,children:[
                       Text(clock(m['at']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
                       const SizedBox(width:4),
-                      const Icon(Icons.done_all,size:16,color:MsColors.green)]),
+                      const Icon(ExpoIcons.done_all,size:16,color:MsColors.green)]),
                   ]))
                 else
                   Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1028,14 +1029,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
                         const SizedBox(height:10),
                         Row(children:[
                           InkWell(onTap:()=>copyText(c,'${m['text']}'),
-                            child:const Icon(Icons.copy_outlined,size:20,color:MsColors.muted)),
+                            child:const Icon(ExpoIcons.copy_outlined,size:20,color:MsColors.muted)),
                           const SizedBox(width:18),
                           InkWell(onTap:(){
                               setState(()=>m['feedback']=m['feedback']=='up'?null:'up');
                               saveCache();
                             },
                             child:Icon(m['feedback']=='up'
-                                ?Icons.thumb_up:Icons.thumb_up_outlined,
+                                ?ExpoIcons.thumb_up:ExpoIcons.thumb_up_outlined,
                               size:20,color:m['feedback']=='up'
                                 ?MsColors.green:MsColors.muted)),
                           const SizedBox(width:18),
@@ -1044,7 +1045,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                               saveCache();
                             },
                             child:Icon(m['feedback']=='down'
-                                ?Icons.thumb_down:Icons.thumb_down_outlined,
+                                ?ExpoIcons.thumb_down:ExpoIcons.thumb_down_outlined,
                               size:20,color:m['feedback']=='down'
                                 ?MsColors.red:MsColors.muted)),
                           const Spacer(),
@@ -1060,10 +1061,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
         Padding(padding:const EdgeInsets.fromLTRB(16,8,16,0),
           child:Wrap(spacing:10,runSpacing:10,children:[
             for(final chip in [
-              (Icons.calculate_outlined,'Help with Maths','Help me with this Maths question step by step: '),
-              (Icons.menu_book_outlined,'Explain a topic','Explain this topic for my class: '),
-              (Icons.help_outline,'Quiz me','Quiz me on this subject, one question at a time: '),
-              (Icons.description_outlined,'Summarise my notes','Summarise these notes for revision: '),
+              (ExpoIcons.calculate_outlined,'Help with Maths','Help me with this Maths question step by step: '),
+              (ExpoIcons.menu_book_outlined,'Explain a topic','Explain this topic for my class: '),
+              (ExpoIcons.help_outline,'Quiz me','Quiz me on this subject, one question at a time: '),
+              (ExpoIcons.description_outlined,'Summarise my notes','Summarise these notes for revision: '),
             ])
               InkWell(borderRadius:BorderRadius.circular(999),
                 onTap:busy?null:(){
@@ -1082,7 +1083,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           padding:const EdgeInsets.all(14),
           decoration:msCardDecoration(c,radius:16,color:const Color(0xFFFFF6DC)),
           child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Icon(Icons.shield_outlined,size:24),SizedBox(width:10),
+            Icon(ExpoIcons.shield_outlined,size:24),SizedBox(width:10),
             Expanded(child:Text(
               'Note: This chat is saved in local cache on your phone only. For schoolwork only.',
               style:TextStyle(height:1.4,fontSize:15,color:MsColors.black)))])),
@@ -1095,7 +1096,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 filled:false,border:InputBorder.none,
                 enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
                 contentPadding:const EdgeInsets.fromLTRB(18,15,4,15),
-                suffixIcon:IconButton(icon:const Icon(Icons.attach_file),
+                suffixIcon:IconButton(icon:const Icon(ExpoIcons.attach_file),
                   tooltip:'Attach picture, video or file',onPressed:busy?null:sendMedia)),
               onSubmitted:(_)=>send()))),
           const SizedBox(width:10),
@@ -1103,7 +1104,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             child:Container(width:56,height:56,
               decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle,
                 boxShadow:[BoxShadow(color:Color(0x40FFC531),blurRadius:16,offset:Offset(0,7))]),
-              child:const Icon(Icons.send_rounded,size:26,color:MsColors.black))),
+              child:const Icon(ExpoIcons.send_rounded,size:26,color:MsColors.black))),
         ]))),
       ])),
     );

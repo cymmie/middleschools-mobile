@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -40,12 +41,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
   (IconData,Color) badgeFor(String kind){
     final k=kind.toLowerCase();
-    if(k.contains('like')||k.contains('reaction')) return (Icons.favorite,MsColors.red);
-    if(k.contains('comment')) return (Icons.mode_comment,MsColors.green);
-    if(k.contains('friend')) return (Icons.person_add,MsColors.green);
-    if(k.contains('badge')||k.contains('premium')) return (Icons.workspace_premium,MsColors.yellow);
-    if(k.contains('assignment')) return (Icons.description,MsColors.red);
-    return (Icons.campaign,MsColors.yellow);
+    if(k.contains('like')||k.contains('reaction')) return (ExpoIcons.favorite,MsColors.red);
+    if(k.contains('comment')) return (ExpoIcons.mode_comment,MsColors.green);
+    if(k.contains('friend')) return (ExpoIcons.person_add,MsColors.green);
+    if(k.contains('badge')||k.contains('premium')) return (ExpoIcons.workspace_premium,MsColors.yellow);
+    if(k.contains('assignment')) return (ExpoIcons.description,MsColors.red);
+    return (ExpoIcons.campaign,MsColors.yellow);
   }
   Future<void> respond(Map<String,dynamic> n,bool accept) async {
     final actor=n['actor'] is Map?Map<String,dynamic>.from(n['actor'] as Map):{};
@@ -74,11 +75,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             Text('Notifications',style:TextStyle(fontSize:28,fontWeight:FontWeight.w900,letterSpacing:-0.6)),
             Text('MiddleSchools',style:TextStyle(color:MsColors.muted,fontSize:15,fontWeight:FontWeight.w600)),
           ])),
-          MsIconButton(icon:Icons.search_rounded,
+          MsIconButton(icon:ExpoIcons.search_rounded,
             onTap:()=>setState(()=>searching=!searching)),
           const SizedBox(width:10),
           Stack(children:[
-            MsIconButton(icon:Icons.settings_outlined,
+            MsIconButton(icon:ExpoIcons.settings_outlined,
               onTap:()=>snack(c,'Notification settings are in Settings.')),
             Positioned(right:8,top:8,child:Container(width:8,height:8,
               decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
@@ -91,9 +92,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             child:TextField(autofocus:true,style:const TextStyle(color:MsColors.black,fontWeight:FontWeight.w600),
               textInputAction:TextInputAction.search,
               decoration:InputDecoration(hintText:'Search notifications',
-                prefixIcon:const Icon(Icons.search_rounded,color:MsColors.muted),
+                prefixIcon:const Icon(ExpoIcons.search_rounded,color:MsColors.muted),
                 suffixIcon:query.isEmpty?null:IconButton(
-                  icon:const Icon(Icons.close_rounded,size:19,color:MsColors.muted),
+                  icon:const Icon(ExpoIcons.close_rounded,size:19,color:MsColors.muted),
                   onPressed:()=>setState(()=>query='')),
                 filled:false,border:InputBorder.none,
                 enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
@@ -179,7 +180,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           decoration:const BoxDecoration(color:MsColors.red,shape:BoxShape.circle))
                         else if(!actionable) const Padding(
                           padding:EdgeInsets.only(top:7),
-                          child:Icon(Icons.chevron_right_rounded,
+                          child:Icon(ExpoIcons.chevron_right_rounded,
                             color:MsColors.muted,size:20)),
                       ]),
                     ]),

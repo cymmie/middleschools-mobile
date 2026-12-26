@@ -1,5 +1,6 @@
 
 import 'dart:convert';
+import '../../host/expo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -31,7 +32,7 @@ Widget _confetti()=>Row(mainAxisSize:MainAxisSize.min,children:[
       Container(width:13,height:13,decoration:const BoxDecoration(
         color:MsColors.green,shape:BoxShape.circle)),
       const SizedBox(width:4),
-      const Icon(Icons.add,color:MsColors.yellow,size:16),
+      const Icon(ExpoIcons.add,color:MsColors.yellow,size:16),
     ]),
   ]),
 ]);
@@ -74,7 +75,7 @@ Widget _filterChip(BuildContext c,String label,bool selected,Color dot,VoidCallb
   final dark=Theme.of(c).brightness==Brightness.dark;
   return Padding(padding:const EdgeInsets.only(right:8),child:InkWell(
     onTap:onTap,borderRadius:BorderRadius.circular(14),
-    child:Container(padding:const EdgeInsets.symmetric(horizontal:15,vertical:10),
+    child:Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:9),
       decoration:selected
         ? BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(14),
             boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))])
@@ -83,24 +84,24 @@ Widget _filterChip(BuildContext c,String label,bool selected,Color dot,VoidCallb
         Container(width:9,height:9,decoration:BoxDecoration(
           color:selected?MsColors.yellow:dot,shape:BoxShape.circle)),
         const SizedBox(width:8),
-        Text(label,style:TextStyle(fontWeight:FontWeight.w800,fontSize:14.5,
+        Text(label,style:TextStyle(fontWeight:FontWeight.w800,fontSize:13.5,
           color:selected?Colors.white:(dark?Colors.white:MsColors.black))),
       ]))));
 }
 Widget _searchBox(BuildContext c,String hint,Widget suffix,
     ValueChanged<String> onChanged)=>Container(
-  decoration:msCardDecoration(c,radius:28),
+  decoration:msCardDecoration(c,radius:16),
   child:TextField(onChanged:onChanged,textInputAction:TextInputAction.search,
     decoration:InputDecoration(hintText:hint,
-      prefixIcon:const Icon(Icons.search,size:24),
+      prefixIcon:const Icon(ExpoIcons.search,size:24),
       suffixIcon:suffix,filled:false,
       contentPadding:const EdgeInsets.symmetric(horizontal:6,vertical:16),
       border:InputBorder.none,enabledBorder:InputBorder.none,
       focusedBorder:InputBorder.none)));
 Widget _sectionTitle(String text)=>Column(
   crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(text,style:const TextStyle(fontSize:33,fontWeight:FontWeight.w900,
-      letterSpacing:-0.9,height:1.05)),
+    Text(text,maxLines:1,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900,
+      letterSpacing:-1.1,height:1.05)),
     Container(width:54,height:5,margin:const EdgeInsets.only(top:5),
       decoration:BoxDecoration(color:MsColors.yellow,
         borderRadius:BorderRadius.circular(3))),
@@ -133,7 +134,7 @@ class _GenericListScreenState extends State<GenericListScreen> {
         child:Row(children:[
           InkWell(onTap:()=>Navigator.maybePop(c),customBorder:const CircleBorder(),
             child:Container(width:44,height:44,decoration:msCardDecoration(c,radius:22),
-              child:const Icon(Icons.arrow_back_ios_new,size:19))),
+              child:const Icon(ExpoIcons.arrow_back_ios_new,size:19))),
           const SizedBox(width:13),
           Expanded(child:_sectionTitle(widget.title)),
           _confetti(),
@@ -192,15 +193,15 @@ class _ClubsScreenState extends State<ClubsScreen> {
   }
   (IconData,Color) iconOf(String name){
     final n=name.toLowerCase();
-    if(n.contains('science')) return (Icons.science_outlined,MsColors.yellow);
-    if(n.contains('press')) return (Icons.newspaper_outlined,MsColors.red);
-    if(n.contains('drama')) return (Icons.theater_comedy_outlined,MsColors.green);
-    if(n.contains('football')||n.contains('sport')) return (Icons.sports_soccer,MsColors.yellow);
-    if(n.contains('debate')) return (Icons.forum_outlined,MsColors.red);
-    if(n.contains('cultural')) return (Icons.celebration_outlined,MsColors.green);
-    if(n.contains('choir')||n.contains('music')) return (Icons.music_note,MsColors.red);
-    if(n.contains('jets')||n.contains('tech')||n.contains('coding')) return (Icons.settings_outlined,MsColors.yellow);
-    return (Icons.groups_outlined,MsColors.green);
+    if(n.contains('science')) return (ExpoIcons.flask,MsColors.yellow);
+    if(n.contains('press')) return (ExpoIcons.newspaper_outlined,MsColors.red);
+    if(n.contains('drama')) return (ExpoIcons.theater_comedy_outlined,MsColors.green);
+    if(n.contains('football')||n.contains('sport')) return (ExpoIcons.football,MsColors.yellow);
+    if(n.contains('debate')) return (ExpoIcons.chatbubbles,MsColors.red);
+    if(n.contains('cultural')) return (ExpoIcons.celebration_outlined,MsColors.green);
+    if(n.contains('choir')||n.contains('music')) return (ExpoIcons.musical_notes,MsColors.red);
+    if(n.contains('jets')||n.contains('tech')||n.contains('coding')) return (ExpoIcons.settings,MsColors.yellow);
+    return (ExpoIcons.groups_outlined,MsColors.green);
   }
   @override Widget build(BuildContext c){
     final shown=[for(final raw in clubs) if(raw is Map)
@@ -223,7 +224,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
         const Text('Find your people. Join a club today.',
           style:TextStyle(fontSize:16.5,fontWeight:FontWeight.w600)),
         const SizedBox(height:7),
-        Row(children:[const Icon(Icons.circle,size:10,color:MsColors.green),
+        Row(children:[const Icon(ExpoIcons.circle,size:10,color:MsColors.green),
           const SizedBox(width:7),
           Text('${clubs.length} clubs',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
           const Text(' at your school',style:TextStyle(color:MsColors.muted,fontSize:15))]),
@@ -231,7 +232,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
         _searchBox(c,'Search clubs',
           Container(margin:const EdgeInsets.all(6),width:44,
             decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(12)),
-            child:const Icon(Icons.tune,color:Colors.white,size:21)),
+            child:const Icon(ExpoIcons.tune,color:Colors.white,size:21)),
           (v)=>setState(()=>query=v)),
         const SizedBox(height:13),
         SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
@@ -247,7 +248,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
             style:TextStyle(color:MsColors.muted)))
         else GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
           gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:0.72),
+            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:0.70),
           itemCount:shown.length,
           itemBuilder:(_,i){
             final club=shown[i];
@@ -255,15 +256,15 @@ class _ClubsScreenState extends State<ClubsScreen> {
             final ic=iconOf('${club['name'] ?? ''}');
             return MsCard(padding:const EdgeInsets.all(13),child:
               Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                _artTile(ic.$1,ic.$2,h:64),
+                _artTile(ic.$1,ic.$2,w:94,h:72,iconSize:44),
                 const SizedBox(height:11),
                 Text('${club['name']}',maxLines:1,overflow:TextOverflow.ellipsis,
                   style:const TextStyle(fontSize:17.5,fontWeight:FontWeight.w900,letterSpacing:-0.3)),
                 const SizedBox(height:2),
-                Text('${club['description'] ?? ''}',maxLines:1,overflow:TextOverflow.ellipsis,
-                  style:const TextStyle(color:MsColors.muted,fontSize:13,height:1.3)),
+                Text('${club['description'] ?? ''}',maxLines:2,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(color:MsColors.muted,fontSize:12.5,height:1.3)),
                 const SizedBox(height:7),
-                Row(children:[const Icon(Icons.people_alt_outlined,size:16),
+                Row(children:[const Icon(ExpoIcons.people_alt_outlined,size:16),
                   const SizedBox(width:5),
                   Text('${club['members'] ?? 0} members',
                     style:const TextStyle(color:MsColors.muted,fontSize:13,fontWeight:FontWeight.w600))]),
@@ -273,7 +274,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
                     ? Container(decoration:BoxDecoration(color:const Color(0xFFD9F2E2),
                           borderRadius:BorderRadius.circular(13)),
                         child:const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-                          Icon(Icons.check_circle_outline,size:18,color:Color(0xFF159947)),
+                          Icon(ExpoIcons.check_circle_outline,size:18,color:Color(0xFF159947)),
                           SizedBox(width:6),
                           Text('Joined',style:TextStyle(color:Color(0xFF159947),
                             fontWeight:FontWeight.w900,fontSize:15))]))
@@ -348,16 +349,16 @@ class _NotesScreenState extends State<NotesScreen> {
   }
   IconData iconOf(String subject){
     final n=subject.toLowerCase();
-    if(n.contains('math')) return Icons.calculate_outlined;
-    if(n.contains('english')||n.contains('literature')) return Icons.auto_stories_outlined;
-    if(n.contains('biolog')||n.contains('agric')) return Icons.eco_outlined;
-    if(n.contains('chem')) return Icons.science_outlined;
-    if(n.contains('phys')) return Icons.bolt_outlined;
-    if(n.contains('geograph')) return Icons.public_outlined;
-    if(n.contains('government')||n.contains('civic')) return Icons.account_balance_outlined;
-    if(n.contains('econom')) return Icons.trending_up;
-    if(n.contains('computer')) return Icons.computer_outlined;
-    return Icons.menu_book_outlined;
+    if(n.contains('math')) return ExpoIcons.calculate_outlined;
+    if(n.contains('english')||n.contains('literature')) return ExpoIcons.auto_stories_outlined;
+    if(n.contains('biolog')||n.contains('agric')) return ExpoIcons.eco_outlined;
+    if(n.contains('chem')) return ExpoIcons.science_outlined;
+    if(n.contains('phys')) return ExpoIcons.bolt_outlined;
+    if(n.contains('geograph')) return ExpoIcons.public_outlined;
+    if(n.contains('government')||n.contains('civic')) return ExpoIcons.account_balance_outlined;
+    if(n.contains('econom')) return ExpoIcons.trending_up;
+    if(n.contains('computer')) return ExpoIcons.computer_outlined;
+    return ExpoIcons.menu_book_outlined;
   }
   @override Widget build(BuildContext c){
     final shown=notes;
@@ -365,7 +366,7 @@ class _NotesScreenState extends State<NotesScreen> {
       bottomNavigationBar:const MsBottomNav(selected:0),
       body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
         MsSectionHeader(action:Row(mainAxisSize:MainAxisSize.min,children:[
-          MsIconButton(icon:Icons.bookmark_border_rounded,onTap:()=>Navigator.push(c,
+          MsIconButton(icon:ExpoIcons.bookmark_border_rounded,onTap:()=>Navigator.push(c,
             MaterialPageRoute(builder:(_)=>const GenericListScreen(
               title:'Saved and Study Library',path:'/api/saved',listKey:'posts',
               emptyText:'No saved posts yet.')))),
@@ -383,7 +384,7 @@ class _NotesScreenState extends State<NotesScreen> {
               borderRadius:BorderRadius.circular(24),
               boxShadow:const[BoxShadow(color:Color(0x14000000),blurRadius:14,offset:Offset(0,6))]),
             child:Row(mainAxisSize:MainAxisSize.min,children:[
-              const Icon(Icons.menu_book_outlined,size:19,color:MsColors.black),
+              const Icon(ExpoIcons.menu_book_outlined,size:19,color:MsColors.black),
               const SizedBox(width:7),
               Text('$totalNotes Notes',style:const TextStyle(
                 fontWeight:FontWeight.w900,color:MsColors.black)),
@@ -398,7 +399,7 @@ class _NotesScreenState extends State<NotesScreen> {
         _searchBox(c,'Search notes and subjects',
           Container(margin:const EdgeInsets.all(6),width:44,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle),
-            child:const Icon(Icons.tune,size:21,color:MsColors.black)),
+            child:const Icon(ExpoIcons.tune,size:21,color:MsColors.black)),
           (v)=>setState(()=>query=v)),
         const SizedBox(height:10),
         SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
@@ -411,7 +412,7 @@ class _NotesScreenState extends State<NotesScreen> {
                       boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))])
                   : msCardDecoration(c,radius:24),
                 child:Row(mainAxisSize:MainAxisSize.min,children:[
-                  if(f=='All') ...[Icon(Icons.grid_view_rounded,size:17,
+                  if(f=='All') ...[Icon(ExpoIcons.grid_view_rounded,size:17,
                     color:filter==f?Colors.white:null),const SizedBox(width:7)],
                   Text(f,style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5,
                     color:filter==f?Colors.white:null)),
@@ -464,13 +465,13 @@ class _NotesScreenState extends State<NotesScreen> {
                       starred.contains(subject)?starred.remove(subject):starred.add(subject)),
                       customBorder:const CircleBorder(),
                       child:Padding(padding:const EdgeInsets.all(2),
-                        child:Icon(starred.contains(subject)?Icons.star_rounded:Icons.star_border_rounded,
+                        child:Icon(starred.contains(subject)?ExpoIcons.star_rounded:ExpoIcons.star_border_rounded,
                           color:MsColors.yellow,size:21))),
                     const SizedBox(width:3),
                     InkWell(onTap:()=>open(n),customBorder:const CircleBorder(),
                       child:Container(width:27,height:27,
                         decoration:msCardDecoration(c,radius:15),
-                        child:const Icon(Icons.file_download_outlined,size:17))),
+                        child:const Icon(ExpoIcons.file_download_outlined,size:17))),
                   ]),
                   const SizedBox(height:4),
                   FilledButton(
@@ -482,7 +483,7 @@ class _NotesScreenState extends State<NotesScreen> {
                     onPressed:()=>open(n),
                     child:const Row(mainAxisSize:MainAxisSize.min,children:[
                       Text('Read',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)),
-                      SizedBox(width:5),Icon(Icons.arrow_forward_rounded,size:15)])),
+                      SizedBox(width:5),Icon(ExpoIcons.arrow_forward_rounded,size:15)])),
                 ]),
               ]));
           }),
@@ -512,7 +513,7 @@ class _InviteScreenState extends State<InviteScreen> {
       Row(children:[
         InkWell(onTap:()=>Navigator.maybePop(c),customBorder:const CircleBorder(),
           child:Container(width:44,height:44,decoration:msCardDecoration(c,radius:22),
-            child:const Icon(Icons.arrow_back_ios_new,size:19))),
+            child:const Icon(ExpoIcons.arrow_back_ios_new,size:19))),
         const SizedBox(width:13),
         Expanded(child:_sectionTitle('Invite Friends')),
         _confetti(),
@@ -522,7 +523,7 @@ class _InviteScreenState extends State<InviteScreen> {
         decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(24),
           boxShadow:const[BoxShadow(color:Color(0x33000000),blurRadius:24,offset:Offset(0,12))]),
         child:Row(children:[
-          _artTile(Icons.person_add_alt_1_rounded,MsColors.yellow,w:72,h:72,iconSize:38),
+          _artTile(ExpoIcons.person_add_alt_1_rounded,MsColors.yellow,w:72,h:72,iconSize:38),
           const SizedBox(width:16),
           const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('Bring your school friends in.',
@@ -545,7 +546,7 @@ class _InviteScreenState extends State<InviteScreen> {
           style:FilledButton.styleFrom(backgroundColor:MsColors.yellow,
             foregroundColor:MsColors.black,
             shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15))),
-          onPressed:()=>copyText(c,info),icon:const Icon(Icons.copy_rounded,size:20),
+          onPressed:()=>copyText(c,info),icon:const Icon(ExpoIcons.copy_rounded,size:20),
           label:const Text('Copy invite link',
             style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)))),
       ])),
@@ -563,7 +564,7 @@ class MyClassesScreen extends StatelessWidget {
         if(sub.isNotEmpty) ...[const SizedBox(height:3),
           Text(sub,style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))],
       ])),
-      const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+      const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
     ]));
   @override Widget build(BuildContext c)=>Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:2),
@@ -573,7 +574,7 @@ class MyClassesScreen extends StatelessWidget {
       Padding(padding:const EdgeInsets.fromLTRB(16,12,16,6),child:Row(children:[
         InkWell(onTap:()=>Navigator.maybePop(c),customBorder:const CircleBorder(),
           child:Container(width:44,height:44,decoration:msCardDecoration(c,radius:22),
-            child:const Icon(Icons.arrow_back_ios_new,size:19))),
+            child:const Icon(ExpoIcons.arrow_back_ios_new,size:19))),
         const SizedBox(width:13),
         Expanded(child:_sectionTitle('My Classes')),
         _confetti(),
@@ -588,11 +589,11 @@ class MyClassesScreen extends StatelessWidget {
           final school=Map<String,dynamic>.from((data['school'] as Map?)??{});
           final klass=Map<String,dynamic>.from((data['class'] as Map?)??{});
           return ListView(padding:const EdgeInsets.fromLTRB(16,14,16,24),children:[
-            _row(c,Icons.school_outlined,MsColors.yellow,
+            _row(c,ExpoIcons.school_outlined,MsColors.yellow,
               '${school['name'] ?? 'School'}',
               school['memberCount']==null?'School community':'${school['memberCount']} members'),
             const SizedBox(height:12),
-            _row(c,Icons.groups_outlined,MsColors.green,
+            _row(c,ExpoIcons.groups_outlined,MsColors.green,
               '${klass['name'] ?? 'Class'}',
               klass['memberCount']==null?'Class community':'${klass['memberCount']} classmates'),
           ]);
@@ -664,14 +665,14 @@ class _PremiumScreenState extends State<PremiumScreen> {
           Positioned(right:-40,top:-60,child:Container(width:170,height:170,
             decoration:BoxDecoration(shape:BoxShape.circle,
               border:Border.all(color:MsColors.yellow.withValues(alpha:0.30),width:1.5)))),
-          Positioned(right:26,top:96,child:Icon(Icons.auto_awesome,
+          Positioned(right:26,top:96,child:Icon(ExpoIcons.auto_awesome,
             color:MsColors.yellow.withValues(alpha:0.9),size:20)),
           Positioned(right:104,top:132,child:Container(width:7,height:7,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle))),
           Positioned(right:14,bottom:22,child:Container(
             decoration:const BoxDecoration(shape:BoxShape.circle,
               boxShadow:[BoxShadow(color:Color(0x66FFC531),blurRadius:34,spreadRadius:4)]),
-            child:const Icon(Icons.workspace_premium_rounded,color:MsColors.yellow,size:64))),
+            child:const Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.yellow,size:64))),
           Padding(padding:const EdgeInsets.fromLTRB(17,15,17,15),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -687,7 +688,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
                   decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),
                     border:Border.all(color:MsColors.yellow)),
                   child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                    Icon(Icons.workspace_premium_rounded,size:15,color:MsColors.yellow),
+                    Icon(ExpoIcons.workspace_premium_rounded,size:15,color:MsColors.yellow),
                     SizedBox(width:5),
                     Text('PREMIUM',style:TextStyle(color:MsColors.yellow,
                       fontWeight:FontWeight.w900,fontSize:12,letterSpacing:1.4))])),
@@ -715,7 +716,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
           ])),
         ])),
       const SizedBox(height:8),
-      feature(Icons.verified,const Color(0xFF1D9BF0),'Blue verification badge',
+      feature(ExpoIcons.verified,const Color(0xFF1D9BF0),'Blue verification badge',
         "Get a blue checkmark next to your name so classmates and teachers know it's you.",
         Container(padding:const EdgeInsets.fromLTRB(4,4,9,4),
           decoration:msCardDecoration(c,radius:24),
@@ -728,45 +729,45 @@ class _PremiumScreenState extends State<PremiumScreen> {
                 maxLines:1,overflow:TextOverflow.ellipsis,
                 style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12))),
             const SizedBox(width:4),
-            const Icon(Icons.verified,color:Color(0xFF1D9BF0),size:15),
+            const Icon(ExpoIcons.verified,color:Color(0xFF1D9BF0),size:15),
           ]))),
       const SizedBox(height:8),
-      feature(Icons.video_call_outlined,MsColors.yellow,'Premium voice and video calls',
+      feature(ExpoIcons.video_call_outlined,MsColors.yellow,'Premium voice and video calls',
         'Crystal-clear voice and video calls with friends and classmates.',
         Row(mainAxisSize:MainAxisSize.min,children:[
           Container(width:37,height:33,alignment:Alignment.center,
             decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
               borderRadius:BorderRadius.circular(11)),
-            child:const Icon(Icons.call_rounded,size:19,color:MsColors.black)),
+            child:const Icon(ExpoIcons.call_rounded,size:19,color:MsColors.black)),
           Container(width:7,height:7,margin:const EdgeInsets.symmetric(horizontal:6),
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle)),
           Container(width:37,height:33,alignment:Alignment.center,
             decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
               borderRadius:BorderRadius.circular(11)),
-            child:const Icon(Icons.videocam_rounded,size:20,color:MsColors.black)),
+            child:const Icon(ExpoIcons.videocam_rounded,size:20,color:MsColors.black)),
         ])),
       const SizedBox(height:8),
-      feature(Icons.emoji_emotions_outlined,MsColors.red,'Premium stickers',
+      feature(ExpoIcons.emoji_emotions_outlined,MsColors.red,'Premium stickers',
         'Exclusive colourful sticker packs for chats and moments.',
         const SizedBox(width:66,height:42,child:Stack(children:[
-          Positioned(left:0,top:1,child:Icon(Icons.star_rounded,color:MsColors.yellow,size:31)),
-          Positioned(right:17,top:0,child:Icon(Icons.thumb_up_rounded,color:MsColors.green,size:25)),
-          Positioned(right:0,top:4,child:Icon(Icons.favorite_rounded,color:MsColors.red,size:25)),
-          Positioned(left:24,bottom:0,child:Icon(Icons.celebration_rounded,
+          Positioned(left:0,top:1,child:Icon(ExpoIcons.star_rounded,color:MsColors.yellow,size:31)),
+          Positioned(right:17,top:0,child:Icon(ExpoIcons.thumb_up_rounded,color:MsColors.green,size:25)),
+          Positioned(right:0,top:4,child:Icon(ExpoIcons.favorite_rounded,color:MsColors.red,size:25)),
+          Positioned(left:24,bottom:0,child:Icon(ExpoIcons.celebration_rounded,
             color:Color(0xFF8B5CF6),size:22)),
         ]))),
       const SizedBox(height:8),
-      feature(Icons.person_outline,MsColors.green,'Animated profile picture',
+      feature(ExpoIcons.person_outline,MsColors.green,'Animated profile picture',
         'Make your profile move with GIFs and animated avatars.',
         SizedBox(width:54,height:48,child:Stack(alignment:Alignment.center,children:[
           MsStoryRing(name:ApiClient.instance.myName,
             imageUrl:'${me['avatar'] ?? ''}',ring:MsColors.green,size:45),
           Positioned(right:0,bottom:0,child:Container(width:20,height:20,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle),
-            child:const Icon(Icons.play_arrow_rounded,size:13,color:MsColors.black))),
+            child:const Icon(ExpoIcons.play_arrow_rounded,size:13,color:MsColors.black))),
         ]))),
       const SizedBox(height:8),
-      feature(Icons.palette_outlined,MsColors.yellow,'Premium profile themes',
+      feature(ExpoIcons.palette_outlined,MsColors.yellow,'Premium profile themes',
         'Personalise your profile with exclusive colours and styles.',
         Row(mainAxisSize:MainAxisSize.min,children:[
           for(final col in [MsColors.black,MsColors.yellow,MsColors.red,MsColors.green])
@@ -783,7 +784,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
         child:busy
           ? const Text('Opening...',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900))
           : const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-              Icon(Icons.workspace_premium_rounded,color:MsColors.yellow,size:26),
+              Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.yellow,size:26),
               SizedBox(width:9),
               Text('Get Premium',style:TextStyle(color:MsColors.yellow,
                 fontSize:18,fontWeight:FontWeight.w900)),
@@ -797,7 +798,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
         child:const Text('Check payment',style:TextStyle(fontWeight:FontWeight.w900)))),
       const SizedBox(height:10),
       const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-        Icon(Icons.lock_outline,size:16,color:MsColors.muted),SizedBox(width:6),
+        Icon(ExpoIcons.lock_outline,size:16,color:MsColors.muted),SizedBox(width:6),
         Text('Pay securely. Cancel anytime.',style:TextStyle(color:MsColors.muted))]),
       if(status.isNotEmpty) Padding(padding:const EdgeInsets.only(top:14),
         child:MsCard(padding:const EdgeInsets.all(14),
@@ -817,12 +818,12 @@ class _PromoteScreenState extends State<PromoteScreen> {
   static const notes={7:'Great to start',10:'More reach',12:'Steady boost',
     15:'Popular choice',30:'Best value'};
   static const purposes=[
-    ('like','Like',Icons.favorite,MsColors.red),
-    ('visibility','Visibility',Icons.visibility_outlined,MsColors.black),
-    ('click','Click',Icons.ads_click,MsColors.black),
-    ('visit','Visit',Icons.location_on,MsColors.red),
-    ('message','Message',Icons.mode_comment,MsColors.green),
-    ('add_friend','Add friend',Icons.person_add_outlined,MsColors.black),
+    ('like','Like',ExpoIcons.favorite,MsColors.red),
+    ('visibility','Visibility',ExpoIcons.visibility_outlined,MsColors.black),
+    ('click','Click',ExpoIcons.ads_click,MsColors.black),
+    ('visit','Visit',ExpoIcons.location_on,MsColors.red),
+    ('message','Message',ExpoIcons.mode_comment,MsColors.green),
+    ('add_friend','Add friend',ExpoIcons.person_add_outlined,MsColors.black),
   ];
   Future<void> buy() async {
     setState(()=>busy=true);
@@ -841,13 +842,13 @@ class _PromoteScreenState extends State<PromoteScreen> {
   @override Widget build(BuildContext c)=>Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:0),
     body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,20),children:[
-      MsSectionHeader(action:MsIconButton(icon:Icons.help_outline_rounded,
+      MsSectionHeader(action:MsIconButton(icon:ExpoIcons.help_outline_rounded,
         onTap:()=>snack(c,'Promote reaches more students inside MiddleSchools.'))),
       const SizedBox(height:18),
       Row(children:[
         InkWell(onTap:()=>Navigator.pop(c),customBorder:const CircleBorder(),
           child:Container(width:46,height:46,decoration:msCardDecoration(c,radius:23),
-            child:const Icon(Icons.arrow_back_ios_new,size:20))),
+            child:const Icon(ExpoIcons.arrow_back_ios_new,size:20))),
         const SizedBox(width:14),
         const Text('Promote',style:TextStyle(fontSize:37,fontWeight:FontWeight.w900,letterSpacing:-1)),
       ]),
@@ -885,7 +886,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
           decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
             borderRadius:BorderRadius.circular(16)),
           child:const Row(mainAxisSize:MainAxisSize.min,children:[
-            Icon(Icons.auto_awesome,size:15,color:MsColors.black),SizedBox(width:5),
+            Icon(ExpoIcons.auto_awesome,size:15,color:MsColors.black),SizedBox(width:5),
             Text('Best value on 30 days',
               style:TextStyle(fontSize:12,fontWeight:FontWeight.w900,color:MsColors.black))])),
       ]),
@@ -903,7 +904,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
                   color:(d==7||d==30?MsColors.green:d==12?MsColors.red:MsColors.yellow)
                     .withValues(alpha:0.16),
                   borderRadius:BorderRadius.circular(12)),
-                child:Icon(Icons.calendar_month_outlined,
+                child:Icon(ExpoIcons.calendar_month_outlined,
                   color:d==7||d==30?MsColors.green:d==12?MsColors.red:MsColors.black)),
               const SizedBox(width:14),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -916,7 +917,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
                 child:const Text('Save more',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12))),
               Text(money(prices[d]!),style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
               const SizedBox(width:12),
-              Icon(days==d?Icons.check_circle:Icons.radio_button_unchecked,
+              Icon(days==d?ExpoIcons.check_circle:ExpoIcons.radio_button_unchecked,
                 color:days==d?MsColors.green:MsColors.muted,size:28),
             ]))),
         const SizedBox(height:10),
@@ -925,7 +926,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
         decoration:BoxDecoration(color:const Color(0xFFEAF8EE),
           borderRadius:BorderRadius.circular(14)),
         child:const Row(children:[
-          Icon(Icons.people_outline,color:MsColors.green),SizedBox(width:10),
+          Icon(ExpoIcons.people_outline,color:MsColors.green),SizedBox(width:10),
           Expanded(child:Text('Reach more students in your school and beyond.',
             style:TextStyle(fontWeight:FontWeight.w700)))])),
       const SizedBox(height:16),
@@ -938,10 +939,10 @@ class _PromoteScreenState extends State<PromoteScreen> {
           ? const Text('Opening...',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900))
           : const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
               Text('Promote now',style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
-              SizedBox(width:10),Icon(Icons.arrow_forward_rounded,size:23)])),
+              SizedBox(width:10),Icon(ExpoIcons.arrow_forward_rounded,size:23)])),
       const SizedBox(height:12),
       const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-        Icon(Icons.verified_user_outlined,size:16,color:MsColors.green),SizedBox(width:6),
+        Icon(ExpoIcons.verified_user_outlined,size:16,color:MsColors.green),SizedBox(width:6),
         Text('You can pause or stop anytime.',style:TextStyle(color:MsColors.muted))]),
       if(status.isNotEmpty) Padding(padding:const EdgeInsets.only(top:14),
         child:MsCard(padding:const EdgeInsets.all(14),
@@ -1100,12 +1101,12 @@ class _EventsScreenState extends State<EventsScreen> {
           _bell(c),
         ]),
         const SizedBox(height:8),
-        Row(children:[const Icon(Icons.location_on,size:19),const SizedBox(width:6),
+        Row(children:[const Icon(ExpoIcons.location_on,size:19),const SizedBox(width:6),
           Text('Your school only - ${school.isEmpty?'Saki, Oyo State':school}',
             style:const TextStyle(color:MsColors.muted,fontSize:16))]),
         const SizedBox(height:14),
         SizedBox(height:52,child:FilledButton.icon(
-          onPressed:create,icon:const Icon(Icons.add_rounded,size:22),
+          onPressed:create,icon:const Icon(ExpoIcons.add_rounded,size:22),
           label:const Text('Create Event',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
           style:FilledButton.styleFrom(backgroundColor:MsColors.yellow,
             foregroundColor:MsColors.black,
@@ -1117,7 +1118,7 @@ class _EventsScreenState extends State<EventsScreen> {
                 style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900)),
               const Spacer(),
               Text('${now.year}',style:const TextStyle(color:MsColors.muted,fontSize:17)),
-              const Icon(Icons.chevron_right,color:MsColors.muted),
+              const Icon(ExpoIcons.chevron_right,color:MsColors.muted),
             ]),
             const SizedBox(height:16),
             Row(children:[for(final d in week) Expanded(child:Column(children:[
@@ -1171,12 +1172,12 @@ class _EventsScreenState extends State<EventsScreen> {
                   Text('${e['title']}',
                     style:const TextStyle(fontSize:21,fontWeight:FontWeight.w900,height:1.15)),
                   const SizedBox(height:8),
-                  Row(children:[const Icon(Icons.schedule,size:18),const SizedBox(width:7),
+                  Row(children:[const Icon(ExpoIcons.schedule,size:18),const SizedBox(width:7),
                     Expanded(child:Text('${at==null?'':clock(at)}'
                       '${'${e['note'] ?? ''}'.isNotEmpty?' - ${e['note']}':''}',
                       style:const TextStyle(fontSize:15)))]),
                   const SizedBox(height:5),
-                  Row(children:[const Icon(Icons.people_outline,size:18),const SizedBox(width:7),
+                  Row(children:[const Icon(ExpoIcons.people_outline,size:18),const SizedBox(width:7),
                     Text('${e['interestedCount'] ?? e['interested_count'] ?? 0} interested',
                       style:const TextStyle(color:MsColors.muted))]),
                   const SizedBox(height:14),
@@ -1188,7 +1189,7 @@ class _EventsScreenState extends State<EventsScreen> {
                             padding:const EdgeInsets.symmetric(vertical:13),
                             shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
                           onPressed:()=>interested(e),
-                          icon:const Icon(Icons.check,size:19),
+                          icon:const Icon(ExpoIcons.check,size:19),
                           label:const Text('Interested',style:TextStyle(fontWeight:FontWeight.w900)))
                       : OutlinedButton(
                           style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(vertical:13),
@@ -1202,7 +1203,7 @@ class _EventsScreenState extends State<EventsScreen> {
                         color:isInterested?const Color(0xFFFFF0C2):MsColors.grey,
                         borderRadius:BorderRadius.circular(24)),
                       child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-                        Icon(isInterested?Icons.notifications_active:Icons.notifications_none,
+                        Icon(isInterested?ExpoIcons.notifications_active:ExpoIcons.notifications_none,
                           size:19,color:isInterested?MsColors.black:MsColors.muted),
                         const SizedBox(width:7),
                         Text(isInterested?'Reminder on':'Remind me',

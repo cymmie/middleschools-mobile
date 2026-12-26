@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -72,9 +73,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ]));
   Future<void> profileMenu(Map<String,dynamic> u) async {
     await showActionSheet(context,[
-      (Icons.photo_camera_outlined,'Change profile picture',() async => pickUpload('avatar')),
-      (Icons.image_outlined,'Change cover photo',() async => pickUpload('cover')),
-      (Icons.edit_outlined,'Edit profile',() async => editProfile(u)),
+      (ExpoIcons.photo_camera_outlined,'Change profile picture',() async => pickUpload('avatar')),
+      (ExpoIcons.image_outlined,'Change cover photo',() async => pickUpload('cover')),
+      (ExpoIcons.edit_outlined,'Edit profile',() async => editProfile(u)),
     ]);
   }
   @override Widget build(BuildContext c){
@@ -95,7 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             decoration:BoxDecoration(color:const Color(0xCC000000),
               borderRadius:BorderRadius.circular(9)),
             child:Row(mainAxisSize:MainAxisSize.min,children:[
-              const Icon(Icons.workspace_premium_rounded,color:MsColors.yellow,size:15),
+              const Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.yellow,size:15),
               const SizedBox(width:5),
               Text('${u['class_level'] ?? u['classLevel'] ?? ''}',
                 style:const TextStyle(color:Colors.white,
@@ -103,7 +104,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         Positioned(right:16,bottom:16,child:Material(color:Colors.white,
           elevation:3,shadowColor:const Color(0x33000000),
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11)),
-          child:IconButton(icon:const Icon(Icons.photo_camera_outlined,color:MsColors.black),
+          child:IconButton(icon:const Icon(ExpoIcons.photo_camera_outlined,color:MsColors.black),
             tooltip:'Change cover',onPressed:()=>pickUpload('cover')))),
         Positioned(left:18,bottom:-44,child:Stack(children:[
           Container(decoration:BoxDecoration(shape:BoxShape.circle,
@@ -118,7 +119,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 color:isAdmin?MsColors.pink:const Color(0xFF1D9BF0),
                 shape:BoxShape.circle,
                 border:Border.all(color:Colors.white,width:2)),
-              child:const Icon(Icons.workspace_premium_rounded,
+              child:const Icon(ExpoIcons.workspace_premium_rounded,
                 color:Colors.white,size:15))),
         ])),
       ]),
@@ -129,7 +130,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Expanded(child:VerifiedName(name:'${u['name'] ?? 'Student'}',size:27,
             badge:hasVerifiedBadge(u)||isAdmin,pink:isPinkBadge('${u['name']}')||isAdmin)),
           CircleAvatar(backgroundColor:MsColors.black,
-            child:IconButton(icon:const Icon(Icons.share_outlined,color:Colors.white,size:19),
+            child:IconButton(icon:const Icon(ExpoIcons.share_outlined,color:Colors.white,size:19),
               tooltip:'Share profile',
               onPressed:() async {
                 await Clipboard.setData(ClipboardData(
@@ -142,12 +143,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           if(isAdmin) Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
             decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(12)),
             child:const Row(mainAxisSize:MainAxisSize.min,children:[
-              Icon(Icons.workspace_premium_rounded,color:MsColors.pink,size:13),
+              Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.pink,size:13),
               SizedBox(width:4),
               Text('Admin',style:TextStyle(color:Colors.white,
                 fontSize:11,fontWeight:FontWeight.w900))])),
           Row(mainAxisSize:MainAxisSize.min,children:[
-            const Icon(Icons.school_outlined,size:16,color:MsColors.muted),
+            const Icon(ExpoIcons.school_outlined,size:16,color:MsColors.muted),
             const SizedBox(width:5),
             Text('${u['school'] ?? ''}'
               '${'${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty
@@ -157,7 +158,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ]),
         const SizedBox(height:7),
         const Row(children:[
-          Icon(Icons.location_on_rounded,size:15,color:MsColors.yellow),
+          Icon(ExpoIcons.location_on_rounded,size:15,color:MsColors.yellow),
           SizedBox(width:4),
           Text('Saki, Oyo State',
             style:TextStyle(color:MsColors.muted,fontSize:12.5,fontWeight:FontWeight.w600)),
@@ -180,7 +181,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             style:FilledButton.styleFrom(backgroundColor:MsColors.black,
               foregroundColor:Colors.white,
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
-            icon:const Icon(Icons.edit_outlined,size:18),
+            icon:const Icon(ExpoIcons.edit_outlined,size:18),
             label:const Text('Edit Profile',style:TextStyle(fontWeight:FontWeight.w900))))),
           const SizedBox(width:10),
           Expanded(child:SizedBox(height:50,child:OutlinedButton.icon(onPressed:() async {
@@ -189,7 +190,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if(c.mounted) snack(c,'Profile link copied');
             },style:OutlinedButton.styleFrom(side:const BorderSide(color:MsColors.line),
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
-            icon:const Icon(Icons.share_outlined,size:18),
+            icon:const Icon(ExpoIcons.share_outlined,size:18),
             label:const Text('Share Profile',style:TextStyle(fontWeight:FontWeight.w900))))),
           const SizedBox(width:8),
           SizedBox(width:50,height:50,child:OutlinedButton(
@@ -197,7 +198,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             style:OutlinedButton.styleFrom(padding:EdgeInsets.zero,
               side:const BorderSide(color:MsColors.line),
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
-            child:const Icon(Icons.more_horiz_rounded))),
+            child:const Icon(ExpoIcons.more_horiz_rounded))),
         ]),
         const SizedBox(height:12),
         SizedBox(height:52,child:FilledButton(
@@ -207,7 +208,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             foregroundColor:Colors.white,
             shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(26))),
           child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-            const Icon(Icons.workspace_premium_rounded,color:MsColors.yellow,size:23),
+            const Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.yellow,size:23),
             const SizedBox(width:9),
             Text(ApiClient.instance.isPremium?'Premium active':'Get Verified',
               style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
@@ -221,7 +222,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               builder:(_)=>const FriendsScreen())),
               child:const Row(mainAxisSize:MainAxisSize.min,children:[
                 Text('See all',style:TextStyle(fontWeight:FontWeight.w800)),
-                SizedBox(width:3),Icon(Icons.arrow_forward_rounded,size:17)]))]),
+                SizedBox(width:3),Icon(ExpoIcons.arrow_forward_rounded,size:17)]))]),
           const SizedBox(height:3),
           Row(children:[
             Container(width:8,height:8,decoration:const BoxDecoration(
@@ -258,13 +259,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 decoration:BoxDecoration(color:MsColors.grey,
                   borderRadius:BorderRadius.circular(13)),
                 child:Row(children:[
-                  const Icon(Icons.groups_outlined,size:20),
+                  const Icon(ExpoIcons.groups_outlined,size:20),
                   const SizedBox(width:10),
                   Expanded(child:Text(
                     'Mutual friends: ${friends.take(2).map((e)=>'${(e as Map)['name']}'.split(' ').first).join(', ')}'
                     '${friends.length>2?' + ${friends.length-2} others':''}',
                     style:const TextStyle(fontSize:12.5,fontWeight:FontWeight.w700))),
-                  const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+                  const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
                 ]))),
           ],
         ])),
@@ -332,7 +333,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
                 borderRadius:BorderRadius.circular(20)),
               child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                Icon(Icons.add_rounded,size:18,color:MsColors.black),SizedBox(width:5),
+                Icon(ExpoIcons.add_rounded,size:18,color:MsColors.black),SizedBox(width:5),
                 Text('New Post',style:TextStyle(fontWeight:FontWeight.w900,
                   color:MsColors.black,fontSize:13))])))]),
         Container(width:42,height:4,margin:const EdgeInsets.only(top:5),

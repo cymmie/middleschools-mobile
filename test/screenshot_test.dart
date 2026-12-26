@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/host/theme.dart';
 import 'package:middleschools/host/widgets.dart';
+import 'package:middleschools/host/expo_icons.dart';
 import 'package:middleschools/features/post/post_card.dart';
 import 'package:middleschools/features/auth/login_screen.dart';
 import 'package:middleschools/features/menu/menu_screens.dart';
@@ -85,18 +86,22 @@ Map<String, dynamic> _fakePayload(String path) {
       };
     case '/api/clubs':
       return {'clubs': [
-        {'id': 'c1', 'name': 'Science Club', 'members': 64,
-         'description': 'Experiments and discovery', 'my_status': 'approved'},
-        {'id': 'c2', 'name': 'Press Club', 'members': 38,
-         'description': 'School news and writing', 'my_status': ''},
-        {'id': 'c3', 'name': 'Drama Society', 'members': 45,
-         'description': 'Stage plays and acting', 'my_status': 'pending'},
-        {'id': 'c4', 'name': 'Football Team', 'members': 30,
-         'description': 'Training every Friday', 'my_status': ''},
-        {'id': 'c5', 'name': 'Debate Society', 'members': 52,
-         'description': 'Speak with confidence', 'my_status': 'approved'},
-        {'id': 'c6', 'name': 'Choir', 'members': 27,
-         'description': 'Sing together weekly', 'my_status': ''},
+        {'id': 'c1', 'name': 'Science Club', 'members': 128,
+         'description': 'Experiments & discovery', 'my_status': ''},
+        {'id': 'c2', 'name': 'Press Club', 'members': 86,
+         'description': 'School newspaper & media', 'my_status': ''},
+        {'id': 'c3', 'name': 'Drama Club', 'members': 74,
+         'description': 'Acting, plays & stage', 'my_status': 'approved'},
+        {'id': 'c4', 'name': 'Football Club', 'members': 142,
+         'description': 'Train, play & compete', 'my_status': ''},
+        {'id': 'c5', 'name': 'Debate Club', 'members': 63,
+         'description': 'Speak up. Think big.', 'my_status': ''},
+        {'id': 'c6', 'name': 'Cultural Club', 'members': 97,
+         'description': 'Heritage, dance & art', 'my_status': ''},
+        {'id': 'c7', 'name': 'JETS Club', 'members': 112,
+         'description': 'Innovation & technology', 'my_status': 'approved'},
+        {'id': 'c8', 'name': 'Choir', 'members': 58,
+         'description': 'Sing, harmonise & perform', 'my_status': ''},
       ]};
     case '/api/events':
       return {'school': 'Saki Secondary School', 'events': [
@@ -289,6 +294,12 @@ void main() {
     await load('Roboto', 'Roboto-Regular.ttf');
     await load('Roboto', 'Roboto-Bold.ttf');
     await load('MaterialIcons', 'MaterialIcons-Regular.otf');
+    final ion=File('assets/fonts/Ionicons.ttf');
+    if(ion.existsSync()){
+      final b=await ion.readAsBytes();
+      final l=FontLoader('Ionicons')..addFont(Future.value(ByteData.view(b.buffer)));
+      await l.load();
+    }
     final nunito=File('assets/fonts/Nunito.ttf');
     if(nunito.existsSync()){
       final b=await nunito.readAsBytes();
@@ -327,8 +338,8 @@ void main() {
   testWidgets('home approved design', (tester) async {
     await shot(tester, 'home', Scaffold(
       appBar: AppBar(title: const MsLogo(), actions: const [
-        Icon(Icons.search), SizedBox(width: 16),
-        Icon(Icons.notifications_none), SizedBox(width: 12),
+        Icon(ExpoIcons.search), SizedBox(width: 16),
+        Icon(ExpoIcons.notifications_none), SizedBox(width: 12),
       ]),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [

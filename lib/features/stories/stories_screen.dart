@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../host/expo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -100,7 +101,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
             subtitle:Text('${v['school'] ?? ''}',
               style:const TextStyle(fontWeight:FontWeight.w600)),
             trailing:v['liked']==true
-              ? const Icon(Icons.favorite,color:MsColors.red) : null);
+              ? const Icon(ExpoIcons.favorite,color:MsColors.red) : null);
         }),
       ])));
   }
@@ -176,7 +177,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
             const Text('MiddleSchools',style:TextStyle(color:Colors.white,
               fontSize:23,fontWeight:FontWeight.w900,letterSpacing:-0.5)),
             const Spacer(),
-            IconButton(icon:const Icon(Icons.close,color:Colors.white,size:28),
+            IconButton(icon:const Icon(ExpoIcons.close,color:Colors.white,size:28),
               tooltip:'Close',onPressed:()=>Navigator.maybePop(c)),
           ]),
           const SizedBox(height:20),
@@ -193,7 +194,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                     overflow:TextOverflow.ellipsis)),
                   if(hasVerifiedBadge({...author,'name':name}))
                     Padding(padding:const EdgeInsets.only(left:5),
-                      child:Icon(Icons.verified,size:19,
+                      child:Icon(ExpoIcons.verified,size:19,
                         color:isPinkBadge(name)
                           ? MsColors.pink : const Color(0xFF1D9BF0))),
                 ]),
@@ -204,12 +205,12 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                       fontWeight:FontWeight.w600),
                     overflow:TextOverflow.ellipsis)),
               ])),
-            IconButton(icon:const Icon(Icons.more_horiz,color:Colors.white),
+            IconButton(icon:const Icon(ExpoIcons.more_horiz,color:Colors.white),
               tooltip:'More',onPressed:()=>showActionSheet(c,[
-                (Icons.copy,'Copy story link',() async {
+                (ExpoIcons.copy,'Copy story link',() async {
                   await Clipboard.setData(ClipboardData(text:'https://middleschools.pages.dev'));
                   if(c.mounted) snack(c,'Copied');}),
-                if(!isOwner) (Icons.flag_outlined,'Report',() async {
+                if(!isOwner) (ExpoIcons.flag_outlined,'Report',() async {
                   try{await ApiClient.instance.postJson('/api/report-user/${author['id']}',
                     {'reason':'Story reported from mobile app'});
                     if(c.mounted) snack(c,'Reported. Thank you.');
@@ -240,7 +241,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                 child:Padding(padding:const EdgeInsets.symmetric(
                     horizontal:14,vertical:9),
                   child:Row(mainAxisSize:MainAxisSize.min,children:[
-                    const Icon(Icons.visibility_outlined,size:18,
+                    const Icon(ExpoIcons.visibility_outlined,size:18,
                       color:MsColors.black),
                     const SizedBox(width:7),
                     Text('${ownerViewCount ?? 0} viewed',
@@ -264,15 +265,15 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                     focusedBorder:InputBorder.none,
                     contentPadding:const EdgeInsets.fromLTRB(18,14,4,14)),
                   onSubmitted:(_)=>reply())),
-                IconButton(icon:const Icon(Icons.send_outlined,
+                IconButton(icon:const Icon(ExpoIcons.send_outlined,
                     color:Colors.white,size:22),
                   tooltip:'Reply',onPressed:reply),
               ]))),
             const SizedBox(width:4),
-            IconButton(icon:const Icon(Icons.favorite,
+            IconButton(icon:const Icon(ExpoIcons.favorite,
                 color:MsColors.red,size:31),
               tooltip:liked?'Liked':'Like story',onPressed:like),
-            IconButton(icon:const Icon(Icons.send_outlined,
+            IconButton(icon:const Icon(ExpoIcons.send_outlined,
                 color:Colors.white,size:27),
               tooltip:'Share story',onPressed:reply),
           ]),

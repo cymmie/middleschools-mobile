@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -47,7 +48,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
             Container(width:11,height:11,decoration:const BoxDecoration(
               color:MsColors.yellow,shape:BoxShape.circle)),
             const SizedBox(height:5),
-            const Icon(Icons.trending_up_rounded,color:MsColors.green,size:26),
+            const Icon(ExpoIcons.trending_up_rounded,color:MsColors.green,size:26),
           ]),
         ])),
       ]),
@@ -79,7 +80,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
               decoration:BoxDecoration(color:Colors.white.withValues(alpha:0.08),
                 borderRadius:BorderRadius.circular(22),
                 border:Border.all(color:Colors.white24)),
-              child:const Icon(Icons.card_giftcard_rounded,size:58,color:Colors.white)),
+              child:const Icon(ExpoIcons.card_giftcard_rounded,size:58,color:Colors.white)),
             const SizedBox(width:16),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               const Text('Three winners.',style:TextStyle(color:Colors.white,
@@ -97,9 +98,9 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           ]),
           const SizedBox(height:18),
           Wrap(spacing:10,runSpacing:8,children:[
-            _pill(Icons.emoji_events_outlined,'3 Winners'),
-            _pill(Icons.payments_outlined,'\u20a6200 each'),
-            _pill(Icons.people_outline,'Top 20 only'),
+            _pill(ExpoIcons.emoji_events_outlined,'3 Winners'),
+            _pill(ExpoIcons.payments_outlined,'\u20a6200 each'),
+            _pill(ExpoIcons.people_outline,'Top 20 only'),
           ]),
         ])),
         ])),
@@ -111,7 +112,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
         child:Row(children:[
           Container(width:42,height:42,
             decoration:const BoxDecoration(color:Colors.white,shape:BoxShape.circle),
-            child:const Icon(Icons.rocket_launch_outlined,size:23)),
+            child:const Icon(ExpoIcons.rocket_launch_outlined,size:23)),
           const SizedBox(width:12),
           const Expanded(child:Text('Starts at launch.',
             style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:MsColors.black))),
@@ -119,7 +120,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
             style:TextStyle(fontWeight:FontWeight.w800,color:MsColors.black,fontSize:13.5)),
           const SizedBox(width:8),
           const CircleAvatar(radius:15,backgroundColor:MsColors.black,
-            child:Icon(Icons.arrow_forward,color:Colors.white,size:17)),
+            child:Icon(ExpoIcons.arrow_forward,color:Colors.white,size:17)),
         ])),
       const SizedBox(height:20),
       Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
@@ -127,16 +128,16 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           Row(children:[
             Text('Top 20',style:TextStyle(fontSize:26,fontWeight:FontWeight.w900)),
             SizedBox(width:8),
-            Icon(Icons.emoji_events,color:MsColors.yellow,size:26)]),
+            Icon(ExpoIcons.emoji_events,color:MsColors.yellow,size:26)]),
           Text('Leaderboard',style:TextStyle(fontSize:17)),
         ])),
         Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
           decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),
             border:Border.all(color:MsColors.line)),
           child:const Row(mainAxisSize:MainAxisSize.min,children:[
-            Icon(Icons.circle,size:9,color:MsColors.green),SizedBox(width:7),
+            Icon(ExpoIcons.circle,size:9,color:MsColors.green),SizedBox(width:7),
             Text('This week',style:TextStyle(fontWeight:FontWeight.w700)),
-            SizedBox(width:4),Icon(Icons.keyboard_arrow_down,size:18)])),
+            SizedBox(width:4),Icon(ExpoIcons.keyboard_arrow_down,size:18)])),
       ]),
       const SizedBox(height:14),
       if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
@@ -159,7 +160,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
                           decoration:BoxDecoration(color:rankColor(rank),shape:BoxShape.circle,
                             boxShadow:const[BoxShadow(color:Color(0x26000000),
                               blurRadius:8,offset:Offset(0,3))]),
-                          child:const Icon(Icons.star_rounded,color:Colors.white,size:20)),
+                          child:const Icon(ExpoIcons.star_rounded,color:Colors.white,size:20)),
                         Row(mainAxisAlignment:MainAxisAlignment.center,children:[
                           Container(width:7,height:11,color:rankColor(rank)),
                           const SizedBox(width:3),
@@ -183,7 +184,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
                       Text('${row['points'] ?? 0}',
                         style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
                       const SizedBox(width:5),
-                      if(rank<=3) const Icon(Icons.trending_up,color:MsColors.green,size:19)]),
+                      if(rank<=3) const Icon(ExpoIcons.trending_up,color:MsColors.green,size:19)]),
                     const Text('pts',style:TextStyle(color:MsColors.muted,fontSize:12)),
                   ]),
                 ])),
@@ -202,7 +203,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           gradient:const LinearGradient(colors:[Color(0xFFFFF6DC),Color(0xFFEAF8EE)]),
           border:Border.all(color:const Color(0xFFDCE8C8))),
         child:Row(children:[
-          const Icon(Icons.bolt_rounded,size:32,color:MsColors.black),
+          const Icon(ExpoIcons.bolt_rounded,size:32,color:MsColors.black),
           const SizedBox(width:12),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('Stay active to enter the Top 20.',
@@ -217,7 +218,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
                 decoration:BoxDecoration(color:col,shape:BoxShape.circle,
                   border:Border.all(color:Colors.white,width:2.5)),
                 child:col==MsColors.green
-                  ? const Icon(Icons.bar_chart_rounded,color:Colors.white,size:19)
+                  ? const Icon(ExpoIcons.bar_chart_rounded,color:Colors.white,size:19)
                   : null),
           ]),
         ])),

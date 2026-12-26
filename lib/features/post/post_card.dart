@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -65,22 +66,22 @@ class _PostCardState extends State<PostCard> {
   void longPress() {
     final text='${p['text'] ?? ''}';
     showActionSheet(context,[
-      (Icons.copy,'Copy text',()=>copyText(context,text)),
-      (Icons.bookmark_outline,'Save',()=>act(save,'Saved')),
-      (Icons.share_outlined,'Copy share link',()=>copyText(context,'${ApiClient.base}/p/$id')),
-      (Icons.workspace_premium_outlined,'MiddleSchools Premium',() async {
+      (ExpoIcons.copy,'Copy text',()=>copyText(context,text)),
+      (ExpoIcons.bookmark_outline,'Save',()=>act(save,'Saved')),
+      (ExpoIcons.share_outlined,'Copy share link',()=>copyText(context,'${ApiClient.base}/p/$id')),
+      (ExpoIcons.workspace_premium_outlined,'MiddleSchools Premium',() async {
         await Navigator.push(context,MaterialPageRoute(
           builder:(_)=>const PremiumScreen()));
       }),
-      if (own) (Icons.campaign_outlined,'Promote post',() async {
+      if (own) (ExpoIcons.campaign_outlined,'Promote post',() async {
         await Navigator.push(context,MaterialPageRoute(
           builder:(_)=>PromoteScreen(postId:id)));
       }),
-      if (own) (Icons.edit,'Edit post',edit),
-      if (own) (Icons.delete_forever_outlined,'Delete post',() async {
+      if (own) (ExpoIcons.edit,'Edit post',edit),
+      if (own) (ExpoIcons.delete_forever_outlined,'Delete post',() async {
         await act(()=>ApiClient.instance.deleteJson('/api/posts/$id'),'Post deleted');
       }),
-      if (!own) (Icons.flag_outlined,'Report',()=>act(()=>ApiClient.instance.postJson('/api/posts/$id/report',{'reason':'Reported from mobile app'}),'Reported. Thank you.')),
+      if (!own) (ExpoIcons.flag_outlined,'Report',()=>act(()=>ApiClient.instance.postJson('/api/posts/$id/report',{'reason':'Reported from mobile app'}),'Reported. Thank you.')),
     ]);
   }
 
@@ -135,8 +136,9 @@ class _PostCardState extends State<PostCard> {
       ])));
 
   /// Approved curved share arrow.
-  Widget shareIcon(Color color)=>Transform.flip(flipX:true,
-    child:Icon(Icons.reply_outlined,size:21,color:color));
+  // Approved share glyph: Expo arrow-redo-outline, no flip trick.
+  Widget shareIcon(Color color)=>
+    Icon(ExpoIcons.share_outlined,size:21,color:color);
 
   Widget labelledAction({required Widget icon,required String label,
       String? count,required VoidCallback? onTap})=>Expanded(child:InkWell(
@@ -181,7 +183,7 @@ class _PostCardState extends State<PostCard> {
                       style:const TextStyle(color:MsColors.muted,fontSize:12.5,
                         fontWeight:FontWeight.w600))),
                 ])),
-                IconButton(icon:const Icon(Icons.more_horiz,size:22,
+                IconButton(icon:const Icon(ExpoIcons.more_horiz,size:22,
                     color:MsColors.muted),
                   visualDensity:VisualDensity.compact,
                   constraints:const BoxConstraints(minWidth:34,minHeight:34),
@@ -203,19 +205,19 @@ class _PostCardState extends State<PostCard> {
                   ]))],
               if(!scoped) Row(children:[
                 countAction(
-                  icon:Icon(liked?Icons.favorite:Icons.favorite_border,
+                  icon:Icon(liked?ExpoIcons.favorite:ExpoIcons.favorite_border,
                     size:21,color:liked?MsColors.red:ink),
                   count:likes,onTap:busy?null:()=>act(like)),
                 const SizedBox(width:14),
                 countAction(
-                  icon:Icon(Icons.mode_comment_outlined,size:20,color:ink),
+                  icon:Icon(ExpoIcons.mode_comment_outlined,size:20,color:ink),
                   count:comments,onTap:openComments),
                 const SizedBox(width:14),
                 countAction(icon:shareIcon(ink),count:shares,
                   onTap:()=>copyText(c,'${ApiClient.base}/p/$id')),
                 const Spacer(),
                 IconButton(
-                  icon:Icon(saved?Icons.bookmark:Icons.bookmark_outline,
+                  icon:Icon(saved?ExpoIcons.bookmark:ExpoIcons.bookmark_outline,
                     size:21,color:ink),
                   visualDensity:VisualDensity.compact,
                   constraints:const BoxConstraints(minWidth:34,minHeight:34),
@@ -227,12 +229,12 @@ class _PostCardState extends State<PostCard> {
                   color:dark?const Color(0xFF2A2A2A):MsColors.line),
                 Row(children:[
                   labelledAction(
-                    icon:Icon(liked?Icons.favorite:Icons.favorite_border,
+                    icon:Icon(liked?ExpoIcons.favorite:ExpoIcons.favorite_border,
                       size:20,color:liked?MsColors.red:ink),
                     label:'Like',count:likes,
                     onTap:busy?null:()=>act(like)),
                   labelledAction(
-                    icon:Icon(Icons.mode_comment_outlined,size:20,color:ink),
+                    icon:Icon(ExpoIcons.mode_comment_outlined,size:20,color:ink),
                     label:'Comment',count:comments,onTap:openComments),
                   labelledAction(icon:shareIcon(ink),label:'Share',
                     onTap:()=>copyText(c,'${ApiClient.base}/p/$id')),
@@ -330,13 +332,13 @@ class _CommentsScreenState extends State<CommentsScreen> {
         const SizedBox(width:14)]),
     body:Column(children:[
       Padding(padding:const EdgeInsets.fromLTRB(8,2,16,6),child:Row(children:[
-        IconButton(icon:const Icon(Icons.arrow_back,size:22),
+        IconButton(icon:const Icon(ExpoIcons.arrow_back,size:22),
           visualDensity:VisualDensity.compact,
           onPressed:()=>Navigator.maybePop(c)),
         const Text('Post',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,
           letterSpacing:-0.4)),
         const Spacer(),
-        const Icon(Icons.more_horiz,color:MsColors.muted),
+        const Icon(ExpoIcons.more_horiz,color:MsColors.muted),
       ])),
       Expanded(child:loading||error!=null
         ? LoadState(loading:loading,error:error,onRetry:load)
@@ -354,7 +356,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
               const Spacer(),
               const Text('Most recent',style:TextStyle(color:MsColors.muted,
                 fontSize:12.5,fontWeight:FontWeight.w600)),
-              const Icon(Icons.keyboard_arrow_down,color:MsColors.muted,size:18),
+              const Icon(ExpoIcons.keyboard_arrow_down,color:MsColors.muted,size:18),
             ]),
             const SizedBox(height:14),
             if(comments.isEmpty) const Padding(padding:EdgeInsets.all(20),
@@ -412,7 +414,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                             color:MsColors.muted,fontSize:12,
                             fontWeight:FontWeight.w700)))),
                       const SizedBox(width:4),
-                      const Icon(Icons.favorite,color:MsColors.red,size:14),
+                      const Icon(ExpoIcons.favorite,color:MsColors.red,size:14),
                       const SizedBox(width:4),
                       Text('$likes',style:const TextStyle(
                         color:MsColors.muted,fontSize:12,
@@ -445,12 +447,12 @@ class _CommentsScreenState extends State<CommentsScreen> {
                   focusedBorder:InputBorder.none,
                   contentPadding:EdgeInsets.fromLTRB(16,12,4,12)),
                 onSubmitted:(_)=>send())),
-              IconButton(icon:const Icon(Icons.emoji_emotions_outlined,size:22),
+              IconButton(icon:const Icon(ExpoIcons.emoji_emotions_outlined,size:22),
                 tooltip:'Emoji and premium stickers',onPressed:emojiSheet),
             ]))),
           const SizedBox(width:9),
           Material(color:MsColors.black,shape:const CircleBorder(),
-            child:IconButton(icon:const Icon(Icons.send,color:Colors.white,size:19),
+            child:IconButton(icon:const Icon(ExpoIcons.send,color:Colors.white,size:19),
               tooltip:'Send comment',onPressed:send)),
         ])))),
     ]));

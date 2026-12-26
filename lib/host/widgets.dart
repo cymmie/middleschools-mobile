@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'expo_icons.dart';
 import 'package:flutter/services.dart';
 import 'api_client.dart';
 import 'theme.dart';
@@ -56,7 +57,7 @@ class VerifiedName extends StatelessWidget {
     Flexible(child:Text(name,overflow:TextOverflow.ellipsis,
       style:TextStyle(fontWeight:FontWeight.w800,fontSize:size))),
     if (badge) ...[const SizedBox(width:4),
-      Icon(Icons.verified,size:size,color:pink?MsColors.pink:const Color(0xFF1D9BF0))],
+      Icon(ExpoIcons.verified,size:size,color:pink?MsColors.pink:const Color(0xFF1D9BF0))],
   ]);
 }
 class SectionTitle extends StatelessWidget {
@@ -72,7 +73,7 @@ class LoadState extends StatelessWidget {
   @override Widget build(BuildContext c) {
     if (loading) return const Padding(padding:EdgeInsets.all(40),child:Center(child:CircularProgressIndicator(color:MsColors.black)));
     if (error != null) return Padding(padding:const EdgeInsets.all(24),child:Column(children:[
-      const Icon(Icons.cloud_off_outlined,size:40,color:MsColors.muted),const SizedBox(height:10),
+      const Icon(ExpoIcons.cloud_off_outlined,size:40,color:MsColors.muted),const SizedBox(height:10),
       Text(error!,textAlign:TextAlign.center),const SizedBox(height:12),
       FilledButton(onPressed:onRetry,child:const Text('Try again'))]));
     if (empty) return Padding(padding:const EdgeInsets.all(32),
@@ -115,17 +116,21 @@ class MsBottomNav extends StatelessWidget {
   final int selected; final ValueChanged<int>? onTap;
   const MsBottomNav({super.key, required this.selected, this.onTap});
   @override Widget build(BuildContext c) {
-    const items=[(Icons.home_outlined,Icons.home,'Home'),
-      (Icons.school_outlined,Icons.school,'School'),
-      (Icons.menu_book_outlined,Icons.menu_book,'Class'),
-      (Icons.chat_bubble_outline,Icons.chat_bubble,'Chats'),
-      (Icons.person_outline,Icons.person,'Profile')];
+    // Expo Ionicons exactly as approved: home-outline, school
+    // (building), people-outline for Class, chatbubble-ellipses
+    // with red dot for Chats, person-circle-outline for Profile.
+    const items=[(ExpoIcons.home_outlined,ExpoIcons.home,'Home'),
+      (ExpoIcons.school_outlined,ExpoIcons.school,'School'),
+      (ExpoIcons.people_outline,ExpoIcons.people,'Class'),
+      (ExpoIcons.chatbubble_ellipses_outline,ExpoIcons.chat_bubble,'Chats'),
+      (ExpoIcons.person_circle_outline,ExpoIcons.person_circle,'Profile')];
     final dark=Theme.of(c).brightness==Brightness.dark;
+    final ink=dark?Colors.white:MsColors.black;
     return Container(
       decoration:BoxDecoration(color:dark?const Color(0xFF111111):Colors.white,
         border:Border(top:BorderSide(color:dark?const Color(0xFF2A2A2A):MsColors.line)),
         boxShadow:dark?const[]:const[BoxShadow(color:Color(0x0D000000),blurRadius:20,offset:Offset(0,-6))]),
-      child:SafeArea(top:false,child:SizedBox(height:66,child:Row(children:[
+      child:SafeArea(top:false,child:SizedBox(height:70,child:Row(children:[
         for(var i=0;i<items.length;i++) Expanded(child:InkWell(
           onTap:(){
             if(onTap!=null){onTap!(i);return;}
@@ -133,16 +138,26 @@ class MsBottomNav extends StatelessWidget {
             Navigator.of(c).popUntil((r)=>r.isFirst);
           },
           child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-            Icon(selected==i?items[i].$2:items[i].$1,size:24,
-              color:selected==i?(dark?Colors.white:MsColors.black):const Color(0xFF555555)),
-            const SizedBox(height:3),
-            Text(items[i].$3,style:TextStyle(fontSize:11,
+            Container(width:52,height:30,alignment:Alignment.center,
+              decoration:BoxDecoration(
+                color:selected==i?const Color(0xFFFFF0C2):Colors.transparent,
+                borderRadius:BorderRadius.circular(15)),
+              child:Stack(clipBehavior:Clip.none,children:[
+                Icon(selected==i?items[i].$2:items[i].$1,size:25,
+                  color:selected==i?ink:const Color(0xFF444444)),
+                if(i==3) Positioned(right:-3,top:-2,child:Container(
+                  width:8,height:8,decoration:BoxDecoration(
+                    color:MsColors.red,shape:BoxShape.circle,
+                    border:Border.all(color:Colors.white,width:1.4)))),
+              ])),
+            const SizedBox(height:2),
+            Text(items[i].$3,style:TextStyle(fontSize:11.5,
               fontWeight:selected==i?FontWeight.w900:FontWeight.w600,
-              color:selected==i?(dark?Colors.white:MsColors.black):MsColors.muted)),
-            const SizedBox(height:3),
-            Container(width:5,height:5,decoration:BoxDecoration(
+              color:selected==i?ink:MsColors.muted)),
+            const SizedBox(height:2),
+            Container(width:26,height:3,decoration:BoxDecoration(
               color:selected==i?MsColors.yellow:Colors.transparent,
-              shape:BoxShape.circle)),
+              borderRadius:BorderRadius.circular(2))),
           ]))),
       ]))));
   }
@@ -163,8 +178,8 @@ class MsBellButton extends StatelessWidget {
   final VoidCallback? onTap; const MsBellButton({super.key,this.onTap});
   @override Widget build(BuildContext c)=>Stack(children:[
     Container(width:40,height:40,decoration:msCardDecoration(c,radius:20),
-      child:IconButton(padding:EdgeInsets.zero,iconSize:21,
-        icon:const Icon(Icons.notifications_none_rounded),onPressed:onTap)),
+      child:IconButton(padding:EdgeInsets.zero,iconSize:23,
+        icon:const Icon(ExpoIcons.notifications_none),onPressed:onTap)),
     Positioned(right:9,top:9,child:Container(width:8,height:8,
       decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
         border:Border.all(color:Colors.white,width:1.5)))),

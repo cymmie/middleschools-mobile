@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../host/expo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../host/api_client.dart';
@@ -97,8 +98,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           const SizedBox(height:16),
           Row(children:[
             for(final o in [
-              (Icons.photo_outlined,'Photo','photo',const Color(0xFFDFF5E6),MsColors.green),
-              (Icons.videocam_outlined,'Video','video',const Color(0xFFFFE3E3),MsColors.red),
+              (ExpoIcons.photo_outlined,'Photo','photo',const Color(0xFFDFF5E6),MsColors.green),
+              (ExpoIcons.videocam_outlined,'Video','video',const Color(0xFFFFE3E3),MsColors.red),
             ]) Expanded(child:InkWell(
               onTap:()=>Navigator.pop(sheet,o.$3),
               borderRadius:BorderRadius.circular(18),
@@ -173,7 +174,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             Text(title,style:TextStyle(fontSize:17,fontWeight:FontWeight.w900,color:selected?MsColors.black:null)),
             Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:13)),
           ])),
-          trailing ?? const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+          trailing ?? const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
         ])));
   @override Widget build(BuildContext c){
     final me=ApiClient.instance.user??{};
@@ -186,7 +187,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         MsBellButton(onTap:()=>Navigator.push(c,MaterialPageRoute(
           builder:(_)=>const NotificationsScreen()))),
         const SizedBox(width:10),
-        MsIconButton(icon:Icons.menu_rounded,onTap:()=>Navigator.maybePop(c)),
+        MsIconButton(icon:ExpoIcons.menu_rounded,onTap:()=>Navigator.maybePop(c)),
       ])),
       const Divider(height:24),
       Row(children:[
@@ -195,7 +196,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         InkWell(onTap:()=>Navigator.maybePop(c),customBorder:const CircleBorder(),
           child:Container(width:46,height:46,
             decoration:const BoxDecoration(color:MsColors.grey,shape:BoxShape.circle),
-            child:const Icon(Icons.close,size:26))),
+            child:const Icon(ExpoIcons.close,size:26))),
       ]),
       const SizedBox(height:8),
       Row(children:[for(final col in [MsColors.yellow,MsColors.red,MsColors.green,MsColors.black])
@@ -245,19 +246,19 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                 ClipRRect(borderRadius:BorderRadius.circular(16),
                   child:mediaMime?.startsWith('video')==true
                     ? Container(width:104,height:104,color:MsColors.black,
-                        child:const Icon(Icons.play_circle_fill_rounded,
+                        child:const Icon(ExpoIcons.play_circle_fill_rounded,
                           color:Colors.white,size:42))
                     : Image.file(File(media!.path),width:104,height:104,
                         fit:BoxFit.cover,
                         errorBuilder:(_,__,___)=>Container(width:104,height:104,
                           color:MsColors.grey,
-                          child:const Icon(Icons.image_outlined,size:40)))),
+                          child:const Icon(ExpoIcons.image_outlined,size:40)))),
                 Positioned(right:6,top:6,child:InkWell(
                   onTap:()=>setState(()=>media=null),
                   customBorder:const CircleBorder(),
                   child:Container(width:26,height:26,
                     decoration:const BoxDecoration(color:MsColors.black,shape:BoxShape.circle),
-                    child:const Icon(Icons.close,color:Colors.white,size:16)))),
+                    child:const Icon(ExpoIcons.close,color:Colors.white,size:16)))),
               ]),
               const SizedBox(width:12),
               InkWell(onTap:pickMedia,borderRadius:BorderRadius.circular(16),
@@ -266,7 +267,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                     borderRadius:BorderRadius.circular(16),
                     border:Border.all(color:MsColors.line,width:1.4)),
                   child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-                    Icon(Icons.add_rounded,size:28,color:MsColors.muted),
+                    Icon(ExpoIcons.add_rounded,size:28,color:MsColors.muted),
                     SizedBox(height:5),
                     Text('Add more',style:TextStyle(color:MsColors.muted,
                       fontWeight:FontWeight.w700)),
@@ -304,7 +305,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           const SizedBox(height:10)],
         if(options.length<4) OutlinedButton.icon(
           onPressed:()=>setState(()=>options.add(TextEditingController())),
-          icon:const Icon(Icons.add),label:const Text('Add option')),
+          icon:const Icon(ExpoIcons.add),label:const Text('Add option')),
       ],
       const SizedBox(height:14),
       InkWell(onTap:pickMedia,borderRadius:BorderRadius.circular(20),
@@ -314,7 +315,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             Container(width:52,height:52,
               decoration:BoxDecoration(color:MsColors.green.withValues(alpha:0.18),
                 borderRadius:BorderRadius.circular(14)),
-              child:const Icon(Icons.image_outlined,size:28,color:MsColors.green)),
+              child:const Icon(ExpoIcons.image_outlined,size:28,color:MsColors.green)),
             const SizedBox(width:12),
             const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text('Photo',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:MsColors.black)),
@@ -322,24 +323,24 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             ])),
             Text(media==null?'Add':'1 selected',
               style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w800)),
-            const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+            const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
           ]))),
       const SizedBox(height:12),
       Row(children:[
-        Expanded(child:actionCard(Icons.people_outline,MsColors.green,
+        Expanded(child:actionCard(ExpoIcons.people_outline,MsColors.green,
           'Study Group','Create or link a group',(){
             setState((){mode='post';postType='Study Group';
               if(ctl.text.trim().isEmpty) ctl.text='Study group session - who is joining? ';});
           },selected:postType=='Study Group')),
         const SizedBox(width:12),
-        Expanded(child:actionCard(Icons.emoji_events_outlined,MsColors.yellow,
+        Expanded(child:actionCard(ExpoIcons.emoji_events_outlined,MsColors.yellow,
           'Achievement','Celebrate progress',(){
             setState((){mode='post';postType='Achievement';
               if(ctl.text.trim().isEmpty) ctl.text='Big news! ';});
           },selected:postType=='Achievement')),
       ]),
       const SizedBox(height:12),
-      actionCard(Icons.help_outline,MsColors.yellow,
+      actionCard(ExpoIcons.help_outline,MsColors.yellow,
         'Ask','Ask a question to class',(){
           setState((){mode='post';postType='Question';
             if(ctl.text.trim().isEmpty) ctl.text='Quick question: ';});
@@ -350,16 +351,16 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
               borderRadius:BorderRadius.circular(999)),
             child:const Text('Q&A',style:TextStyle(fontWeight:FontWeight.w900,color:MsColors.black))),
           const SizedBox(width:4),
-          const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+          const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
         ])),
       const SizedBox(height:12),
-      actionCard(Icons.person_add_outlined,MsColors.red,
+      actionCard(ExpoIcons.person_add_outlined,MsColors.red,
         'Tag Friend','Tag with @ mention',tagFriend),
       const SizedBox(height:16),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
         for(final t in tags) Padding(padding:const EdgeInsets.only(right:8),
           child:ChoiceChip(
-            avatar:Icon(Icons.circle,size:11,color:t.$2),
+            avatar:Icon(ExpoIcons.circle,size:11,color:t.$2),
             label:Text(t.$1,style:TextStyle(fontWeight:FontWeight.w800,
               color:(postType==t.$1||(t.$1=='General'&&postType=='School Life'))?Colors.white:MsColors.black)),
             selected:postType==t.$1||(t.$1=='General'&&postType=='School Life'),showCheckmark:false,
@@ -372,7 +373,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             }))),
       ])),
       const SizedBox(height:16),
-      Row(children:[const Icon(Icons.people_outline,size:20),const SizedBox(width:8),
+      Row(children:[const Icon(ExpoIcons.people_outline,size:20),const SizedBox(width:8),
         Text(scope=='home'?'Visible to students in MiddleSchools'
           :scope=='school'?'Visible to students in your school'
           :'Visible to students in your class',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -81,8 +82,8 @@ class _LoginScreenState extends State<LoginScreen> {
     obscureText:!showPassword,onSubmitted:(_)=>submit(),
     autofillHints:[signup?AutofillHints.newPassword:AutofillHints.password],
     textInputAction:TextInputAction.done,
-    decoration:field(hint,Icons.lock_outline,suffix:IconButton(
-      icon:Icon(showPassword?Icons.visibility_off_outlined:Icons.visibility_outlined),
+    decoration:field(hint,ExpoIcons.lock_outline,suffix:IconButton(
+      icon:Icon(showPassword?ExpoIcons.visibility_off_outlined:ExpoIcons.visibility_outlined),
       onPressed:()=>setState(()=>showPassword=!showPassword))));
   @override Widget build(BuildContext c)=>Theme(data:msTheme(Brightness.light),child:Scaffold(backgroundColor:MsColors.cream,body:SafeArea(
     child:ListView(padding:const EdgeInsets.fromLTRB(28,28,28,24),children:[
@@ -123,7 +124,7 @@ class _LoginScreenState extends State<LoginScreen> {
         label('Email'),
         TextField(controller:email,keyboardType:TextInputType.emailAddress,
           autofillHints:const [AutofillHints.email],textInputAction:TextInputAction.next,
-          decoration:field('Enter your email',Icons.mail_outline)),
+          decoration:field('Enter your email',ExpoIcons.mail_outline)),
         const SizedBox(height:18),
         label('Password'),
         passwordField('Enter your password'),
@@ -170,7 +171,7 @@ class _LoginScreenState extends State<LoginScreen> {
             Row(children:[
               Container(width:48,height:48,
                 decoration:const BoxDecoration(color:Color(0xFFFFF0C2),shape:BoxShape.circle),
-                child:const Icon(Icons.person_add_outlined)),
+                child:const Icon(ExpoIcons.person_add_outlined)),
               const SizedBox(width:12),
               const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text('New here? Create account',
@@ -183,12 +184,12 @@ class _LoginScreenState extends State<LoginScreen> {
             label('Full name'),
             TextField(controller:name,autofillHints:const [AutofillHints.name],
               textInputAction:TextInputAction.next,textCapitalization:TextCapitalization.words,
-              decoration:field('e.g. Adaeze Okafor',Icons.person_outline)),
+              decoration:field('e.g. Adaeze Okafor',ExpoIcons.person_outline)),
             const SizedBox(height:16),
             label('Email'),
             TextField(controller:email,keyboardType:TextInputType.emailAddress,
           autofillHints:const [AutofillHints.email],textInputAction:TextInputAction.next,
-              decoration:field('you@example.com',Icons.mail_outline)),
+              decoration:field('you@example.com',ExpoIcons.mail_outline)),
             const SizedBox(height:16),
             label('Password'),
             passwordField('Create a password'),
@@ -197,7 +198,7 @@ class _LoginScreenState extends State<LoginScreen> {
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 label('School'),
                 DropdownButtonFormField<String>(value:school,isExpanded:true,
-                  decoration:field('Choose school',Icons.apartment_outlined),
+                  decoration:field('Choose school',ExpoIcons.apartment_outlined),
                   items:[for(final s in schools)
                     DropdownMenuItem(value:'$s',child:Text('$s',overflow:TextOverflow.ellipsis))],
                   onChanged:(v)=>setState(()=>school=v)),
@@ -206,7 +207,7 @@ class _LoginScreenState extends State<LoginScreen> {
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 label('Class'),
                 DropdownButtonFormField<String>(value:classLevel,isExpanded:true,
-                  decoration:field('e.g. JSS 1A',Icons.menu_book_outlined),
+                  decoration:field('e.g. JSS 1A',ExpoIcons.menu_book_outlined),
                   items:[for(final cl in ['JSS 1A','JSS 1B','JSS 2A','JSS 2B','JSS 3A','JSS 3B','SS 1A','SS 1B','SS 2A','SS 2B','SS 3A','SS 3B'])
                     DropdownMenuItem(value:cl,child:Text(cl))],
                   onChanged:(v)=>setState(()=>classLevel=v)),
@@ -214,7 +215,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ]),
             const SizedBox(height:14),
             const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Icon(Icons.info_outline,color:MsColors.green,size:19),SizedBox(width:8),
+              Icon(ExpoIcons.info_outline,color:MsColors.green,size:19),SizedBox(width:8),
               Expanded(child:Text('Only the 68 secondary schools in Saki, Oyo State',
                 style:TextStyle(color:MsColors.muted))),
             ]),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -42,13 +43,13 @@ class _SearchScreenState extends State<SearchScreen> {
       letterSpacing:-0.3)));
   (IconData,Color) clubIcon(String name){
     final n=name.toLowerCase();
-    if(n.contains('science')) return (Icons.science_outlined,MsColors.green);
-    if(n.contains('football')||n.contains('sport')) return (Icons.sports_soccer,MsColors.red);
-    if(n.contains('press')) return (Icons.newspaper_outlined,MsColors.red);
-    if(n.contains('drama')) return (Icons.theater_comedy_outlined,MsColors.green);
-    if(n.contains('choir')||n.contains('music')) return (Icons.music_note,MsColors.red);
-    if(n.contains('debate')) return (Icons.forum_outlined,MsColors.yellow);
-    return (Icons.groups_outlined,MsColors.yellow);
+    if(n.contains('science')) return (ExpoIcons.science_outlined,MsColors.green);
+    if(n.contains('football')||n.contains('sport')) return (ExpoIcons.sports_soccer,MsColors.red);
+    if(n.contains('press')) return (ExpoIcons.newspaper_outlined,MsColors.red);
+    if(n.contains('drama')) return (ExpoIcons.theater_comedy_outlined,MsColors.green);
+    if(n.contains('choir')||n.contains('music')) return (ExpoIcons.music_note,MsColors.red);
+    if(n.contains('debate')) return (ExpoIcons.forum_outlined,MsColors.yellow);
+    return (ExpoIcons.groups_outlined,MsColors.yellow);
   }
   String actionLabel(String name)=>name=='MiddleSchools'?'Follow'
     :name=='Promote'?'Promote'
@@ -63,12 +64,12 @@ class _SearchScreenState extends State<SearchScreen> {
       Container(decoration:msCardDecoration(c,radius:18),
         child:TextField(onChanged:run,textInputAction:TextInputAction.search,
           decoration:InputDecoration(hintText:'Search students, schools, clubs',
-            prefixIcon:const Icon(Icons.search_rounded,size:24),
+            prefixIcon:const Icon(ExpoIcons.search_rounded,size:24),
             suffixIcon:InkWell(onTap:()=>setState(()=>tab=(tab+1)%4),
               child:Container(margin:const EdgeInsets.all(7),width:42,
                 decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
                   borderRadius:BorderRadius.circular(11)),
-                child:const Icon(Icons.tune_rounded,size:20,color:MsColors.black))),
+                child:const Icon(ExpoIcons.tune_rounded,size:20,color:MsColors.black))),
             filled:false,border:InputBorder.none,
             enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
             contentPadding:const EdgeInsets.symmetric(vertical:17)))),
@@ -109,7 +110,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     badge:hasVerifiedBadge(u),pink:isPinkBadge(name)),
                   const SizedBox(height:3),
                   if('${u['school'] ?? ''}'.isNotEmpty) Row(children:[
-                    const Icon(Icons.school_outlined,size:14,color:MsColors.muted),
+                    const Icon(ExpoIcons.school_outlined,size:14,color:MsColors.muted),
                     const SizedBox(width:4),
                     Expanded(child:Text('${u['school']}',overflow:TextOverflow.ellipsis,
                       style:const TextStyle(color:MsColors.muted,fontSize:12.5))),
@@ -133,7 +134,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     child:Row(mainAxisSize:MainAxisSize.min,children:[
                       Text(actionLabel(name),
                         style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)),
-                      const SizedBox(width:5),const Icon(Icons.add_rounded,size:16)]))
+                      const SizedBox(width:5),const Icon(ExpoIcons.add_rounded,size:16)]))
                   : OutlinedButton(onPressed:() async {
                       try{await ApiClient.instance.postJson(
                           '/api/friends/request',{'userId':u['id']});
@@ -145,7 +146,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     child:const Row(mainAxisSize:MainAxisSize.min,children:[
                       Text('Add Friend',
                         style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)),
-                      SizedBox(width:5),Icon(Icons.add_rounded,size:16)])))
+                      SizedBox(width:5),Icon(ExpoIcons.add_rounded,size:16)])))
                 else Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),
                   decoration:BoxDecoration(color:MsColors.grey,
                     borderRadius:BorderRadius.circular(21)),
@@ -171,7 +172,7 @@ class _SearchScreenState extends State<SearchScreen> {
               Container(width:50,height:50,
                 decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
                   borderRadius:BorderRadius.circular(14)),
-                child:const Icon(Icons.school_outlined,size:27,color:MsColors.black)),
+                child:const Icon(ExpoIcons.school_outlined,size:27,color:MsColors.black)),
               const SizedBox(width:13),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text('${sch['name'] ?? ''}',
@@ -180,7 +181,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 Text('${sch['sub'] ?? sch['location'] ?? 'Saki, Oyo State'}',
                   style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
               ])),
-              const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+              const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
             ])));
         }),
       ],
@@ -211,7 +212,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     style:const TextStyle(color:MsColors.muted,fontSize:12.5),
                     overflow:TextOverflow.ellipsis),
                 ])),
-                const Icon(Icons.chevron_right_rounded,color:MsColors.muted),
+                const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
               ]))));
         }),
       ],
