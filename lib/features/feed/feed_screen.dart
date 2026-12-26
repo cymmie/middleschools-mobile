@@ -46,7 +46,7 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Future<void> openCreate({String? type,String text=''}) async {
-    final done=await Navigator.push(c,MaterialPageRoute(builder:(_)=>
+    final done=await Navigator.push(context,MaterialPageRoute(builder:(_)=>
       CreatePostScreen(initialScope:widget.scope,initialType:type,initialText:text)));
     if(done==true) load();
   }
