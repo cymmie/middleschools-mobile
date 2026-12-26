@@ -397,7 +397,7 @@ class _DmScreenState extends State<DmScreen> {
           child:IconButton(icon:const Icon(Icons.send,color:Colors.white,size:20),
             tooltip:'Send',onPressed:sending?null:send)),
       ]))),
-    ]);
+    ]));
   }
 }
 
