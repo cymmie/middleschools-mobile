@@ -316,11 +316,14 @@ class SponsoredCard extends StatefulWidget {
   @override State<SponsoredCard> createState()=>_SponsoredCardState();
 }
 class _SponsoredCardState extends State<SponsoredCard> {
-  int likes=0; bool liked=false; String smartLink='';
+  int likes=0; bool liked=false;
+  // Adsterra Smart Link, opened only from Learn More inside this card.
+  String smartLink='https://full-measure.org/4/4162804160d7424f0df76e48c546cc29';
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     try{ final r=await ApiClient.instance.getJson('/api/ad/like');
-      if(mounted) setState((){likes=(r as Map)['likes']??0;liked=r['liked']==true;smartLink='${r['smartLink'] ?? r['smart_link'] ?? ''}';}); }catch(_){}
+      if(mounted) setState((){likes=(r as Map)['likes']??0;liked=r['liked']==true;final backendLink='${r['smartLink'] ?? r['smart_link'] ?? ''}';
+        if(backendLink.startsWith('https://')) smartLink=backendLink;}); }catch(_){}
   }
   @override Widget build(BuildContext c)=>Card(child:Padding(
     padding:const EdgeInsets.all(14),child:Column(

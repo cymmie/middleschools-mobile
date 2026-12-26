@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -16,15 +16,34 @@ class StoryViewerScreen extends StatefulWidget {
 }
 class _StoryViewerScreenState extends State<StoryViewerScreen> {
   late int index; Timer? timer; bool liked=false;
+  VideoPlayerController? video; bool videoReady=false;
   int? ownerViewCount; List<dynamic> ownerViewers=[];
   final replyCtl=TextEditingController();
   Map<String,dynamic> get story=>widget.stories[index];
   Map<String,dynamic> get author=>Map<String,dynamic>.from((story['author'] as Map?)??{});
   bool get isOwner=>'${author['id']}'==ApiClient.instance.myId && ApiClient.instance.myId.isNotEmpty;
   @override void initState(){super.initState();index=widget.initialIndex;start();}
-  @override void dispose(){timer?.cancel();replyCtl.dispose();super.dispose();}
+  @override void dispose(){timer?.cancel();video?.dispose();replyCtl.dispose();super.dispose();}
   void start(){
     timer?.cancel(); liked=story['liked']==true; ownerViewCount=null; ownerViewers=[];
+    video?.dispose(); video=null; videoReady=false;
+    final url=ApiClient.instance.mediaUrl(story['image']);
+    final isVideo=RegExp(r'\.(mp4|webm|mov)(\?|$)',caseSensitive:false).hasMatch(url);
+    if(isVideo && url.isNotEmpty){
+      final ctl=VideoPlayerController.networkUrl(Uri.parse(url));
+      video=ctl;
+      ctl.initialize().then((_) async {
+        if(!mounted || video!=ctl) return;
+        await ctl.setLooping(false);
+        await ctl.play();
+        setState(()=>videoReady=true);
+        final dur=ctl.value.duration;
+        if(dur.inSeconds>5){
+          timer?.cancel();
+          timer=Timer(dur,()=>nav(1));
+        }
+      }).catchError((_){});
+    }
     if(!isOwner){
       ApiClient.instance.postJson('/api/stories/${story['id']}/view').catchError((_)=>null);
     } else { loadOwnerViewers(); }
@@ -82,10 +101,17 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
     return Scaffold(backgroundColor:Colors.black,body:Stack(fit:StackFit.expand,children:[
       if(image.isNotEmpty&&!isVideo) Image.network(image,fit:BoxFit.cover,
         errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
+      else if(isVideo && videoReady && video!=null)
+        GestureDetector(onTap:(){
+            if(video!.value.isPlaying){ video!.pause(); timer?.cancel(); }
+            else { video!.play(); timer=Timer(const Duration(seconds:5),()=>nav(1)); }
+            setState((){});
+          },
+          child:FittedBox(fit:BoxFit.cover,
+            child:SizedBox(width:video!.value.size.width,
+              height:video!.value.size.height,child:VideoPlayer(video!))))
       else Container(color:Colors.black,alignment:Alignment.center,
-        child:isVideo?IconButton(iconSize:76,color:Colors.white,
-          icon:const Icon(Icons.play_circle_outline),
-          onPressed:()=>launchUrl(Uri.parse(image),mode:LaunchMode.externalApplication))
+        child:isVideo?const CircularProgressIndicator(color:MsColors.yellow)
         :Padding(padding:const EdgeInsets.all(28),child:Text(caption,
           style:const TextStyle(color:Colors.white,fontSize:26,fontWeight:FontWeight.w800),
           textAlign:TextAlign.center))),

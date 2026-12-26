@@ -129,6 +129,58 @@ class _CommentsScreenState extends State<CommentsScreen> {
       ctl.clear(); await load();
     }catch(e){if(mounted) snack(context,'$e');}
   }
+  Future<void> sendSticker(String sticker) async {
+    try{
+      await ApiClient.instance.postJson('/api/posts/${widget.postId}/comments',
+        {'text':'MS_STICKER:$sticker'});
+      await load();
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  void emojiSheet(){
+    const emojis=['😀','😂','🥰','😍','🤔','👍','👏','🙏','🔥','⭐','❤️','🎉','📚','✏️','🏆','💡'];
+    const stickers=['⭐','🏆','🎓','📚','🔥','❤️','👍','🎉','💯','🌟'];
+    showModalBottomSheet(context:context,showDragHandle:true,
+      builder:(sheet)=>SafeArea(child:Padding(
+        padding:const EdgeInsets.fromLTRB(16,4,16,20),
+        child:Column(mainAxisSize:MainAxisSize.min,
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Emoji',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+          const SizedBox(height:10),
+          Wrap(spacing:6,runSpacing:6,children:[
+            for(final e in emojis) InkWell(
+              onTap:(){ setState(()=>ctl.text='${ctl.text}$e'); Navigator.pop(sheet); },
+              child:Padding(padding:const EdgeInsets.all(6),
+                child:Text(e,style:const TextStyle(fontSize:30)))),
+          ]),
+          const SizedBox(height:18),
+          Row(children:[
+            const Text('Premium stickers',
+              style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+            const SizedBox(width:8),
+            Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
+              decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(10)),
+              child:const Text('PREMIUM',style:TextStyle(fontSize:11,fontWeight:FontWeight.w900))),
+          ]),
+          const SizedBox(height:10),
+          if(ApiClient.instance.isPremium)
+            Wrap(spacing:8,runSpacing:8,children:[
+              for(final st in stickers) InkWell(
+                onTap:(){ Navigator.pop(sheet); sendSticker(st); },
+                child:Container(width:64,height:64,alignment:Alignment.center,
+                  decoration:BoxDecoration(color:MsColors.grey,
+                    borderRadius:BorderRadius.circular(16)),
+                  child:Text(st,style:const TextStyle(fontSize:38)))),
+            ])
+          else
+            FilledButton(
+              style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+                foregroundColor:MsColors.yellow),
+              onPressed:(){ Navigator.pop(sheet);
+                Navigator.push(context,MaterialPageRoute(
+                  builder:(_)=>const PremiumScreen())); },
+              child:const Text('Get Premium for stickers - ₦1,000 / 30 days')),
+        ]))));
+  }
   @override Widget build(BuildContext c){
     final p=widget.post??{};
     return Scaffold(
@@ -179,8 +231,12 @@ class _CommentsScreenState extends State<CommentsScreen> {
                           style:const TextStyle(color:MsColors.muted,fontSize:11)),
                       ]),
                       const SizedBox(height:3),
-                      SelectableText('${m['text'] ?? ''}',
-                        style:const TextStyle(height:1.35)),
+                      if('${m['text'] ?? ''}'.startsWith('MS_STICKER:'))
+                        Text('${m['text']}'.substring(11),
+                          style:const TextStyle(fontSize:56))
+                      else
+                        SelectableText('${m['text'] ?? ''}',
+                          style:const TextStyle(height:1.35)),
                     ])),
                   Row(children:[
                     TextButton(onPressed:() async {
@@ -212,9 +268,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                 contentPadding:EdgeInsets.fromLTRB(16,12,4,12)),
               onSubmitted:(_)=>send())),
             IconButton(icon:const Icon(Icons.emoji_emotions_outlined),
-              onPressed:()=>setState(()=>ctl.text='${ctl.text} :)')),
-            IconButton(icon:const Icon(Icons.image_outlined),
-              onPressed:()=>snack(c,'Attach media from Create Post')),
+              tooltip:'Emoji and premium stickers',onPressed:emojiSheet),
           ]))),
         const SizedBox(width:9),
         Material(color:MsColors.black,shape:const CircleBorder(),

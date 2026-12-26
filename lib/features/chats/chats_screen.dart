@@ -1,4 +1,5 @@
 
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../host/api_client.dart';
@@ -12,6 +13,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:record/record.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:path_provider/path_provider.dart';
 
 
 /// Chat media attach: picture, video, file or camera. Uploads to R2
@@ -71,6 +75,7 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
             style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:14)),
         ]));
     }
+    if(kind=='audio'&&url.isNotEmpty) return VoiceBubble(url:url,own:own);
     return ListTile(contentPadding:EdgeInsets.zero,dense:true,
       leading:Icon(kind=='video'?Icons.play_circle_outline:Icons.insert_drive_file_outlined,
         color:own?Colors.white:MsColors.black,size:34),
@@ -83,6 +88,96 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
 Widget attachButton(BuildContext c,Future<void> Function() onTap)=>IconButton(
   icon:const Icon(Icons.attach_file),tooltip:'Attach picture, video or file',
   onPressed:()=>onTap());
+
+
+/// Real voice-note recording: tap mic to record, tap stop to send.
+/// The file uploads to R2 through the backend and only the media
+/// marker travels inside the end-to-end encrypted message.
+class VoiceRecorderButton extends StatefulWidget {
+  final Future<void> Function(PickedMedia) onRecorded;
+  const VoiceRecorderButton({super.key,required this.onRecorded});
+  @override State<VoiceRecorderButton> createState()=>_VoiceRecorderButtonState();
+}
+class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
+  final recorder=AudioRecorder();
+  bool recording=false; int seconds=0; Timer? timer;
+  @override void dispose(){timer?.cancel();recorder.dispose();super.dispose();}
+  Future<void> toggle() async {
+    try{
+      if(!recording){
+        if(!await recorder.hasPermission()){
+          if(mounted) snack(context,'Microphone permission is needed for voice notes.');
+          return;
+        }
+        final dir=await getTemporaryDirectory();
+        final path='${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+        await recorder.start(const RecordConfig(encoder:AudioEncoder.aacLc,
+          bitRate:64000,sampleRate:44100),path:path);
+        setState((){recording=true;seconds=0;});
+        timer=Timer.periodic(const Duration(seconds:1),(_){
+          if(mounted) setState(()=>seconds++);
+          if(seconds>=300) toggle();
+        });
+      } else {
+        timer?.cancel();
+        final path=await recorder.stop();
+        setState(()=>recording=false);
+        if(path!=null && seconds>=1){
+          await widget.onRecorded((path:path,name:'Voice note.m4a',
+            mime:'audio/mp4',kind:'audio'));
+        } else if(mounted) snack(context,'Voice note too short.');
+      }
+    }catch(e){ if(mounted) snack(context,'Recording failed: $e'); }
+  }
+  @override Widget build(BuildContext c)=>Row(mainAxisSize:MainAxisSize.min,children:[
+    if(recording) Text('${seconds~/60}:${(seconds%60).toString().padLeft(2,'0')}',
+      style:const TextStyle(color:MsColors.red,fontWeight:FontWeight.w800)),
+    IconButton(icon:Icon(recording?Icons.stop_circle:Icons.mic_none,
+      color:recording?MsColors.red:null),
+      tooltip:recording?'Stop and send voice note':'Record voice note',
+      onPressed:toggle),
+  ]);
+}
+
+/// In-app voice-note player inside the encrypted bubble.
+class VoiceBubble extends StatefulWidget {
+  final String url; final bool own;
+  const VoiceBubble({super.key,required this.url,required this.own});
+  @override State<VoiceBubble> createState()=>_VoiceBubbleState();
+}
+class _VoiceBubbleState extends State<VoiceBubble> {
+  final player=AudioPlayer(); bool playing=false;
+  @override void dispose(){player.dispose();super.dispose();}
+  Future<void> toggle() async {
+    try{
+      if(playing){ await player.pause(); }
+      else { await player.play(UrlSource(widget.url)); }
+      if(mounted) setState(()=>playing=!playing);
+      player.onPlayerComplete.first.then((_) {
+        if(mounted) setState(()=>playing=false);
+      });
+    }catch(e){ if(mounted) snack(context,'Voice note could not play.'); }
+  }
+  @override Widget build(BuildContext c){
+    final fg=widget.own?Colors.white:MsColors.black;
+    return Row(mainAxisSize:MainAxisSize.min,children:[
+      InkWell(onTap:toggle,customBorder:const CircleBorder(),child:Container(
+        width:42,height:42,
+        decoration:BoxDecoration(shape:BoxShape.circle,
+          color:widget.own?MsColors.yellow:MsColors.black),
+        child:Icon(playing?Icons.pause:Icons.play_arrow,
+          color:widget.own?MsColors.black:Colors.white))),
+      const SizedBox(width:10),
+      Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('Voice note',style:TextStyle(color:fg,fontWeight:FontWeight.w800)),
+        Row(children:[for(var i=0;i<14;i++) Container(
+          width:3,height:6.0+(i%4)*4,margin:const EdgeInsets.only(right:2,top:4),
+          decoration:BoxDecoration(color:fg.withValues(alpha:0.55),
+            borderRadius:BorderRadius.circular(2)))]),
+      ]),
+    ]);
+  }
+}
 
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key});
@@ -283,7 +378,14 @@ class _DmScreenState extends State<DmScreen> {
     if(mounted) setState(()=>sending=false);
   }
   Future<void> sendMedia() async {
-    final m=await pickChatMedia(context); if(m==null||sending) return;
+    final m=await pickChatMedia(context); if(m==null) return;
+    await sendPicked(m);
+  }
+  Future<void> sendPicked(PickedMedia m) async {
+    await sendPicked(m);
+  }
+  Future<void> sendPicked(PickedMedia m) async {
+    if(sending) return;
     if(peerPub==null){ if(mounted) snack(context,'This student has not opened encrypted chat yet.'); return; }
     setState(()=>sending=true);
     try{
@@ -428,8 +530,7 @@ class _DmScreenState extends State<DmScreen> {
               onSubmitted:(_)=>send())),
             IconButton(icon:const Icon(Icons.attach_file),tooltip:'Attach picture, video or file',
               onPressed:sendMedia),
-            IconButton(icon:const Icon(Icons.mic_none),tooltip:'Voice note',
-              onPressed:()=>snack(c,'Tap attach to send a voice file, picture or video.')),
+            VoiceRecorderButton(onRecorded:sendPicked),
           ]))),
         const SizedBox(width:9),
         Material(color:MsColors.black,shape:const CircleBorder(),
@@ -550,6 +651,9 @@ class _GroupScreenState extends State<GroupScreen> {
   }
   Future<void> sendMedia() async {
     final m=await pickChatMedia(context); if(m==null) return;
+    await sendPicked(m);
+  }
+  Future<void> sendPicked(PickedMedia m) async {
     if(groupKey==null){ if(mounted) snack(context,note??'Group key restoring in a moment.'); return; }
     try{
       final up=await ApiClient.instance.uploadMedia(m.path,'chat',m.mime);
@@ -590,6 +694,7 @@ class _GroupScreenState extends State<GroupScreen> {
             })]))),
       SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
         attachButton(c,sendMedia),
+        VoiceRecorderButton(onRecorded:sendPicked),
         Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Message group'),
           onSubmitted:(_)=>send())),
         const SizedBox(width:8),
