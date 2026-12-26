@@ -254,7 +254,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         ]),
       ])));
   @override Widget build(BuildContext c){
-    if(loading||error!=null) return LoadState(loading:loading,error:error,onRetry:load);
+    if(loading||error!=null) return Scaffold(body:SafeArea(child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     bool match(dynamic raw){final m=Map<String,dynamic>.from(raw as Map);
       return query.isEmpty||'${m['name']}'.toLowerCase().contains(query.toLowerCase());}
     return Scaffold(
@@ -783,11 +783,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
             child:Image.asset('assets/icon/icon-512.png',width:50,height:50,fit:BoxFit.cover)),
           const SizedBox(width:12),
           const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('MiddleSchools Assistant',
-              style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),
+            Text('MiddleSchools Assistant',maxLines:1,overflow:TextOverflow.ellipsis,
+              style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
             Row(children:[Icon(Icons.circle,size:9,color:MsColors.green),SizedBox(width:6),
-              Text('Schoolwork help - private to you',
-                style:TextStyle(color:MsColors.muted,fontSize:14))]),
+              Expanded(child:Text('Schoolwork help - private to you',
+                maxLines:1,overflow:TextOverflow.ellipsis,
+                style:TextStyle(color:MsColors.muted,fontSize:14)))]),
           ])),
           IconButton(icon:const Icon(Icons.more_vert,size:28),
             onPressed:()=>showActionSheet(c,[

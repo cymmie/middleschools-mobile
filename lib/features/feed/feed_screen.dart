@@ -187,7 +187,7 @@ class _FeedScreenState extends State<FeedScreen> {
       ])));
   }
   @override Widget build(BuildContext c){
-    if (loading||error!=null) return LoadState(loading:loading,error:error,onRetry:load);
+    if (loading||error!=null) return Scaffold(body:SafeArea(child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     final me=ApiClient.instance.user ?? {};
     final headerName = widget.scope=='home' ? 'Good day, ${ApiClient.instance.myName.split(' ').first}'
       : widget.scope=='school' ? '${community?['school']?['name'] ?? me['school'] ?? 'School'}'

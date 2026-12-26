@@ -69,7 +69,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     Text(label,style:const TextStyle(color:MsColors.muted,fontSize:12)),
   ]));
   @override Widget build(BuildContext c){
-    if(loading||error!=null) return LoadState(loading:loading,error:error,onRetry:load);
+    if(loading||error!=null) return Scaffold(body:SafeArea(child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     final u=me ?? ApiClient.instance.user ?? {};
     final cover=ApiClient.instance.mediaUrl(u['cover'] ?? u['cover_key']);
     final isAdmin=['Zenas Ayansipe','MiddleSchools'].contains('${u['name']}');
