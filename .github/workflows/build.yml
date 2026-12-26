@@ -64,6 +64,16 @@ jobs:
               x=re.sub(r'applicationId\s+"[^"]+"','applicationId "com.middleschools.app"',x)
               f.write_text(x)
           PYEOF
+      - name: Permanent release signing from GitHub Secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: '${{ secrets.ANDROID_KEYSTORE_BASE64 }}'
+          ANDROID_KEYSTORE_PASSWORD: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}'
+          ANDROID_KEY_ALIAS: '${{ secrets.ANDROID_KEY_ALIAS }}'
+          ANDROID_KEY_PASSWORD: '${{ secrets.ANDROID_KEY_PASSWORD }}'
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo "Missing signing secret"; exit 1; fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/middleschools.p12
+          printf 'storeFile=middleschools.p12\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" > android/key.properties
       - name: Firebase config from GitHub Secrets
         env: { GOOGLE_SERVICES_JSON: '${{ secrets.GOOGLE_SERVICES_JSON }}' }
         run: |
@@ -111,7 +121,7 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MiddleSchools-arm64.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MiddleSchools-armeabi.apk
-          gh release create v0.3.11 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk --title 'MiddleSchools Mobile v0.3.11' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.11 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk --clobber
+          gh release create v0.3.12 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk --title 'MiddleSchools Mobile v0.3.12' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.12 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk --clobber
 
   deploy-backend:
     # Backend deploy from GitHub Actions. Cloudflare token lives ONLY

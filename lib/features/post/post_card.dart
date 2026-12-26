@@ -78,7 +78,7 @@ class _PostCardState extends State<PostCard> {
       child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}'),const SizedBox(width:10),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            VerifiedName(name:name,badge:a['verified']==true||a['badge']!=null,pink:['Zenas Ayansipe','MiddleSchools','MiddleSchools Premium'].contains(name)),
+            VerifiedName(name:name,badge:hasVerifiedBadge({...a,'name':name}),pink:isPinkBadge(name)),
             Text(meta,style:const TextStyle(color:MsColors.muted,fontSize:12)),
           ])),
           IconButton(icon:const Icon(Icons.more_horiz),onPressed:longPress),

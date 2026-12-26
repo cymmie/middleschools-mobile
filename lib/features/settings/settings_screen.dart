@@ -215,7 +215,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(54),
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)))),
       const SizedBox(height:18),
-      const Center(child:Text('MiddleSchools\nVersion 0.3.11',textAlign:TextAlign.center,
+      const Center(child:Text('MiddleSchools\nVersion 0.3.12',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:12))),
     ]));
   }

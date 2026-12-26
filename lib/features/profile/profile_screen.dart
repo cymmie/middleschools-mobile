@@ -109,7 +109,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
           Expanded(child:VerifiedName(name:'${u['name'] ?? 'Student'}',size:25,
-            badge:u['verified']==true||u['badge']!=null||isAdmin,pink:isAdmin)),
+            badge:hasVerifiedBadge(u)||isAdmin,pink:isPinkBadge('${u['name']}')||isAdmin)),
           CircleAvatar(backgroundColor:MsColors.black,
             child:IconButton(icon:const Icon(Icons.share_outlined,color:Colors.white,size:19),
               tooltip:'Share profile',

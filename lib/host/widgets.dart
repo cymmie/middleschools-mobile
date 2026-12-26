@@ -20,6 +20,19 @@ class MsAvatar extends StatelessWidget {
     ]);
   }
 }
+/// Verified badges exactly like PWA: pink only Zenas Ayansipe,
+/// MiddleSchools, MiddleSchools Premium, Promote, MiddleSchools
+/// Assistant. Blue paid premium buyers and Mercy free.
+const pinkBadgeNames={'Zenas Ayansipe','MiddleSchools',
+  'MiddleSchools Premium','Promote','MiddleSchools Assistant'};
+bool isPinkBadge(String name)=>pinkBadgeNames.contains(name.trim());
+bool hasVerifiedBadge(Map u){
+  final name='${u['name'] ?? ''}'.trim();
+  if(isPinkBadge(name)||name=='Ogunyinka Mercy') return true;
+  final until=u['verifiedUntil']??u['verified_until'];
+  if(until is num&&until>DateTime.now().millisecondsSinceEpoch) return true;
+  return u['verified']==true||u['badge']!=null;
+}
 class VerifiedName extends StatelessWidget {
   final String name; final bool badge; final bool pink; final double size;
   const VerifiedName({super.key, required this.name, this.badge=false, this.pink=false, this.size=16});

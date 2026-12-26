@@ -84,7 +84,7 @@ class _SearchScreenState extends State<SearchScreen> {
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               VerifiedName(name:'${u['name'] ?? 'Student'}',size:15,
                 badge:u['verified']==true||u['badge']!=null,
-                pink:['Zenas Ayansipe','MiddleSchools'].contains('${u['name']}')),
+                pink:isPinkBadge('${u['name']}')),
               Text('${u['school'] ?? ''}',style:const TextStyle(
                 color:MsColors.muted,fontSize:12)),
             ])),

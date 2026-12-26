@@ -1,6 +1,22 @@
+def keystorePropertiesFile = rootProject.file('key.properties')
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
 plugins { id 'com.android.application'; id 'kotlin-android'; id 'dev.flutter.flutter-gradle-plugin' }
 android { namespace 'com.middleschools.app'; compileSdk 36
   defaultConfig { applicationId 'com.middleschools.app'; minSdk 24; targetSdk 34; versionCode 1; versionName '0.1.0' }
-  buildTypes { release { signingConfig signingConfigs.debug } }
+  signingConfigs {
+    release {
+      if (keystorePropertiesFile.exists()) {
+        storeFile file(keystoreProperties['storeFile'])
+        storePassword keystoreProperties['storePassword']
+        keyAlias keystoreProperties['keyAlias']
+        keyPassword keystoreProperties['keyPassword']
+        storeType 'PKCS12'
+      }
+    }
+  }
+  buildTypes { release { signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug } }
 }
 flutter { source '../..' }
