@@ -84,7 +84,7 @@ Widget _filterChip(BuildContext c,String label,bool selected,Color dot,VoidCallb
         Container(width:9,height:9,decoration:BoxDecoration(
           color:selected?MsColors.yellow:dot,shape:BoxShape.circle)),
         const SizedBox(width:8),
-        Text(label,style:TextStyle(fontWeight:FontWeight.w800,fontSize:13,
+        Text(label,maxLines:1,style:TextStyle(fontWeight:FontWeight.w800,fontSize:expand?12.5:13,
           color:selected?Colors.white:(dark?Colors.white:MsColors.black))),
       ]))));
 }
@@ -237,7 +237,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
           (v)=>setState(()=>query=v)),
         const SizedBox(height:13),
         Row(children:[
-          for(final f in filters) Expanded(child:_filterChip(c,f,filter==f,
+          for(final f in filters) Expanded(flex:f=='Academic'?4:f=='Sports'||f=='Music'?3:2,child:_filterChip(c,f,filter==f,
             f=='Sports'?MsColors.red:f=='Arts'?MsColors.yellow
               :f=='Music'?MsColors.black:MsColors.green,
             ()=>setState(()=>filter=f),expand:true)),

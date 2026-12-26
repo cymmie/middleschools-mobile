@@ -216,8 +216,8 @@ class ExpoIcons {
   static const workspace_premium_outlined = IconData(60998, fontFamily: 'Ionicons'); // ribbon-outline
   static const workspace_premium_rounded = IconData(60997, fontFamily: 'Ionicons'); // ribbon
   // MaterialCommunityIcons (also @expo/vector-icons): approved
-  // School bottom-nav glyph is a school building, Drama is masks.
-  static const school_building = IconData(984180, fontFamily: 'MaterialCommunityIcons'); // school
-  static const school_building_outline = IconData(987520, fontFamily: 'MaterialCommunityIcons'); // school-outline
+  // Drama masks from MCI; School nav building is Ionicons business.
+  static const school_building = IconData(60103, fontFamily: 'Ionicons'); // business
+  static const school_building_outline = IconData(60104, fontFamily: 'Ionicons'); // business-outline
   static const drama_masks = IconData(986370, fontFamily: 'MaterialCommunityIcons'); // drama-masks
 }
