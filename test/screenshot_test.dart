@@ -19,6 +19,8 @@ import 'package:middleschools/features/search/search_screen.dart';
 import 'package:middleschools/features/create_post/create_post_screen.dart';
 import 'package:middleschools/features/chats/chats_screen.dart';
 import 'package:middleschools/features/feed/feed_screen.dart';
+import 'package:middleschools/host/crypto_keys.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 
 // ---------------------------------------------------------------------------
@@ -40,6 +42,7 @@ import 'package:middleschools/features/feed/feed_screen.dart';
 //                  read, actionable, createdAt)
 //                 POST /api/notifications/read -> {}
 // Avatars stay empty so MsAvatar renders initials, never a network image.
+List<Map<String,dynamic>> _dmMessages=[];
 Map<String, dynamic> _fakePayload(String path) {
   final now = DateTime.now();
   int ago(Duration d) => now.subtract(d).millisecondsSinceEpoch;
@@ -85,6 +88,8 @@ Map<String, dynamic> _fakePayload(String path) {
            'unread': 0, 'lastAt': ago(const Duration(hours: 5))},
         ],
       };
+    case '/api/messages/u1':
+      return {'messages':_dmMessages,'online':true,'typing':true};
     case '/api/clubs':
       return {'clubs': [
         {'id': 'c1', 'name': 'Science Club', 'members': 128,
@@ -354,6 +359,7 @@ void main() {
   // stripes in evidence renders are font artefacts, not layout proof.
   setUpAll(() async {
     HttpOverrides.global = _FakeHttpOverrides();
+    SharedPreferences.setMockInitialValues({});
     final root = Platform.environment['FLUTTER_ROOT'] ?? '';
     Future<void> load(String family, String file) async {
       final f = File('$root/bin/cache/artifacts/material_fonts/$file');
@@ -478,6 +484,43 @@ void main() {
       body: Center(child: MsLogo()),
       bottomNavigationBar: MsBottomNav(selected: 4),
     ));
+  });
+
+  testWidgets('chat-conversation approved design', (tester) async {
+    // Real DmScreen with real encrypted messages (test harness keys
+    // only): white incoming, black outgoing, typing, attach/mic/send.
+    await tester.runAsync(() async {
+      final ks=KeyService.instance;
+      await ks.ensureLocal();
+      final key=await ks.sharedWith(ks.pubJson);
+      final now=DateTime.now();
+      int at(int h,int m)=>DateTime(now.year,now.month,now.day,h,m)
+          .millisecondsSinceEpoch;
+      final rows=<(String,bool,int,int)>[
+        ('Good afternoon Zenas',false,10,12),
+        ('Please, did you copy the Mathematics notes from yesterday? '
+            'I missed the class.',false,10,13),
+        ('Good afternoon Mercy. Yes I did, I finished the exercise '
+            'on page 42 too.',true,10,15),
+        ('Ah, nice! Can you please send me the picture? I was absent, '
+            'I went to Saki market with my mummy.',false,10,16),
+        ('Thank you so much! You are the best',false,10,19),
+        ('Also, Mr. Adeyemi said we should bring our English '
+            'dictionary tomorrow.',false,10,20),
+        ('Yes, I remember. I already packed mine. Are we still '
+            'meeting at the library after school?',true,10,22),
+      ];
+      _dmMessages=[];
+      for(var i=0;i<rows.length;i++){
+        final enc=await ks.encryptText(key,rows[i].$1);
+        _dmMessages.add({'id':'m$i','fromMe':rows[i].$2,
+          'ciphertext':enc['ciphertext'],'iv':enc['iv'],
+          'senderPublicKey':ks.pubJson,'recipientPublicKey':ks.pubJson,
+          'createdAt':at(rows[i].$3,rows[i].$4),'status':'read'});
+      }
+    });
+    await shot(tester,'chat-conversation',
+        const DmScreen(userId:'u1',name:'Mercy',online:true));
   });
 
   for (final e in <String, Widget>{

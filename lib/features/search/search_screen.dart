@@ -87,10 +87,10 @@ class _SearchScreenState extends State<SearchScreen> {
           Text(['All','People','Schools','Clubs'][i],
             style:TextStyle(fontWeight:tab==i?FontWeight.w900:FontWeight.w600,
               color:tab==i?MsColors.black:MsColors.muted,fontSize:13.5)),
-          const SizedBox(height:5),
-          Container(height:2.5,width:36,color:tab==i?MsColors.yellow:Colors.transparent),
+          // Zenas rectification: no underline, no line under the
+          // All/People/Schools/Clubs filter. Selected tab is bold.
+          const SizedBox(height:8),
         ])))]),
-      const Divider(height:1),
       if(loading) const Padding(padding:EdgeInsets.all(20),
         child:Center(child:CircularProgressIndicator(color:MsColors.black))),
       if(error!=null) LoadState(loading:false,error:error,onRetry:()=>run(query)),

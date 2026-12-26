@@ -1002,7 +1002,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ])),
           // No call buttons: MiddleSchools Assistant cannot be called.
         ])),
-        const Divider(height:1),
+        // Zenas rectification: no line under Assistant header,
+        // exactly like approved design.
         Expanded(child:msgs.isEmpty
           ? Align(alignment:Alignment.topCenter,
               child:Padding(padding:const EdgeInsets.fromLTRB(16,18,16,0),

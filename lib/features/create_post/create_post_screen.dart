@@ -195,7 +195,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         const SizedBox(width:8),
         MsIconButton(icon:ExpoIcons.menu_rounded,onTap:()=>Navigator.maybePop(c)),
       ])),
-      const Divider(height:16),
+      // Zenas rectification: header line faint exactly like approved.
+      const Divider(height:16,thickness:0.7,color:Color(0xFFF0EEE7)),
       Row(children:[
         Expanded(child:Text(mode=='story'?'Create Story':mode=='poll'?'Create Poll':'Create Post',
           style:TextStyle(fontSize:30,fontWeight:FontWeight.w900,letterSpacing:-0.8,height:1.05))),
