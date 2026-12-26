@@ -71,11 +71,11 @@ Widget _bookTile(Color color,IconData icon)=>Container(width:46,height:52,
           color:color==MsColors.yellow?MsColors.black:Colors.white)),
       ])),
   ]));
-Widget _filterChip(BuildContext c,String label,bool selected,Color dot,VoidCallback onTap){
+Widget _filterChip(BuildContext c,String label,bool selected,Color dot,VoidCallback onTap,{bool expand=false}){
   final dark=Theme.of(c).brightness==Brightness.dark;
-  return Padding(padding:const EdgeInsets.only(right:8),child:InkWell(
+  return Padding(padding:EdgeInsets.only(right:expand?6:8),child:InkWell(
     onTap:onTap,borderRadius:BorderRadius.circular(14),
-    child:Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:9),
+    child:Container(alignment:expand?Alignment.center:null,padding:EdgeInsets.symmetric(horizontal:expand?4:11,vertical:9),
       decoration:selected
         ? BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(14),
             boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))])
@@ -84,7 +84,7 @@ Widget _filterChip(BuildContext c,String label,bool selected,Color dot,VoidCallb
         Container(width:9,height:9,decoration:BoxDecoration(
           color:selected?MsColors.yellow:dot,shape:BoxShape.circle)),
         const SizedBox(width:8),
-        Text(label,style:TextStyle(fontWeight:FontWeight.w800,fontSize:13.5,
+        Text(label,style:TextStyle(fontWeight:FontWeight.w800,fontSize:13,
           color:selected?Colors.white:(dark?Colors.white:MsColors.black))),
       ]))));
 }
@@ -98,14 +98,15 @@ Widget _searchBox(BuildContext c,String hint,Widget suffix,
       contentPadding:const EdgeInsets.symmetric(horizontal:6,vertical:16),
       border:InputBorder.none,enabledBorder:InputBorder.none,
       focusedBorder:InputBorder.none)));
-Widget _sectionTitle(String text)=>Column(
+Widget _sectionTitle(String text)=>Builder(builder:(c)=>Column(
   crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(text,maxLines:1,style:const TextStyle(fontSize:30,fontWeight:FontWeight.w900,
-      letterSpacing:-1.1,height:1.05)),
+    Text(text,maxLines:1,style:TextStyle(fontSize:30,fontWeight:FontWeight.w900,
+      letterSpacing:-1.1,height:1.05,
+      color:Theme.of(c).brightness==Brightness.dark?Colors.white:MsColors.black)),
     Container(width:54,height:5,margin:const EdgeInsets.only(top:5),
       decoration:BoxDecoration(color:MsColors.yellow,
         borderRadius:BorderRadius.circular(3))),
-  ]);
+  ]));
 
 class GenericListScreen extends StatefulWidget {
   final String title; final String path; final String listKey;
@@ -195,7 +196,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
     final n=name.toLowerCase();
     if(n.contains('science')) return (ExpoIcons.flask,MsColors.yellow);
     if(n.contains('press')) return (ExpoIcons.newspaper_outlined,MsColors.red);
-    if(n.contains('drama')) return (ExpoIcons.theater_comedy_outlined,MsColors.green);
+    if(n.contains('drama')) return (ExpoIcons.drama_masks,MsColors.green);
     if(n.contains('football')||n.contains('sport')) return (ExpoIcons.football,MsColors.yellow);
     if(n.contains('debate')) return (ExpoIcons.chatbubbles,MsColors.red);
     if(n.contains('cultural')) return (ExpoIcons.celebration_outlined,MsColors.green);
@@ -235,12 +236,12 @@ class _ClubsScreenState extends State<ClubsScreen> {
             child:const Icon(ExpoIcons.tune,color:Colors.white,size:21)),
           (v)=>setState(()=>query=v)),
         const SizedBox(height:13),
-        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-          for(final f in filters) _filterChip(c,f,filter==f,
+        Row(children:[
+          for(final f in filters) Expanded(child:_filterChip(c,f,filter==f,
             f=='Sports'?MsColors.red:f=='Arts'?MsColors.yellow
               :f=='Music'?MsColors.black:MsColors.green,
-            ()=>setState(()=>filter=f)),
-        ])),
+            ()=>setState(()=>filter=f),expand:true)),
+        ]),
         const SizedBox(height:16),
         if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
         else if(shown.isEmpty) const Padding(padding:EdgeInsets.all(32),

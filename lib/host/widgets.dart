@@ -120,7 +120,7 @@ class MsBottomNav extends StatelessWidget {
     // (building), people-outline for Class, chatbubble-ellipses
     // with red dot for Chats, person-circle-outline for Profile.
     const items=[(ExpoIcons.home_outlined,ExpoIcons.home,'Home'),
-      (ExpoIcons.school_outlined,ExpoIcons.school,'School'),
+      (ExpoIcons.school_building_outline,ExpoIcons.school_building,'School'),
       (ExpoIcons.people_outline,ExpoIcons.people,'Class'),
       (ExpoIcons.chatbubble_ellipses_outline,ExpoIcons.chat_bubble,'Chats'),
       (ExpoIcons.person_circle_outline,ExpoIcons.person_circle,'Profile')];

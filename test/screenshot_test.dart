@@ -102,6 +102,38 @@ Map<String, dynamic> _fakePayload(String path) {
          'description': 'Innovation & technology', 'my_status': 'approved'},
         {'id': 'c8', 'name': 'Choir', 'members': 58,
          'description': 'Sing, harmonise & perform', 'my_status': ''},
+        {'id': 'cx9', 'name': 'Club 9', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx10', 'name': 'Club 10', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx11', 'name': 'Club 11', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx12', 'name': 'Club 12', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx13', 'name': 'Club 13', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx14', 'name': 'Club 14', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx15', 'name': 'Club 15', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx16', 'name': 'Club 16', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx17', 'name': 'Club 17', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx18', 'name': 'Club 18', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx19', 'name': 'Club 19', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx20', 'name': 'Club 20', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx21', 'name': 'Club 21', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx22', 'name': 'Club 22', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx23', 'name': 'Club 23', 'members': 20,
+         'description': 'School club', 'my_status': ''},
+        {'id': 'cx24', 'name': 'Club 24', 'members': 20,
+         'description': 'School club', 'my_status': ''},
       ]};
     case '/api/events':
       return {'school': 'Saki Secondary School', 'events': [
@@ -300,6 +332,12 @@ void main() {
       final l=FontLoader('Ionicons')..addFont(Future.value(ByteData.view(b.buffer)));
       await l.load();
     }
+    final mci=File('assets/fonts/MaterialCommunityIcons.ttf');
+    if(mci.existsSync()){
+      final b=await mci.readAsBytes();
+      final l=FontLoader('MaterialCommunityIcons')..addFont(Future.value(ByteData.view(b.buffer)));
+      await l.load();
+    }
     final nunito=File('assets/fonts/Nunito.ttf');
     if(nunito.existsSync()){
       final b=await nunito.readAsBytes();
@@ -344,10 +382,11 @@ void main() {
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
             Row(children: [
-              for (final n in ['Your Story', 'Mercy', 'Nathan', 'Segz', 'Hannah'])
+              for (final (n, ring) in [('Your Story', Color(0xFFBDBDBD)),
+                  ('Mercy', MsColors.yellow), ('Nathan', MsColors.red),
+                  ('Segz', MsColors.green), ('Hannah', MsColors.yellow)])
                 Expanded(child: Column(children: [
-MsStoryRing(name: n, size: 62,
-                    ring: const [MsColors.yellow,MsColors.red,MsColors.green][n.length % 3]),
+MsStoryRing(name: n, size: 62, ring: ring),
                   const SizedBox(height: 6),
                   Text(n, style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w600)),
