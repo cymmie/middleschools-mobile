@@ -129,7 +129,7 @@ class MsBottomNav extends StatelessWidget {
     return Container(
       decoration:BoxDecoration(color:dark?const Color(0xFF111111):Colors.white,
         border:Border(top:BorderSide(color:dark?const Color(0xFF2A2A2A):MsColors.line)),
-        boxShadow:dark?const[]:const[BoxShadow(color:Color(0x0D000000),blurRadius:20,offset:Offset(0,-6))]),
+        boxShadow:dark?const[]:const[BoxShadow(color:Color(0x0D000000),blurRadius:20,offset:const Offset(0,-6))]),
       child:SafeArea(top:false,child:SizedBox(height:58,child:Row(children:[
         for(var i=0;i<items.length;i++) Expanded(child:InkWell(
           onTap:(){
@@ -184,14 +184,14 @@ class MsBellButton extends StatelessWidget {
         // drawn three times with sub-pixel offsets so the outline
         // reads bold like approved, never thin. Red dot sits
         // inside the bell top, never outside.
-        icon:Stack(alignment:Alignment.center,children:const[
-          Icon(ExpoIcons.notifications_none),
-          Transform.translate(offset:Offset(0.7,0),
-            child:Icon(ExpoIcons.notifications_none)),
-          Transform.translate(offset:Offset(-0.7,0),
-            child:Icon(ExpoIcons.notifications_none)),
-          Transform.translate(offset:Offset(0,0.7),
-            child:Icon(ExpoIcons.notifications_none)),
+        icon:Stack(alignment:Alignment.center,children:[
+          const Icon(ExpoIcons.notifications_none),
+          Transform.translate(offset:const Offset(0.7,0),
+            child:const Icon(ExpoIcons.notifications_none)),
+          Transform.translate(offset:const Offset(-0.7,0),
+            child:const Icon(ExpoIcons.notifications_none)),
+          Transform.translate(offset:const Offset(0,0.7),
+            child:const Icon(ExpoIcons.notifications_none)),
         ]),onPressed:onTap)),
     Positioned(right:9,top:7,child:Container(width:8,height:8,
       decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
