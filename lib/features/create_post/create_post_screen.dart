@@ -9,13 +9,15 @@ import '../../host/widgets.dart';
 /// backend. Polls are stored as Poll posts; votes are comments
 /// POLL_VOTE:<index> counted on the post card, using real backend.
 class CreatePostScreen extends StatefulWidget {
-  const CreatePostScreen({super.key});
+  final String initialMode;
+  const CreatePostScreen({super.key,this.initialMode='post'});
   @override State<CreatePostScreen> createState()=>_CreatePostScreenState();
 }
 class _CreatePostScreenState extends State<CreatePostScreen> {
   final ctl=TextEditingController(); String scope='home'; bool busy=false;
-  String mode='post'; XFile? media; String? mediaMime;
+  late String mode; XFile? media; String? mediaMime;
   final options=[TextEditingController(),TextEditingController()];
+  @override void initState(){super.initState();mode=widget.initialMode;}
   Future<void> pick(bool video) async {
     final picker=ImagePicker();
     final f=video?await picker.pickVideo(source:ImageSource.gallery)
