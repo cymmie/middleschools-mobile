@@ -382,9 +382,6 @@ class _DmScreenState extends State<DmScreen> {
     await sendPicked(m);
   }
   Future<void> sendPicked(PickedMedia m) async {
-    await sendPicked(m);
-  }
-  Future<void> sendPicked(PickedMedia m) async {
     if(sending) return;
     if(peerPub==null){ if(mounted) snack(context,'This student has not opened encrypted chat yet.'); return; }
     setState(()=>sending=true);
