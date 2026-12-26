@@ -399,7 +399,7 @@ class _FeedScreenState extends State<FeedScreen> {
     return SizedBox(height:96,child:ListView.separated(
       scrollDirection:Axis.horizontal,
       itemCount:stories.length+1,
-      separatorBuilder:(_,__)=>const SizedBox(width:12),
+      separatorBuilder:(_,__)=>const SizedBox(width:10),
       itemBuilder:(_,rawIndex){
         if(rawIndex==0){
           return GestureDetector(
@@ -418,7 +418,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   child:const Icon(ExpoIcons.add,size:15,color:Colors.white))),
               ]),
               const SizedBox(height:7),
-              const SizedBox(width:60,child:Text('Your Story',
+              const SizedBox(width:64,child:Text('Your Story',
                 textAlign:TextAlign.center,maxLines:1,
                 style:TextStyle(fontSize:12,fontWeight:FontWeight.w700))),
             ]));
@@ -434,7 +434,7 @@ class _FeedScreenState extends State<FeedScreen> {
           MsStoryRing(name:'${a['name'] ?? 'S'}',
             imageUrl:'${a['avatar'] ?? ''}',ring:rings[i%3],size:60),
           const SizedBox(height:7),
-          SizedBox(width:60,child:Text(
+          SizedBox(width:62,child:Text(
             '${a['name'] ?? ''}'.trim().split(' ').first,
             maxLines:1,overflow:TextOverflow.ellipsis,
             textAlign:TextAlign.center,

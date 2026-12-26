@@ -729,8 +729,9 @@ class _PremiumScreenState extends State<PremiumScreen> {
       const SizedBox(width:11),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
         mainAxisSize:MainAxisSize.min,children:[
-        Text(title,maxLines:1,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(fontSize:15.5,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.15)),
+        FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+          child:Text(title,maxLines:1,softWrap:false,
+            style:const TextStyle(fontSize:15.5,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.15))),
         const SizedBox(height:2),
         Text(body,maxLines:2,overflow:TextOverflow.ellipsis,
           style:const TextStyle(color:MsColors.muted,height:1.32,fontSize:13)),
