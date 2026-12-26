@@ -3,6 +3,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:timezone/timezone.dart' as tz;
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:android_intent_plus/android_intent.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -666,62 +670,271 @@ class EventsScreen extends StatefulWidget {
   @override State<EventsScreen> createState()=>_EventsScreenState();
 }
 class _EventsScreenState extends State<EventsScreen> {
-  List<dynamic> events=[]; bool loading=true; String? error;
+  List<dynamic> events=[]; bool loading=true; String? error; String school='';
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
     try{ final r=await ApiClient.instance.getJson('/api/events') as Map;
-      events=(r['events'] as List?)??[];
+      events=(r['events'] as List?)??[]; school='${r['school'] ?? ''}';
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
+  /// Anybody can create an event for their own school.
   Future<void> create() async {
     final title=TextEditingController(); final note=TextEditingController();
-    DateTime? when;
+    DateTime? when; TimeOfDay? time;
     final ok=await showDialog<bool>(context:context,builder:(c)=>StatefulBuilder(
-      builder:(c,setD)=>AlertDialog(title:const Text('Add school event'),
+      builder:(c,setD)=>AlertDialog(title:const Text('Create school event'),
         content:Column(mainAxisSize:MainAxisSize.min,children:[
           TextField(controller:title,decoration:const InputDecoration(labelText:'Event title')),
-          TextField(controller:note,decoration:const InputDecoration(labelText:'Note (optional)')),
-          const SizedBox(height:10),
-          OutlinedButton(onPressed:() async {
-            final d=await showDatePicker(context:c,firstDate:DateTime.now(),
-              lastDate:DateTime.now().add(const Duration(days:365)),initialDate:DateTime.now());
-            if(d!=null) setD(()=>when=d);
-          },child:Text(when==null?'Choose date':'${when!.day}/${when!.month}/${when!.year}')),
+          TextField(controller:note,decoration:const InputDecoration(
+            labelText:'Place and note (optional)')),
+          const SizedBox(height:12),
+          Row(children:[
+            Expanded(child:OutlinedButton(onPressed:() async {
+              final d=await showDatePicker(context:c,firstDate:DateTime.now(),
+                lastDate:DateTime.now().add(const Duration(days:365)),
+                initialDate:DateTime.now());
+              if(d!=null) setD(()=>when=d);
+            },child:Text(when==null?'Choose date':'${when!.day}/${when!.month}/${when!.year}'))),
+            const SizedBox(width:8),
+            Expanded(child:OutlinedButton(onPressed:() async {
+              final t=await showTimePicker(context:c,initialTime:TimeOfDay.now());
+              if(t!=null) setD(()=>time=t);
+            },child:Text(time==null?'Choose time':time!.format(c)))),
+          ]),
         ]),
         actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),
-          FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Add event'))])));
+          FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Create event'))])));
     if(ok==true){
       if(title.text.trim().isEmpty||when==null){ snack(context,'Add title and date.'); return; }
+      final at=DateTime(when!.year,when!.month,when!.day,time?.hour??9,time?.minute??0);
       try{ await ApiClient.instance.postJson('/api/events',
         {'title':title.text.trim(),'note':note.text.trim(),
-         'eventAt':when!.millisecondsSinceEpoch});
-        if(mounted) snack(context,'Event added'); load();
+         'eventAt':at.millisecondsSinceEpoch});
+        if(mounted) snack(context,'Event created'); load();
       }catch(e){ if(mounted) snack(context,'$e'); }
     }
   }
-  @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('School Events',style:TextStyle(fontWeight:FontWeight.w800))),
-    floatingActionButton:FloatingActionButton(backgroundColor:MsColors.black,
-      foregroundColor:Colors.white,onPressed:create,child:const Icon(Icons.add)),
-    body: loading||error!=null||events.isEmpty
-      ? LoadState(loading:loading,error:error,onRetry:load,empty:events.isEmpty,emptyText:'No school events yet. Add one.')
-      : RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
-          for(final raw in events) ...[Builder(builder:(_){
-            final e=Map<String,dynamic>.from(raw as Map);
-            final at=e['eventAt'] is num?DateTime.fromMillisecondsSinceEpoch((e['eventAt'] as num).toInt()):null;
-            return Card(child:ListTile(
-              leading:const Icon(Icons.event_outlined,color:MsColors.red),
-              title:Text('${e['title']}',style:const TextStyle(fontWeight:FontWeight.w800)),
-              subtitle:Text('${e['note'] ?? ''}${at!=null?' - ${at.day}/${at.month}/${at.year}':''} - by ${e['addedBy'] ?? ''}'),
-              trailing:IconButton(
-                icon:Icon(e['interested']==true?Icons.star:Icons.star_border,
-                  color:e['interested']==true?MsColors.yellow:null),
-                onPressed:() async {
-                  try{ await ApiClient.instance.postJson('/api/events/${e['id']}/interested'); load(); }
-                  catch(err){ if(c.mounted) snack(c,'$err'); }
-                }),
-            ));}),const SizedBox(height:10)],
-        ])));
+  /// Interested auto-adds to Android calendar and schedules alarm
+  /// reminders 3 days before, 1 day before and same day.
+  Future<void> interested(Map<String,dynamic> e) async {
+    try{
+      final r=await ApiClient.instance.postJson('/api/events/${e['id']}/interested') as Map;
+      final nowInterested=r['interested']==true;
+      if(nowInterested){
+        final at=e['eventAt'] is num
+          ?DateTime.fromMillisecondsSinceEpoch((e['eventAt'] as num).toInt()):null;
+        if(at!=null){
+          await scheduleEventReminders(e,at);
+          await addToAndroidCalendar(e,at);
+        }
+        if(mounted) snack(context,'Interested. Added to calendar with reminders 3 days, 1 day and same day.');
+      }
+      load();
+    }catch(err){ if(mounted) snack(context,'$err'); }
+  }
+  Future<void> addToAndroidCalendar(Map<String,dynamic> e,DateTime at) async {
+    try{
+      final intent=AndroidIntent(
+        action:'android.intent.action.INSERT',
+        type:'vnd.android.cursor.item/event',
+        arguments:{
+          'title':'${e['title']}',
+          'description':'${e['note'] ?? ''} - MiddleSchools School Events',
+          'beginTime':at.millisecondsSinceEpoch,
+          'endTime':at.add(const Duration(hours:2)).millisecondsSinceEpoch,
+          'eventLocation':'${e['note'] ?? school}',
+          'hasAlarm':true,
+          'availability':1,
+        });
+      await intent.launch();
+    }catch(_){}
+  }
+  Future<void> scheduleEventReminders(Map<String,dynamic> e,DateTime at) async {
+    try{
+      tzdata.initializeTimeZones();
+      final lagos=tz.getLocation('Africa/Lagos');
+      final plugin=FlutterLocalNotificationsPlugin();
+      await plugin.initialize(const InitializationSettings(
+        android:AndroidInitializationSettings('@mipmap/ic_launcher')));
+      try{
+        await plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
+        await plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>()?.requestExactAlarmsPermission();
+      }catch(_){}
+      final base=('${e['id']}').hashCode.abs()%100000;
+      final reminders=[
+        (3,at.subtract(const Duration(days:3)),'in 3 days'),
+        (1,at.subtract(const Duration(days:1)),'tomorrow'),
+        (0,DateTime(at.year,at.month,at.day,7),'today'),
+      ];
+      for(var i=0;i<reminders.length;i++){
+        final when=reminders[i].$2;
+        if(when.isBefore(DateTime.now())) continue;
+        await plugin.zonedSchedule(base*10+i,'School event ${reminders[i].$3}',
+          '${e['title']} - ${e['note'] ?? school}',
+          tz.TZDateTime.from(when,lagos),
+          const NotificationDetails(android:AndroidNotificationDetails(
+            'school_events','School Events',
+            channelDescription:'School event reminders 3 days, 1 day and same day',
+            importance:Importance.max,priority:Priority.high)),
+          androidScheduleMode:AndroidScheduleMode.exactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime);
+      }
+    }catch(_){}
+  }
+  String monthName(int m)=>const ['January','February','March','April','May','June',
+    'July','August','September','October','November','December'][m-1];
+  String monthShort(int m)=>monthName(m).substring(0,3).toUpperCase();
+  String clock(DateTime d){
+    final h=d.hour%12==0?12:d.hour%12;
+    return '$h:${d.minute.toString().padLeft(2,'0')} ${d.hour<12?'AM':'PM'}';
+  }
+  @override Widget build(BuildContext c){
+    final now=DateTime.now();
+    final monday=now.subtract(Duration(days:now.weekday-1));
+    final week=[for(var i=0;i<7;i++) monday.add(Duration(days:i))];
+    bool hasEvent(DateTime d)=>events.any((raw){
+      final e=Map<String,dynamic>.from(raw as Map);
+      if(e['eventAt'] is! num) return false;
+      final at=DateTime.fromMillisecondsSinceEpoch((e['eventAt'] as num).toInt());
+      return at.year==d.year&&at.month==d.month&&at.day==d.day;
+    });
+    return Scaffold(
+      bottomNavigationBar:const MsBottomNav(selected:1),
+      floatingActionButton:FloatingActionButton(backgroundColor:MsColors.black,
+        foregroundColor:Colors.white,onPressed:create,
+        tooltip:'Create event',child:const Icon(Icons.add)),
+      body:SafeArea(child:RefreshIndicator(onRefresh:load,
+        child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,84),children:[
+        Row(children:[
+          ClipRRect(borderRadius:BorderRadius.circular(12),
+            child:Image.asset('assets/icon/icon-512.png',width:52,height:52,fit:BoxFit.cover)),
+          const SizedBox(width:12),
+          const Expanded(child:Text('School Events',
+            style:TextStyle(fontSize:32,fontWeight:FontWeight.w900))),
+          IconButton(icon:const Icon(Icons.notifications_none,size:29),
+            onPressed:()=>Navigator.pop(c)),
+        ]),
+        const SizedBox(height:8),
+        Row(children:[const Icon(Icons.location_on,size:19),const SizedBox(width:6),
+          Text('Your school only - ${school.isEmpty?'Saki, Oyo State':school}',
+            style:const TextStyle(color:MsColors.muted,fontSize:16))]),
+        const SizedBox(height:16),
+        Container(padding:const EdgeInsets.all(18),
+          decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22),
+            border:Border.all(color:MsColors.line)),
+          child:Column(children:[
+            Row(children:[
+              Text(monthName(now.month),
+                style:const TextStyle(fontSize:22,fontWeight:FontWeight.w900)),
+              const Spacer(),
+              Text('${now.year}',style:const TextStyle(color:MsColors.muted,fontSize:17)),
+              const Icon(Icons.chevron_right,color:MsColors.muted),
+            ]),
+            const SizedBox(height:16),
+            Row(children:[for(final d in week) Expanded(child:Column(children:[
+              Text(const ['MON','TUE','WED','THU','FRI','SAT','SUN'][d.weekday-1],
+                style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w700,fontSize:12)),
+              const SizedBox(height:8),
+              Container(width:46,height:46,alignment:Alignment.center,
+                decoration:BoxDecoration(shape:BoxShape.circle,
+                  color:d.day==now.day&&d.month==now.month?MsColors.black:Colors.transparent),
+                child:Text('${d.day}',style:TextStyle(fontSize:20,fontWeight:FontWeight.w800,
+                  color:d.day==now.day&&d.month==now.month?Colors.white:MsColors.black))),
+              const SizedBox(height:5),
+              if(hasEvent(d)) Container(width:8,height:8,
+                decoration:const BoxDecoration(color:MsColors.green,shape:BoxShape.circle))
+              else const SizedBox(height:8),
+            ]))]),
+          ])),
+        const SizedBox(height:22),
+        const Row(children:[
+          Expanded(child:Text('Upcoming in your school',
+            style:TextStyle(fontSize:23,fontWeight:FontWeight.w900))),
+          Text('See all',style:TextStyle(fontWeight:FontWeight.w700)),
+          Icon(Icons.chevron_right),
+        ]),
+        const SizedBox(height:14),
+        if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
+        else if(events.isEmpty) const Padding(padding:EdgeInsets.all(28),
+          child:Text('No school events yet. Anybody can create one with +.',
+            textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted,fontSize:16)))
+        else for(var i=0;i<events.length;i++) ...[
+          Builder(builder:(_){
+            final e=Map<String,dynamic>.from(events[i] as Map);
+            final at=e['eventAt'] is num
+              ?DateTime.fromMillisecondsSinceEpoch((e['eventAt'] as num).toInt()):null;
+            final isInterested=e['interested']==true;
+            final cols=[MsColors.yellow,MsColors.green,MsColors.red];
+            final col=cols[i%cols.length];
+            return Container(padding:const EdgeInsets.all(16),
+              decoration:BoxDecoration(color:Colors.white,
+                borderRadius:BorderRadius.circular(22),
+                border:Border.all(color:MsColors.line)),
+              child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Container(width:78,height:88,alignment:Alignment.center,
+                  decoration:BoxDecoration(color:col.withValues(alpha:0.28),
+                    borderRadius:BorderRadius.circular(18)),
+                  child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                    Text(at==null?'--':'${at.day}'.padLeft(2,'0'),
+                      style:const TextStyle(fontSize:32,fontWeight:FontWeight.w900,height:1)),
+                    Text(at==null?'':monthShort(at.month),
+                      style:const TextStyle(fontWeight:FontWeight.w900)),
+                  ])),
+                const SizedBox(width:16),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text('${e['title']}',
+                    style:const TextStyle(fontSize:21,fontWeight:FontWeight.w900,height:1.15)),
+                  const SizedBox(height:8),
+                  Row(children:[const Icon(Icons.schedule,size:18),const SizedBox(width:7),
+                    Expanded(child:Text('${at==null?'':clock(at)}'
+                      '${'${e['note'] ?? ''}'.isNotEmpty?' - ${e['note']}':''}',
+                      style:const TextStyle(fontSize:15)))]),
+                  const SizedBox(height:5),
+                  Row(children:[const Icon(Icons.people_outline,size:18),const SizedBox(width:7),
+                    Text('by ${e['addedBy'] ?? ''}',
+                      style:const TextStyle(color:MsColors.muted))]),
+                  const SizedBox(height:14),
+                  Row(children:[
+                    Expanded(child:isInterested
+                      ? FilledButton.icon(
+                          style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+                            foregroundColor:Colors.white,
+                            padding:const EdgeInsets.symmetric(vertical:13),
+                            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
+                          onPressed:()=>interested(e),
+                          icon:const Icon(Icons.check,size:19),
+                          label:const Text('Interested',style:TextStyle(fontWeight:FontWeight.w900)))
+                      : OutlinedButton(
+                          style:OutlinedButton.styleFrom(foregroundColor:MsColors.black,
+                            padding:const EdgeInsets.symmetric(vertical:13),
+                            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
+                          onPressed:()=>interested(e),
+                          child:const Text('Interested',style:TextStyle(fontWeight:FontWeight.w900)))),
+                    const SizedBox(width:10),
+                    Expanded(child:Container(
+                      padding:const EdgeInsets.symmetric(vertical:12),
+                      decoration:BoxDecoration(
+                        color:isInterested?const Color(0xFFFFF0C2):MsColors.grey,
+                        borderRadius:BorderRadius.circular(24)),
+                      child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+                        Icon(isInterested?Icons.notifications_active:Icons.notifications_none,
+                          size:19,color:isInterested?MsColors.black:MsColors.muted),
+                        const SizedBox(width:7),
+                        Text(isInterested?'Reminder on':'Remind me',
+                          style:TextStyle(fontWeight:FontWeight.w800,
+                            color:isInterested?MsColors.black:MsColors.muted)),
+                      ]))),
+                  ]),
+                ])),
+              ]));
+          }),
+          const SizedBox(height:14),
+        ],
+      ]))));
+  }
 }
