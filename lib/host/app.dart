@@ -183,7 +183,7 @@ class _HostShellState extends State<HostShell> {
                 onPressed:()=>scaffoldKey.currentState?.openDrawer())))
           else ...[
             if(index==0) ...[MsIconButton(icon:Icons.search_rounded,
-              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const SearchScreen()))),
+              onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const SearchScreen()))),
               const SizedBox(width:10)],
             MsBellButton(onTap:()=>Navigator.push(c,MaterialPageRoute(
               builder:(_)=>const NotificationsScreen()))),
