@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -16,12 +18,265 @@ import 'package:middleschools/features/search/search_screen.dart';
 import 'package:middleschools/features/create_post/create_post_screen.dart';
 import 'package:middleschools/features/chats/chats_screen.dart';
 
+
+// ---------------------------------------------------------------------------
+// Test-only fake HTTP. The app itself has no mock data: in CI there is no
+// signed-in session, so real requests returned 400 and evidence goldens
+// showed "Request failed" instead of the approved content layout. These
+// payloads mirror the exact endpoint paths and keys each screen reads:
+//   chats         GET /api/chats/list    -> dm[], groups[]
+//                 (id, name, avatar, online, lastMessage, unread, lastAt)
+//   clubs         GET /api/clubs         -> clubs[]
+//                 (id, name, description, members, my_status)
+//   events        GET /api/events        -> school, events[]
+//                 (id, title, note, eventAt, interestedCount, interested)
+//   friends       GET /api/friends       -> incoming[], friends[]
+//                 GET /api/discover      -> users[]
+//                 (id, name, avatar, school, mutual, online, friendStatus)
+//   notifications GET /api/notifications -> notifications[]
+//                 (kind, text, actor{name,school,class_level,avatar},
+//                  read, actionable, createdAt)
+//                 POST /api/notifications/read -> {}
+// Avatars stay empty so MsAvatar renders initials, never a network image.
+Map<String, dynamic> _fakePayload(String path) {
+  final now = DateTime.now();
+  int ago(Duration d) => now.subtract(d).millisecondsSinceEpoch;
+  int inDays(int d, int hour) =>
+      DateTime(now.year, now.month, now.day + d, hour).millisecondsSinceEpoch;
+  Map<String, dynamic> person(String id, String name,
+          {bool online = false, int mutual = 0}) =>
+      {'id': id, 'name': name, 'avatar': '', 'online': online,
+       'school': 'Saki Secondary School', 'class_level': 'SS2',
+       'mutual': mutual, 'friendStatus': 'none'};
+    Map<String, dynamic> note(String kind, String text, String actor,
+            {bool read = false, bool actionable = false, int mins = 20}) =>
+        {'kind': kind, 'text': text, 'read': read,
+         'actionable': actionable, 'createdAt': ago(Duration(minutes: mins)),
+         'actor': {'id': 'n-$actor', 'name': actor, 'avatar': '',
+           'school': 'Saki Secondary School', 'class_level': 'SS2'}};
+  switch (path) {
+    case '/api/chats/list':
+      return {
+        'dm': [
+          {...person('u1', 'Mercy Ogunyinka', online: true),
+           'lastMessage': 'See you at debate practice after school',
+           'unread': 2, 'lastAt': ago(const Duration(minutes: 12))},
+          {...person('u2', 'Nathan Adeyemi', online: true),
+           'lastMessage': 'I sent the Mathematics notes',
+           'unread': 0, 'lastAt': ago(const Duration(hours: 1))},
+          {...person('u3', 'Segz Bello'),
+           'lastMessage': 'Our team won the match today',
+           'unread': 5, 'lastAt': ago(const Duration(hours: 3))},
+          {...person('u4', 'Hannah Yusuf'),
+           'lastMessage': 'Please share the Chemistry summary',
+           'unread': 0, 'lastAt': ago(const Duration(days: 1))},
+          {...person('u5', 'Tobi Adebayo'),
+           'lastMessage': 'WAEC timetable is out',
+           'unread': 0, 'lastAt': ago(const Duration(days: 2))},
+        ],
+        'groups': [
+          {'id': 'g1', 'name': 'SS2 Science Class', 'avatar': '',
+           'memberCount': 42, 'lastMessage': 'Physics practical is tomorrow',
+           'unread': 3, 'lastAt': ago(const Duration(minutes: 40))},
+          {'id': 'g2', 'name': 'Debate Society', 'avatar': '',
+           'memberCount': 18, 'lastMessage': 'Next topic: social media',
+           'unread': 0, 'lastAt': ago(const Duration(hours: 5))},
+        ],
+      };
+    case '/api/clubs':
+      return {'clubs': [
+        {'id': 'c1', 'name': 'Science Club', 'members': 64,
+         'description': 'Experiments and discovery', 'my_status': 'approved'},
+        {'id': 'c2', 'name': 'Press Club', 'members': 38,
+         'description': 'School news and writing', 'my_status': ''},
+        {'id': 'c3', 'name': 'Drama Society', 'members': 45,
+         'description': 'Stage plays and acting', 'my_status': 'pending'},
+        {'id': 'c4', 'name': 'Football Team', 'members': 30,
+         'description': 'Training every Friday', 'my_status': ''},
+        {'id': 'c5', 'name': 'Debate Society', 'members': 52,
+         'description': 'Speak with confidence', 'my_status': 'approved'},
+        {'id': 'c6', 'name': 'Choir', 'members': 27,
+         'description': 'Sing together weekly', 'my_status': ''},
+      ]};
+    case '/api/events':
+      return {'school': 'Saki Secondary School', 'events': [
+        {'id': 'e1', 'title': 'Inter-house Sports Day',
+         'note': 'School field', 'eventAt': inDays(2, 9),
+         'interestedCount': 128, 'interested': true},
+        {'id': 'e2', 'title': 'WAEC Revision Seminar',
+         'note': 'Main hall', 'eventAt': inDays(5, 10),
+         'interestedCount': 86, 'interested': false},
+        {'id': 'e3', 'title': 'Cultural Day Celebration',
+         'note': 'Assembly ground', 'eventAt': inDays(9, 11),
+         'interestedCount': 203, 'interested': false},
+      ]};
+    case '/api/friends':
+      return {
+        'incoming': [person('u6', 'Aisha Bello', online: true, mutual: 4),
+                     person('u7', 'David Okafor', mutual: 2)],
+        'friends': [person('u1', 'Mercy Ogunyinka', online: true),
+                    person('u2', 'Nathan Adeyemi')],
+        'suggested': [person('u8', 'Funmi Adeleke', mutual: 6)],
+      };
+    case '/api/discover':
+      return {'users': [
+        person('u8', 'Funmi Adeleke', online: true, mutual: 6),
+        person('u9', 'Ibrahim Musa', mutual: 3),
+        person('u10', 'Grace Eze', mutual: 1),
+      ]};
+    case '/api/notifications':
+      return {'notifications': [
+        note('friend_request', 'Aisha Bello sent you a friend request',
+            'Aisha Bello', actionable: true, mins: 8),
+        note('like', 'Mercy Ogunyinka liked your post', 'Mercy Ogunyinka',
+            mins: 32),
+        note('comment', 'Nathan Adeyemi commented on your post',
+            'Nathan Adeyemi', mins: 95),
+        note('school_event', 'Inter-house Sports Day is coming up',
+            'MiddleSchools', read: true, mins: 60 * 26),
+      ]};
+    case '/api/giveaway':
+      return {'myPoints': 45, 'myRank': 3, 'inDraw': true, 'board': [
+        for (var i = 0; i < 5; i++)
+          {'rank': i + 1, 'avatar': '', 'points': 60 - i * 7,
+           'name': ['Nathan Adeyemi', 'Mercy Ogunyinka', 'Segz Bello',
+                    'Hannah Yusuf', 'Tobi Adebayo'][i],
+           'class_level': 'SS2', 'school': 'Saki Secondary School'},
+      ]};
+    case '/api/communities':
+      return {
+        'school': {'name': 'Saki Secondary School', 'memberCount': 640},
+        'class': {'name': 'SS2 Science', 'memberCount': 42},
+      };
+    case '/api/me':
+      return {'user': person('me', 'Student')};
+    case '/api/invite':
+      return {'link': 'https://middleschools.pages.dev/invite/student'};
+    default:
+      return <String, dynamic>{};
+  }
+}
+
+mixin _FakeNoSuch {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+class _FakeHeaders with _FakeNoSuch implements HttpHeaders {
+  final _values = <String, List<String>>{};
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) =>
+      _values[name.toLowerCase()] = ['$value'];
+  @override
+  void add(String name, Object value, {bool preserveHeaderCase = false}) =>
+      _values.putIfAbsent(name.toLowerCase(), () => []).add('$value');
+  @override
+  void forEach(void Function(String name, List<String> values) action) =>
+      _values.forEach(action);
+  @override
+  List<String>? operator [](String name) => _values[name.toLowerCase()];
+  @override
+  String? value(String name) => _values[name.toLowerCase()]?.first;
+}
+
+class _FakeResponse extends Stream<List<int>>
+    with _FakeNoSuch
+    implements HttpClientResponse {
+  _FakeResponse(String path)
+      : _bytes = utf8.encode(jsonEncode(_fakePayload(path)));
+  final List<int> _bytes;
+  @override
+  int get statusCode => 200;
+  @override
+  int get contentLength => _bytes.length;
+  @override
+  HttpHeaders get headers => _FakeHeaders()
+    ..set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
+  @override
+  bool get isRedirect => false;
+  @override
+  bool get persistentConnection => false;
+  @override
+  String get reasonPhrase => 'OK';
+  @override
+  List<RedirectInfo> get redirects => const [];
+  @override
+  HttpClientResponseCompressionState get compressionState =>
+      HttpClientResponseCompressionState.notCompressed;
+  @override
+  StreamSubscription<List<int>> listen(void Function(List<int>)? onData,
+          {Function? onError, void Function()? onDone, bool? cancelOnError}) =>
+      Stream<List<int>>.fromIterable([_bytes]).listen(onData,
+          onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+}
+
+class _FakeRequest with _FakeNoSuch implements HttpClientRequest {
+  _FakeRequest(this.method, this.uri);
+  @override
+  final String method;
+  @override
+  final Uri uri;
+  @override
+  HttpHeaders headers = _FakeHeaders();
+  @override
+  bool followRedirects = true;
+  @override
+  int maxRedirects = 5;
+  @override
+  int contentLength = -1;
+  @override
+  bool persistentConnection = true;
+  @override
+  bool bufferOutput = true;
+  @override
+  Encoding encoding = utf8;
+  @override
+  void add(List<int> data) {}
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) {}
+  @override
+  Future<void> addStream(Stream<List<int>> stream) async {
+    await for (final _ in stream) {}
+  }
+  @override
+  Future<HttpClientResponse> close() async => _FakeResponse(uri.path);
+  @override
+  Future<void> flush() async {}
+  @override
+  Future<void> get done async {}
+  @override
+  void write(Object? object) {}
+  @override
+  void writeAll(Iterable<dynamic> objects, [String separator = '']) {}
+  @override
+  void writeCharCode(int charCode) {}
+  @override
+  void writeln([Object? object = '']) {}
+}
+
+class _FakeHttpClient with _FakeNoSuch implements HttpClient {
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async =>
+      _FakeRequest(method, url);
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _FakeRequest('GET', url);
+  @override
+  void close({bool force = false}) {}
+}
+
+class _FakeHttpOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => _FakeHttpClient();
+}
+
 // Renders approved-design surfaces at phone size. CI runs this with
 // --update-goldens and publishes the PNGs as UI evidence.
 void main() {
   // Test font (Ahem) is far wider than Roboto on phones; overflow
   // stripes in evidence renders are font artefacts, not layout proof.
   setUpAll(() async {
+    HttpOverrides.global = _FakeHttpOverrides();
     final root = Platform.environment['FLUTTER_ROOT'] ?? '';
     Future<void> load(String family, String file) async {
       final f = File('$root/bin/cache/artifacts/material_fonts/$file');
@@ -55,7 +310,14 @@ void main() {
       theme: msTheme(Brightness.light),
       home: child,
     ));
+    // MsLogo is an asset image: precache it (real async) so goldens
+    // show the exact logo instead of an empty tile, then settle.
+    final ctx = tester.element(find.byType(MaterialApp));
+    await tester.runAsync(() => precacheImage(
+        const AssetImage('assets/icon/icon-512.png'), ctx));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump();
     // Drain Ahem-font overflow exceptions; golden still renders.
     while (tester.takeException() != null) {}
     await expectLater(find.byType(MaterialApp),

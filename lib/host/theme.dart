@@ -28,7 +28,7 @@ ThemeData msTheme(Brightness b) {
       surface: dark ? const Color(0xFF111111) : MsColors.cream,
       onSurface: dark ? MsColors.white : MsColors.black);
   return ThemeData(useMaterial3:true, brightness:b, colorScheme:scheme,
-    fontFamily:'Nunito',
+    fontFamily:'Nunito',fontFamilyFallback:const ['Roboto','Noto Sans'],
     textTheme: TextTheme(
       headlineLarge:TextStyle(fontSize:32,fontWeight:FontWeight.w900,letterSpacing:-0.8,height:1.08,color:dark?Colors.white:MsColors.black),
       headlineMedium:TextStyle(fontSize:26,fontWeight:FontWeight.w900,letterSpacing:-0.6,height:1.12,color:dark?Colors.white:MsColors.black),
@@ -51,7 +51,7 @@ ThemeData msTheme(Brightness b) {
       foregroundColor: dark ? Colors.black : Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       padding: const EdgeInsets.symmetric(vertical:15,horizontal:20),
-      textStyle: const TextStyle(fontFamily:'Nunito',fontSize:15,fontWeight:FontWeight.w900))),
+      textStyle: const TextStyle(fontFamily:'Nunito',fontFamilyFallback:const ['Roboto','Noto Sans'],fontSize:15,fontWeight:FontWeight.w900))),
     inputDecorationTheme: InputDecorationTheme(filled:true,
       fillColor: dark ? const Color(0xFF1E1E1E) : Colors.white,
       contentPadding: const EdgeInsets.symmetric(horizontal:16,vertical:16),

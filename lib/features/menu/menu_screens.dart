@@ -50,22 +50,23 @@ Widget _artTile(IconData icon,Color color,{double w=80,double h=70,double iconSi
         decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(3)))),
       Center(child:Icon(icon,size:iconSize,color:MsColors.black)),
     ]));
-Widget _bookTile(Color color,IconData icon)=>Container(width:76,height:88,
+/// Compact book tile for the approved ~72px Notes rows.
+Widget _bookTile(Color color,IconData icon)=>Container(width:46,height:52,
   clipBehavior:Clip.antiAlias,
   decoration:BoxDecoration(color:color.withValues(alpha:0.16),
-    borderRadius:BorderRadius.circular(16)),
+    borderRadius:BorderRadius.circular(12)),
   child:Stack(alignment:Alignment.center,children:[
-    Positioned(right:-14,top:-16,child:Container(width:46,height:46,
+    Positioned(right:-10,top:-12,child:Container(width:32,height:32,
       decoration:BoxDecoration(color:color.withValues(alpha:0.28),shape:BoxShape.circle))),
-    Container(width:46,height:60,
-      decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(7),
-        boxShadow:const[BoxShadow(color:Color(0x22000000),blurRadius:8,offset:Offset(0,4))]),
+    Container(width:29,height:39,
+      decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(5),
+        boxShadow:const[BoxShadow(color:Color(0x22000000),blurRadius:6,offset:Offset(0,3))]),
       child:Stack(children:[
-        Positioned(left:5,top:0,bottom:0,child:Container(width:3,
+        Positioned(left:3,top:0,bottom:0,child:Container(width:2,
           color:Colors.white.withValues(alpha:0.55))),
-        Positioned(right:8,top:0,child:Container(width:9,height:18,
+        Positioned(right:5,top:0,child:Container(width:6,height:12,
           color:color==MsColors.black?MsColors.yellow:MsColors.black)),
-        Center(child:Icon(icon,size:26,
+        Center(child:Icon(icon,size:17,
           color:color==MsColors.yellow?MsColors.black:Colors.white)),
       ])),
   ]));
@@ -373,10 +374,10 @@ class _NotesScreenState extends State<NotesScreen> {
         const Padding(padding:EdgeInsets.only(left:43,top:2),
           child:Text('Learn  \u2022  Share  \u2022  Grow',
             style:TextStyle(color:MsColors.muted,fontSize:13,fontWeight:FontWeight.w600))),
-        const SizedBox(height:18),
+        const SizedBox(height:12),
         Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
           const Expanded(child:Text('Notes Library',
-            style:TextStyle(fontSize:35,fontWeight:FontWeight.w900,letterSpacing:-1))),
+            style:TextStyle(fontSize:32,fontWeight:FontWeight.w900,letterSpacing:-1))),
           Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:9),
             decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
               borderRadius:BorderRadius.circular(24),
@@ -393,13 +394,13 @@ class _NotesScreenState extends State<NotesScreen> {
         const SizedBox(height:7),
         const Text('Download and read quality notes for every subject.',
           style:TextStyle(color:MsColors.muted,fontSize:15.5)),
-        const SizedBox(height:16),
+        const SizedBox(height:12),
         _searchBox(c,'Search notes and subjects',
           Container(margin:const EdgeInsets.all(6),width:44,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle),
             child:const Icon(Icons.tune,size:21,color:MsColors.black)),
           (v)=>setState(()=>query=v)),
-        const SizedBox(height:13),
+        const SizedBox(height:10),
         SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
           for(final f in filters) Padding(padding:const EdgeInsets.only(right:8),
             child:InkWell(onTap:()=>setState(()=>filter=f),
@@ -416,7 +417,7 @@ class _NotesScreenState extends State<NotesScreen> {
                     color:filter==f?Colors.white:null)),
                 ])))),
         ])),
-        const SizedBox(height:16),
+        const SizedBox(height:12),
         if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
         else if(shown.isEmpty) const Padding(padding:EdgeInsets.all(32),
           child:Text('No notes match yet.',textAlign:TextAlign.center,
@@ -426,56 +427,66 @@ class _NotesScreenState extends State<NotesScreen> {
             final subject='${n['subject']}';
             final col=colorOf(subject);
             final exams=(n['exams'] as List).map((e)=>'$e').toList();
-            return MsCard(padding:const EdgeInsets.all(14),child:
-              Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            // Approved compact row (~72px): small book tile, subject
+            // plus exam/years meta, star/download, green Read pill.
+            return MsCard(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
+              radius:18,child:
+              Row(children:[
                 _bookTile(col,iconOf(subject)),
-                const SizedBox(width:14),
-                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Expanded(child:Text(subject,maxLines:2,overflow:TextOverflow.ellipsis,
-                      style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900,
-                        letterSpacing:-0.3,height:1.15))),
+                const SizedBox(width:11),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+                  mainAxisSize:MainAxisSize.min,children:[
+                  Text(subject,maxLines:1,overflow:TextOverflow.ellipsis,
+                    style:const TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,
+                      letterSpacing:-0.3,height:1.15)),
+                  const SizedBox(height:5),
+                  Wrap(spacing:5,runSpacing:4,children:[
+                    for(final e in exams) Container(
+                      padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),
+                      decoration:BoxDecoration(color:col.withValues(alpha:0.18),
+                        borderRadius:BorderRadius.circular(7)),
+                      child:Text(e,style:TextStyle(fontSize:11,fontWeight:FontWeight.w900,
+                        color:col==MsColors.yellow?const Color(0xFF8A6100):col))),
+                    if('${n['years']}'.isNotEmpty) Container(
+                      padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),
+                      decoration:BoxDecoration(color:MsColors.grey,
+                        borderRadius:BorderRadius.circular(7)),
+                      child:Text('${n['years']}',maxLines:1,overflow:TextOverflow.ellipsis,
+                        style:const TextStyle(
+                        fontSize:11,fontWeight:FontWeight.w800,color:MsColors.muted))),
+                  ]),
+                ])),
+                const SizedBox(width:8),
+                Column(crossAxisAlignment:CrossAxisAlignment.end,
+                  mainAxisSize:MainAxisSize.min,children:[
+                  Row(mainAxisSize:MainAxisSize.min,children:[
                     InkWell(onTap:()=>setState(()=>
                       starred.contains(subject)?starred.remove(subject):starred.add(subject)),
                       customBorder:const CircleBorder(),
-                      child:Padding(padding:const EdgeInsets.all(4),
+                      child:Padding(padding:const EdgeInsets.all(2),
                         child:Icon(starred.contains(subject)?Icons.star_rounded:Icons.star_border_rounded,
-                          color:MsColors.yellow,size:26))),
-                    const SizedBox(width:4),
+                          color:MsColors.yellow,size:21))),
+                    const SizedBox(width:3),
                     InkWell(onTap:()=>open(n),customBorder:const CircleBorder(),
-                      child:Container(width:40,height:40,
-                        decoration:msCardDecoration(c,radius:20),
-                        child:const Icon(Icons.file_download_outlined,size:21))),
+                      child:Container(width:27,height:27,
+                        decoration:msCardDecoration(c,radius:15),
+                        child:const Icon(Icons.file_download_outlined,size:17))),
                   ]),
-                  const SizedBox(height:8),
-                  Wrap(spacing:6,runSpacing:6,children:[
-                    for(final e in exams) Container(
-                      padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
-                      decoration:BoxDecoration(color:col.withValues(alpha:0.18),
-                        borderRadius:BorderRadius.circular(8)),
-                      child:Text(e,style:TextStyle(fontSize:12,fontWeight:FontWeight.w900,
-                        color:col==MsColors.yellow?const Color(0xFF8A6100):col))),
-                    if('${n['years']}'.isNotEmpty) Container(
-                      padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
-                      decoration:BoxDecoration(color:MsColors.grey,
-                        borderRadius:BorderRadius.circular(8)),
-                      child:Text('${n['years']}',style:const TextStyle(
-                        fontSize:12,fontWeight:FontWeight.w800,color:MsColors.muted))),
-                  ]),
-                  const SizedBox(height:12),
-                  Align(alignment:Alignment.centerRight,child:FilledButton(
+                  const SizedBox(height:4),
+                  FilledButton(
                     style:FilledButton.styleFrom(backgroundColor:const Color(0xFF159947),
-                      foregroundColor:Colors.white,
-                      padding:const EdgeInsets.symmetric(horizontal:24,vertical:11),
-                      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
+                      foregroundColor:Colors.white,minimumSize:Size.zero,
+                      tapTargetSize:MaterialTapTargetSize.shrinkWrap,
+                      padding:const EdgeInsets.symmetric(horizontal:15,vertical:5),
+                      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20))),
                     onPressed:()=>open(n),
                     child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                      Text('Read',style:TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
-                      SizedBox(width:7),Icon(Icons.arrow_forward_rounded,size:18)]))),
-                ])),
+                      Text('Read',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)),
+                      SizedBox(width:5),Icon(Icons.arrow_forward_rounded,size:15)])),
+                ]),
               ]));
           }),
-          const SizedBox(height:12),
+          const SizedBox(height:9),
         ],
       ])));
   }
@@ -615,18 +626,24 @@ class _PremiumScreenState extends State<PremiumScreen> {
         :'Payment not confirmed yet. If you paid, wait a moment and check again.');
     }catch(e){ setState(()=>status='$e'); }
   }
+  // Approved compact row: small icon tile, title plus sub, trailing art,
+  // so all five features and the CTA fit one phone screen.
   Widget feature(IconData icon,Color tint,String title,String body,Widget trailing)=>
-    MsCard(padding:const EdgeInsets.all(16),child:Row(children:[
-      Container(width:60,height:60,
+    MsCard(padding:const EdgeInsets.symmetric(horizontal:13,vertical:9),
+      radius:18,child:Row(children:[
+      Container(width:44,height:44,
         decoration:BoxDecoration(color:tint.withValues(alpha:0.18),shape:BoxShape.circle),
-        child:Icon(icon,size:31,color:tint==const Color(0xFF1D9BF0)?tint:MsColors.black)),
-      const SizedBox(width:14),
-      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(title,style:const TextStyle(fontSize:17.5,fontWeight:FontWeight.w900,letterSpacing:-0.3)),
-        const SizedBox(height:4),
-        Text(body,style:const TextStyle(color:MsColors.muted,height:1.38,fontSize:13.5)),
+        child:Icon(icon,size:23,color:tint==const Color(0xFF1D9BF0)?tint:MsColors.black)),
+      const SizedBox(width:11),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+        mainAxisSize:MainAxisSize.min,children:[
+        Text(title,maxLines:1,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(fontSize:15,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.15)),
+        const SizedBox(height:2),
+        Text(body,maxLines:2,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(color:MsColors.muted,height:1.28,fontSize:12)),
       ])),
-      const SizedBox(width:10),trailing,
+      const SizedBox(width:8),trailing,
     ]));
   @override Widget build(BuildContext c){
     final me=ApiClient.instance.user??{};
@@ -634,7 +651,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
     bottomNavigationBar:const MsBottomNav(selected:4),
     body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
       MsSectionHeader(action:_bell(c)),
-      const SizedBox(height:16),
+      const SizedBox(height:12),
       Container(clipBehavior:Clip.antiAlias,
         decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),
           gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
@@ -651,22 +668,22 @@ class _PremiumScreenState extends State<PremiumScreen> {
             color:MsColors.yellow.withValues(alpha:0.9),size:20)),
           Positioned(right:104,top:132,child:Container(width:7,height:7,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle))),
-          Positioned(right:18,bottom:34,child:Container(
+          Positioned(right:14,bottom:22,child:Container(
             decoration:const BoxDecoration(shape:BoxShape.circle,
               boxShadow:[BoxShadow(color:Color(0x66FFC531),blurRadius:34,spreadRadius:4)]),
-            child:const Icon(Icons.workspace_premium_rounded,color:MsColors.yellow,size:92))),
-          Padding(padding:const EdgeInsets.all(20),
+            child:const Icon(Icons.workspace_premium_rounded,color:MsColors.yellow,size:64))),
+          Padding(padding:const EdgeInsets.fromLTRB(17,15,17,15),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Container(width:76,height:76,
-                decoration:BoxDecoration(borderRadius:BorderRadius.circular(21),
+              Container(width:56,height:56,
+                decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),
                   border:Border.all(color:MsColors.yellow,width:2),
                   boxShadow:const[BoxShadow(color:Color(0x55FFC531),blurRadius:18,offset:Offset(0,6))]),
-                child:ClipRRect(borderRadius:BorderRadius.circular(19),
+                child:ClipRRect(borderRadius:BorderRadius.circular(14),
                   child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
-              const SizedBox(width:16),
+              const SizedBox(width:13),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:5),
+                Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:3),
                   decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),
                     border:Border.all(color:MsColors.yellow)),
                   child:const Row(mainAxisSize:MainAxisSize.min,children:[
@@ -674,91 +691,91 @@ class _PremiumScreenState extends State<PremiumScreen> {
                     SizedBox(width:5),
                     Text('PREMIUM',style:TextStyle(color:MsColors.yellow,
                       fontWeight:FontWeight.w900,fontSize:12,letterSpacing:1.4))])),
-                const SizedBox(height:11),
+                const SizedBox(height:7),
                 const Text('MiddleSchools',maxLines:1,softWrap:false,
-                  style:TextStyle(color:Colors.white,fontSize:26,
+                  style:TextStyle(color:Colors.white,fontSize:22,
                     fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5)),
                 const Text('Premium',style:TextStyle(color:MsColors.yellow,
-                  fontSize:26,fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5)),
+                  fontSize:22,fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5)),
               ])),
             ]),
-            const SizedBox(height:16),
-            const SizedBox(width:220,child:Text(
+            const SizedBox(height:10),
+            const SizedBox(width:230,child:Text(
               'Unlock more ways to learn, connect and stand out.',
-              style:TextStyle(color:Colors.white70,fontSize:16,height:1.4))),
-            const SizedBox(height:22),
+              style:TextStyle(color:Colors.white70,fontSize:14.5,height:1.32))),
+            const SizedBox(height:12),
             Row(children:[
-              Container(width:4,height:42,decoration:BoxDecoration(
+              Container(width:4,height:34,decoration:BoxDecoration(
                 color:MsColors.yellow,borderRadius:BorderRadius.circular(2))),
               const SizedBox(width:12),
               const Text('\u20a61,000',style:TextStyle(color:Colors.white,
-                fontSize:36,fontWeight:FontWeight.w900,letterSpacing:-0.8)),
-              const Text(' / 30 days',style:TextStyle(color:Colors.white70,fontSize:17)),
+                fontSize:29,fontWeight:FontWeight.w900,letterSpacing:-0.8)),
+              const Text(' / 30 days',style:TextStyle(color:Colors.white70,fontSize:15)),
             ]),
           ])),
         ])),
-      const SizedBox(height:16),
+      const SizedBox(height:8),
       feature(Icons.verified,const Color(0xFF1D9BF0),'Blue verification badge',
         "Get a blue checkmark next to your name so classmates and teachers know it's you.",
-        Container(padding:const EdgeInsets.fromLTRB(5,5,12,5),
+        Container(padding:const EdgeInsets.fromLTRB(4,4,9,4),
           decoration:msCardDecoration(c,radius:24),
           child:Row(mainAxisSize:MainAxisSize.min,children:[
             MsAvatar(name:ApiClient.instance.myName,
-              imageUrl:'${me['avatar'] ?? ''}',radius:17),
-            const SizedBox(width:7),
-            ConstrainedBox(constraints:const BoxConstraints(maxWidth:64),
+              imageUrl:'${me['avatar'] ?? ''}',radius:13),
+            const SizedBox(width:5),
+            ConstrainedBox(constraints:const BoxConstraints(maxWidth:46),
               child:Text(ApiClient.instance.myName.split(' ').first,
                 maxLines:1,overflow:TextOverflow.ellipsis,
-                style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13))),
+                style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12))),
             const SizedBox(width:4),
-            const Icon(Icons.verified,color:Color(0xFF1D9BF0),size:17),
+            const Icon(Icons.verified,color:Color(0xFF1D9BF0),size:15),
           ]))),
-      const SizedBox(height:12),
+      const SizedBox(height:8),
       feature(Icons.video_call_outlined,MsColors.yellow,'Premium voice and video calls',
         'Crystal-clear voice and video calls with friends and classmates.',
         Row(mainAxisSize:MainAxisSize.min,children:[
-          Container(width:52,height:42,alignment:Alignment.center,
+          Container(width:37,height:33,alignment:Alignment.center,
             decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
-              borderRadius:BorderRadius.circular(14)),
-            child:const Icon(Icons.call_rounded,size:24,color:MsColors.black)),
+              borderRadius:BorderRadius.circular(11)),
+            child:const Icon(Icons.call_rounded,size:19,color:MsColors.black)),
           Container(width:7,height:7,margin:const EdgeInsets.symmetric(horizontal:6),
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle)),
-          Container(width:52,height:42,alignment:Alignment.center,
+          Container(width:37,height:33,alignment:Alignment.center,
             decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
-              borderRadius:BorderRadius.circular(14)),
-            child:const Icon(Icons.videocam_rounded,size:26,color:MsColors.black)),
+              borderRadius:BorderRadius.circular(11)),
+            child:const Icon(Icons.videocam_rounded,size:20,color:MsColors.black)),
         ])),
-      const SizedBox(height:12),
+      const SizedBox(height:8),
       feature(Icons.emoji_emotions_outlined,MsColors.red,'Premium stickers',
         'Exclusive colourful sticker packs for chats and moments.',
-        const SizedBox(width:92,height:58,child:Stack(children:[
-          Positioned(left:0,top:2,child:Icon(Icons.star_rounded,color:MsColors.yellow,size:42)),
-          Positioned(right:24,top:0,child:Icon(Icons.thumb_up_rounded,color:MsColors.green,size:34)),
-          Positioned(right:0,top:6,child:Icon(Icons.favorite_rounded,color:MsColors.red,size:34)),
-          Positioned(left:34,bottom:0,child:Icon(Icons.celebration_rounded,
-            color:Color(0xFF8B5CF6),size:30)),
+        const SizedBox(width:66,height:42,child:Stack(children:[
+          Positioned(left:0,top:1,child:Icon(Icons.star_rounded,color:MsColors.yellow,size:31)),
+          Positioned(right:17,top:0,child:Icon(Icons.thumb_up_rounded,color:MsColors.green,size:25)),
+          Positioned(right:0,top:4,child:Icon(Icons.favorite_rounded,color:MsColors.red,size:25)),
+          Positioned(left:24,bottom:0,child:Icon(Icons.celebration_rounded,
+            color:Color(0xFF8B5CF6),size:22)),
         ]))),
-      const SizedBox(height:12),
+      const SizedBox(height:8),
       feature(Icons.person_outline,MsColors.green,'Animated profile picture',
         'Make your profile move with GIFs and animated avatars.',
-        SizedBox(width:76,height:66,child:Stack(alignment:Alignment.center,children:[
+        SizedBox(width:54,height:48,child:Stack(alignment:Alignment.center,children:[
           MsStoryRing(name:ApiClient.instance.myName,
-            imageUrl:'${me['avatar'] ?? ''}',ring:MsColors.green,size:62),
-          Positioned(right:0,bottom:0,child:Container(width:26,height:26,
+            imageUrl:'${me['avatar'] ?? ''}',ring:MsColors.green,size:45),
+          Positioned(right:0,bottom:0,child:Container(width:20,height:20,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle),
-            child:const Icon(Icons.play_arrow_rounded,size:17,color:MsColors.black))),
+            child:const Icon(Icons.play_arrow_rounded,size:13,color:MsColors.black))),
         ]))),
-      const SizedBox(height:12),
+      const SizedBox(height:8),
       feature(Icons.palette_outlined,MsColors.yellow,'Premium profile themes',
         'Personalise your profile with exclusive colours and styles.',
         Row(mainAxisSize:MainAxisSize.min,children:[
           for(final col in [MsColors.black,MsColors.yellow,MsColors.red,MsColors.green])
-            Container(width:30,height:30,margin:const EdgeInsets.only(left:3),
+            Container(width:21,height:21,margin:const EdgeInsets.only(left:2),
               decoration:BoxDecoration(color:col,shape:BoxShape.circle,
                 border:Border.all(color:Colors.white,width:2.5),
                 boxShadow:const[BoxShadow(color:Color(0x1A000000),blurRadius:6,offset:Offset(0,2))]))])),
-      const SizedBox(height:20),
-      SizedBox(height:60,child:FilledButton(
+      const SizedBox(height:13),
+      SizedBox(height:54,child:FilledButton(
         style:FilledButton.styleFrom(backgroundColor:MsColors.black,
           foregroundColor:Colors.white,padding:EdgeInsets.zero,
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(30))),
@@ -773,12 +790,12 @@ class _PremiumScreenState extends State<PremiumScreen> {
               Text(' - \u20a61,000 / 30 days',
                 style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
             ]))),
-      const SizedBox(height:12),
-      SizedBox(height:50,child:OutlinedButton(onPressed:check,
+      const SizedBox(height:9),
+      SizedBox(height:46,child:OutlinedButton(onPressed:check,
         style:OutlinedButton.styleFrom(side:const BorderSide(color:MsColors.line),
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(25))),
         child:const Text('Check payment',style:TextStyle(fontWeight:FontWeight.w900)))),
-      const SizedBox(height:14),
+      const SizedBox(height:10),
       const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
         Icon(Icons.lock_outline,size:16,color:MsColors.muted),SizedBox(width:6),
         Text('Pay securely. Cancel anytime.',style:TextStyle(color:MsColors.muted))]),
