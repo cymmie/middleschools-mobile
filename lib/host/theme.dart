@@ -1,6 +1,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+/// Shell tab requested from a pushed section's bottom navigation.
+/// 0 Home, 1 School, 2 Class, 3 Chats, 4 Profile (Friends is inside
+/// Profile, never a bottom tab).
+final shellTab = ValueNotifier<int>(0);
 class MsColors {
   static const black = Color(0xFF0B0B0B);
   static const white = Colors.white;

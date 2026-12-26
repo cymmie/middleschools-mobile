@@ -659,39 +659,154 @@ class _AssistantScreenState extends State<AssistantScreen> {
     await saveCache();
     if(mounted) setState(()=>busy=false);
   }
+  Future<void> sendPrompt(String prompt) async {
+    ctl.text=prompt; await send();
+  }
+  String clock(dynamic ms){
+    final t=ms is num?ms.toInt():0;
+    if(t==0) return '';
+    final d=DateTime.fromMillisecondsSinceEpoch(t);
+    final h=d.hour%12==0?12:d.hour%12;
+    return '$h:${d.minute.toString().padLeft(2,'0')} ${d.hour<12?'AM':'PM'}';
+  }
   @override Widget build(BuildContext c){
     return Scaffold(
-      appBar:AppBar(title:const Text('Assistant',style:TextStyle(fontWeight:FontWeight.w800))),
-      body:Column(children:[
+      bottomNavigationBar:const MsBottomNav(selected:3),
+      body:SafeArea(child:Column(children:[
+        Padding(padding:const EdgeInsets.fromLTRB(8,10,8,8),child:Row(children:[
+          IconButton(icon:const Icon(Icons.arrow_back_ios_new,size:22),
+            onPressed:()=>Navigator.pop(c)),
+          ClipRRect(borderRadius:BorderRadius.circular(12),
+            child:Image.asset('assets/icon/icon-512.png',width:50,height:50,fit:BoxFit.cover)),
+          const SizedBox(width:12),
+          const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('MiddleSchools Assistant',
+              style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),
+            Row(children:[Icon(Icons.circle,size:9,color:MsColors.green),SizedBox(width:6),
+              Text('Schoolwork help - private to you',
+                style:TextStyle(color:MsColors.muted,fontSize:14))]),
+          ])),
+          IconButton(icon:const Icon(Icons.more_vert,size:28),
+            onPressed:()=>showActionSheet(c,[
+              (Icons.delete_outline,'Clear local cache',() async {
+                final prefs=await SharedPreferences.getInstance();
+                await prefs.remove(cacheKey);
+                if(mounted) setState(()=>msgs.clear());
+              }),
+            ])),
+          // No call buttons: MiddleSchools Assistant cannot be called.
+        ])),
+        const Divider(height:1),
         Expanded(child:msgs.isEmpty
           ? const Center(child:Padding(padding:EdgeInsets.all(24),child:Text(
-              'Ask a schoolwork question. Assistant explains step by step.',
-              textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted))))
-          : ListView(padding:const EdgeInsets.all(16),children:[
-              for(final m in msgs)
-                Align(
-                  alignment:m['own']==true?Alignment.centerRight:Alignment.centerLeft,
-                  child:Container(
-                    margin:const EdgeInsets.only(bottom:10),
-                    padding:const EdgeInsets.all(12),
-                    constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.82),
-                    decoration:BoxDecoration(
-                      color:m['own']==true?MsColors.black:MsColors.grey,
-                      borderRadius:BorderRadius.circular(16)),
-                    child:mediaBubble(c,'${m['text']}',m['own']==true),
-                  ),
-                ),
+              'Ask a schoolwork question. MiddleSchools Assistant explains step by step.',
+              textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted,fontSize:16))))
+          : ListView(padding:const EdgeInsets.fromLTRB(16,12,16,8),children:[
+              Center(child:Container(
+                padding:const EdgeInsets.symmetric(horizontal:16,vertical:6),
+                decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(16)),
+                child:const Text('Today',style:TextStyle(color:MsColors.muted,fontWeight:FontWeight.w700)))),
+              const SizedBox(height:14),
+              for(final m in msgs) ...[
+                if(m['own']==true)
+                  Align(alignment:Alignment.centerRight,child:Column(
+                    crossAxisAlignment:CrossAxisAlignment.end,children:[
+                    Container(
+                      padding:const EdgeInsets.all(16),
+                      constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.82),
+                      decoration:BoxDecoration(color:MsColors.black,
+                        borderRadius:BorderRadius.circular(20)),
+                      child:mediaBubble(c,'${m['text']}',true)),
+                    const SizedBox(height:4),
+                    Row(mainAxisSize:MainAxisSize.min,children:[
+                      Text(clock(m['at']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
+                      const SizedBox(width:4),
+                      const Icon(Icons.done_all,size:16,color:MsColors.green)]),
+                  ]))
+                else
+                  Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                    ClipRRect(borderRadius:BorderRadius.circular(10),
+                      child:Image.asset('assets/icon/icon-512.png',width:42,height:42,fit:BoxFit.cover)),
+                    const SizedBox(width:10),
+                    Expanded(child:Container(
+                      padding:const EdgeInsets.all(16),
+                      decoration:BoxDecoration(color:Colors.white,
+                        borderRadius:BorderRadius.circular(18),
+                        border:Border(left:BorderSide(color:MsColors.green,width:4),
+                          top:BorderSide(color:MsColors.line),
+                          right:BorderSide(color:MsColors.line),
+                          bottom:BorderSide(color:MsColors.line))),
+                      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                        const Text('MiddleSchools Assistant',
+                          style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+                        const SizedBox(height:8),
+                        mediaBubble(c,'${m['text']}',false),
+                        const SizedBox(height:10),
+                        Row(children:[
+                          InkWell(onTap:()=>copyText(c,'${m['text']}'),
+                            child:const Icon(Icons.copy_outlined,size:20,color:MsColors.muted)),
+                          const SizedBox(width:18),
+                          const Icon(Icons.thumb_up_outlined,size:20,color:MsColors.muted),
+                          const SizedBox(width:18),
+                          const Icon(Icons.thumb_down_outlined,size:20,color:MsColors.muted),
+                          const Spacer(),
+                          Text(clock(m['at']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
+                        ]),
+                      ]))),
+                  ]),
+                const SizedBox(height:14),
+              ],
             ])),
         if(busy) const LinearProgressIndicator(color:MsColors.yellow),
-        SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
-          attachButton(c,sendMedia),
+        Padding(padding:const EdgeInsets.fromLTRB(16,8,16,0),
+          child:Wrap(spacing:10,runSpacing:10,children:[
+            for(final chip in [
+              (Icons.calculate_outlined,'Help with Maths','Help me with this Maths question step by step: '),
+              (Icons.menu_book_outlined,'Explain a topic','Explain this topic for my class: '),
+              (Icons.help_outline,'Quiz me','Quiz me on this subject, one question at a time: '),
+              (Icons.description_outlined,'Summarise my notes','Summarise these notes for revision: '),
+            ])
+              OutlinedButton.icon(
+                style:OutlinedButton.styleFrom(foregroundColor:MsColors.black,
+                  side:const BorderSide(color:MsColors.line),
+                  shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16)),
+                  padding:const EdgeInsets.symmetric(horizontal:16,vertical:12)),
+                onPressed:busy?null:(){
+                  ctl.text=chip.$3;
+                  ctl.selection=TextSelection.collapsed(offset:ctl.text.length);
+                },
+                icon:Icon(chip.$1,size:20),label:Text(chip.$2,
+                  style:const TextStyle(fontWeight:FontWeight.w700))),
+          ])),
+        Container(margin:const EdgeInsets.fromLTRB(16,12,16,0),
+          padding:const EdgeInsets.all(14),
+          decoration:BoxDecoration(color:const Color(0xFFFFF6DC),
+            borderRadius:BorderRadius.circular(16),
+            border:Border.all(color:const Color(0xFFF3DF9E))),
+          child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Icon(Icons.shield_outlined,size:24),SizedBox(width:10),
+            Expanded(child:Text(
+              'Note: This chat is saved in local cache on your phone only and clears automatically. For schoolwork only.',
+              style:TextStyle(height:1.4,fontSize:15)))])),
+        SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,12),
+          child:Row(children:[
           Expanded(child:TextField(controller:ctl,
-            decoration:const InputDecoration(hintText:'Ask Assistant'),
+            decoration:InputDecoration(hintText:'Ask about your schoolwork...',
+              filled:true,fillColor:Colors.white,
+              border:OutlineInputBorder(borderRadius:BorderRadius.circular(28),
+                borderSide:const BorderSide(color:MsColors.line)),
+              enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(28),
+                borderSide:const BorderSide(color:MsColors.line)),
+              suffixIcon:IconButton(icon:const Icon(Icons.attach_file),
+                tooltip:'Attach picture, video or file',onPressed:busy?null:sendMedia)),
             onSubmitted:(_)=>send())),
-          const SizedBox(width:8),
-          FilledButton(onPressed:busy?null:send,child:const Text('Send')),
+          const SizedBox(width:10),
+          InkWell(onTap:busy?null:send,customBorder:const CircleBorder(),
+            child:Container(width:56,height:56,
+              decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle),
+              child:const Icon(Icons.send,size:26,color:MsColors.black))),
         ]))),
-      ]),
+      ])),
     );
   }
 }

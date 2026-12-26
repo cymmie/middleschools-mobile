@@ -132,7 +132,7 @@ class _HostShellState extends State<HostShell> {
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.5',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.6',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -154,7 +154,9 @@ class _HostShellState extends State<HostShell> {
     lastRootBack=now;
     snack(context,'Press back again to exit');
   }
+  void _onShellTab(){ if(mounted) setState(()=>index=shellTab.value); }
   @override void initState(){ super.initState();
+    shellTab.addListener(_onShellTab);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try{ await KeyService.instance.ensureLocal(); }catch(_){}
       try{ await Outbox.flush(); }catch(_){}
@@ -162,7 +164,7 @@ class _HostShellState extends State<HostShell> {
       if(mounted) PushCalls.startIncomingPoll(context);
     });
   }
-  @override void dispose(){ PushCalls.stop(); super.dispose(); }
+  @override void dispose(){ shellTab.removeListener(_onShellTab); PushCalls.stop(); super.dispose(); }
   @override Widget build(BuildContext c)=>PopScope(
     canPop:false,onPopInvokedWithResult:(didPop,result)=>handleRootBack(didPop),
     child:Scaffold(
@@ -192,7 +194,7 @@ class _HostShellState extends State<HostShell> {
         },child:const Icon(Icons.add)):null,
       bottomNavigationBar:NavigationBar(
         selectedIndex:index,
-        onDestinationSelected:(v)=>setState(()=>index=v),
+        onDestinationSelected:(v){ shellTab.value=v; setState(()=>index=v); },
         destinations:const [
           NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'Home'),
           NavigationDestination(icon:Icon(Icons.school_outlined),selectedIcon:Icon(Icons.school),label:'School'),

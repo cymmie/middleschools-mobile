@@ -78,3 +78,36 @@ String timeAgo(dynamic ms) {
   if (d.inHours < 24) return '${d.inHours}h';
   return '${d.inDays}d';
 }
+
+/// Bottom navigation shown on pushed approved sections, exact order
+/// Home, School, Class, Chats, Profile. Tapping returns to the shell
+/// on that tab; Friends lives inside Profile.
+class MsBottomNav extends StatelessWidget {
+  final int selected;
+  const MsBottomNav({super.key, required this.selected});
+  @override Widget build(BuildContext c) => NavigationBar(
+    selectedIndex: selected,
+    onDestinationSelected: (v) {
+      shellTab.value = v;
+      Navigator.of(c).popUntil((r) => r.isFirst);
+    },
+    destinations: const [
+      NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+      NavigationDestination(icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: 'School'),
+      NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Class'),
+      NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Chats'),
+      NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+    ],
+  );
+}
+
+/// Approved section header: exact logo, MiddleSchools, optional action.
+class MsSectionHeader extends StatelessWidget {
+  final Widget? action;
+  const MsSectionHeader({super.key, this.action});
+  @override Widget build(BuildContext c) => Row(children: [
+    const MsLogo(),
+    const Spacer(),
+    if (action != null) action!,
+  ]);
+}

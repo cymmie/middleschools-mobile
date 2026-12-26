@@ -55,6 +55,8 @@ class ClubsScreen extends StatefulWidget {
 }
 class _ClubsScreenState extends State<ClubsScreen> {
   List<dynamic> clubs=[]; bool loading=true; String? error;
+  String query=''; String filter='All';
+  static const filters=['All','Academic','Sports','Arts','Music'];
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
@@ -63,30 +65,129 @@ class _ClubsScreenState extends State<ClubsScreen> {
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
-  @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('Groups and Clubs',style:TextStyle(fontWeight:FontWeight.w800))),
-    body: loading||error!=null||clubs.isEmpty
-      ? LoadState(loading:loading,error:error,onRetry:load,empty:clubs.isEmpty,emptyText:'No clubs yet.')
-      : ListView(padding:const EdgeInsets.all(16),children:[
-          for(final raw in clubs) ...[
-            Builder(builder:(_){ final club=Map<String,dynamic>.from(raw as Map);
-              final status='${club['my_status'] ?? ''}';
-              return Card(child:ListTile(
-                leading:const CircleAvatar(backgroundColor:MsColors.black,child:Icon(Icons.groups,color:Colors.white)),
-                title:Text('${club['name']}',style:const TextStyle(fontWeight:FontWeight.w800)),
-                subtitle:Text('${club['description'] ?? ''} - ${club['members'] ?? 0} members'),
-                trailing: status=='approved'
-                  ? const Text('Joined',style:TextStyle(color:MsColors.green,fontWeight:FontWeight.w800))
-                  : status=='pending'
-                    ? const Text('Pending',style:TextStyle(color:MsColors.muted,fontWeight:FontWeight.w700))
-                    : FilledButton(onPressed:() async {
-                        try{ await ApiClient.instance.postJson('/api/clubs/${club['id']}/join');
-                          if(c.mounted) snack(c,'Join request sent'); load();
-                        }catch(e){ if(c.mounted) snack(c,'$e'); }
-                      },child:const Text('Join')),
-              ));}),
-            const SizedBox(height:10)],
-        ]));
+  String categoryOf(String name){
+    final n=name.toLowerCase();
+    if(RegExp(r'football|sport|athletic|basketball|volleyball').hasMatch(n)) return 'Sports';
+    if(RegExp(r'drama|art|cultural|dance|press|debate').hasMatch(n)) return 'Arts';
+    if(RegExp(r'choir|music|band').hasMatch(n)) return 'Music';
+    return 'Academic';
+  }
+  (IconData,Color) iconOf(String name){
+    final n=name.toLowerCase();
+    if(n.contains('science')) return (Icons.science_outlined,MsColors.yellow);
+    if(n.contains('press')) return (Icons.newspaper_outlined,MsColors.red);
+    if(n.contains('drama')) return (Icons.theater_comedy_outlined,MsColors.green);
+    if(n.contains('football')||n.contains('sport')) return (Icons.sports_soccer,MsColors.yellow);
+    if(n.contains('debate')) return (Icons.forum_outlined,MsColors.red);
+    if(n.contains('cultural')) return (Icons.celebration_outlined,MsColors.green);
+    if(n.contains('choir')||n.contains('music')) return (Icons.music_note,MsColors.red);
+    if(n.contains('jets')||n.contains('tech')||n.contains('coding')) return (Icons.settings_outlined,MsColors.yellow);
+    return (Icons.groups_outlined,MsColors.green);
+  }
+  @override Widget build(BuildContext c){
+    final shown=[for(final raw in clubs) if(raw is Map)
+      Map<String,dynamic>.from(raw)].where((club){
+        final name='${club['name'] ?? ''}';
+        return (filter=='All'||categoryOf(name)==filter)
+          && name.toLowerCase().contains(query.toLowerCase());
+      }).toList();
+    return Scaffold(
+      bottomNavigationBar:const MsBottomNav(selected:1),
+      body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,20),children:[
+        MsSectionHeader(action:IconButton(icon:const Icon(Icons.notifications_none,size:28),
+          onPressed:()=>Navigator.pop(c))),
+        const SizedBox(height:14),
+        const Text('Clubs and Societies',
+          style:TextStyle(fontSize:32,fontWeight:FontWeight.w900)),
+        Container(width:56,height:5,margin:const EdgeInsets.only(top:4,bottom:10),
+          decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(3))),
+        const Text('Find your people. Join a club today.',style:TextStyle(fontSize:16)),
+        const SizedBox(height:6),
+        Row(children:[const Icon(Icons.circle,size:10,color:MsColors.green),
+          const SizedBox(width:6),
+          Text('${clubs.length} clubs at your school',
+            style:const TextStyle(fontWeight:FontWeight.w700))]),
+        const SizedBox(height:14),
+        TextField(decoration:InputDecoration(hintText:'Search clubs',
+          prefixIcon:const Icon(Icons.search),
+          suffixIcon:Container(margin:const EdgeInsets.all(6),
+            decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(10)),
+            child:const Icon(Icons.tune,color:Colors.white,size:20)),
+          filled:true,fillColor:Colors.white,
+          border:OutlineInputBorder(borderRadius:BorderRadius.circular(16),
+            borderSide:const BorderSide(color:MsColors.line)),
+          enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(16),
+            borderSide:const BorderSide(color:MsColors.line))),
+          onChanged:(v)=>setState(()=>query=v)),
+        const SizedBox(height:12),
+        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+          for(final f in filters) Padding(padding:const EdgeInsets.only(right:8),
+            child:ChoiceChip(label:Text(f,style:TextStyle(fontWeight:FontWeight.w700,
+                color:filter==f?MsColors.yellow:MsColors.black)),
+              selected:filter==f,showCheckmark:false,selectedColor:MsColors.black,
+              backgroundColor:Colors.white,side:const BorderSide(color:MsColors.line),
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12)),
+              onSelected:(_)=>setState(()=>filter=f))),
+        ])),
+        const SizedBox(height:16),
+        if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
+        else if(shown.isEmpty) const Padding(padding:EdgeInsets.all(32),
+          child:Text('No clubs match yet.',textAlign:TextAlign.center,
+            style:TextStyle(color:MsColors.muted)))
+        else GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
+          gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:0.82),
+          itemCount:shown.length,
+          itemBuilder:(_,i){
+            final club=shown[i];
+            final status='${club['my_status'] ?? ''}';
+            final ic=iconOf('${club['name'] ?? ''}');
+            return Container(padding:const EdgeInsets.all(12),
+              decoration:BoxDecoration(color:Colors.white,
+                borderRadius:BorderRadius.circular(18),
+                border:Border.all(color:MsColors.line)),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Container(width:64,height:56,
+                  decoration:BoxDecoration(color:ic.$2.withValues(alpha:0.18),
+                    borderRadius:BorderRadius.circular(14)),
+                  child:Icon(ic.$1,size:34,color:MsColors.black)),
+                const SizedBox(height:10),
+                Text('${club['name']}',maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+                Text('${club['description'] ?? ''}',maxLines:2,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(color:MsColors.muted,fontSize:13)),
+                const SizedBox(height:6),
+                Row(children:[const Icon(Icons.people_outline,size:16,color:MsColors.muted),
+                  const SizedBox(width:4),
+                  Text('${club['members'] ?? 0} members',
+                    style:const TextStyle(color:MsColors.muted,fontSize:13))]),
+                const Spacer(),
+                SizedBox(width:double.infinity,child:
+                  status=='approved'
+                    ? Container(padding:const EdgeInsets.symmetric(vertical:10),
+                        decoration:BoxDecoration(color:const Color(0xFFDFF5E5),
+                          borderRadius:BorderRadius.circular(12)),
+                        child:const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+                          Icon(Icons.check_circle_outline,size:17,color:MsColors.green),
+                          SizedBox(width:6),
+                          Text('Joined',style:TextStyle(color:MsColors.green,fontWeight:FontWeight.w800))]))
+                    : status=='pending'
+                      ? Container(padding:const EdgeInsets.symmetric(vertical:10),
+                          decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(12)),
+                          child:const Center(child:Text('Pending',style:TextStyle(fontWeight:FontWeight.w800))))
+                      : FilledButton(
+                          style:FilledButton.styleFrom(backgroundColor:MsColors.yellow,
+                            foregroundColor:MsColors.black,
+                            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))),
+                          onPressed:() async {
+                            try{ await ApiClient.instance.postJson('/api/clubs/${club['id']}/join');
+                              if(c.mounted) snack(c,'Join request sent'); load();
+                            }catch(e){ if(c.mounted) snack(c,'$e'); }
+                          },child:const Text('Join',style:TextStyle(fontWeight:FontWeight.w900)))),
+              ]));
+          }),
+      ])));
+  }
 }
 
 class NotesScreen extends StatefulWidget {
@@ -95,6 +196,9 @@ class NotesScreen extends StatefulWidget {
 }
 class _NotesScreenState extends State<NotesScreen> {
   Map<String,dynamic> data={}; bool loading=true; String? error;
+  String query=''; String filter='All';
+  static const filters=['All','WAEC','NECO','JAMB'];
+  final Set<String> starred={};
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
@@ -103,30 +207,138 @@ class _NotesScreenState extends State<NotesScreen> {
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
-  @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('Notes Library',style:TextStyle(fontWeight:FontWeight.w800))),
-    body: loading||error!=null||data.isEmpty
-      ? LoadState(loading:loading,error:error,onRetry:load,empty:data.isEmpty,emptyText:'Notes are loading from MiddleSchools.')
-      : ListView(padding:const EdgeInsets.all(16),children:[
-          for(final exam in data.entries) ...[
-            SectionTitle(title:exam.key),
-            if(exam.value is Map)
-              for(final subject in (exam.value as Map).entries) ...[
-                Builder(builder:(_){
-                  final v=subject.value is Map ? Map<String,dynamic>.from(subject.value as Map) : {};
-                  return Card(child:ListTile(
-                    leading:const Icon(Icons.menu_book_outlined,color:MsColors.green),
-                    title:Text('${subject.key}',style:const TextStyle(fontWeight:FontWeight.w800)),
-                    subtitle:Text('${v['years'] ?? ''}'),
-                    trailing:const Icon(Icons.open_in_new),
-                    onTap:() async {
-                      final uri=Uri.tryParse('${v['url'] ?? ''}');
-                      if(uri!=null && await canLaunchUrl(uri)) await launchUrl(uri,mode:LaunchMode.externalApplication);
-                      else if(c.mounted) snack(c,'Download link unavailable');
-                    },
-                  ));}),
-                const SizedBox(height:10)],
-          ]]));
+  List<Map<String,dynamic>> get notes {
+    final bySubject=<String,Map<String,dynamic>>{};
+    for(final exam in data.entries){
+      if(exam.value is! Map) continue;
+      for(final subject in (exam.value as Map).entries){
+        final v=subject.value is Map?Map<String,dynamic>.from(subject.value as Map):{};
+        final row=bySubject.putIfAbsent('${subject.key}',()=>{'subject':'${subject.key}',
+          'exams':<String>[],'url':'${v['url'] ?? ''}','years':'${v['years'] ?? ''}'});
+        (row['exams'] as List<String>).add(exam.key);
+        if('${row['url']}'.isEmpty) row['url']='${v['url'] ?? ''}';
+      }
+    }
+    return bySubject.values.where((n)=>
+      (filter=='All'||(n['exams'] as List).contains(filter))
+      && '${n['subject']}'.toLowerCase().contains(query.toLowerCase())).toList();
+  }
+  int get totalNotes {
+    var n=0;
+    for(final exam in data.values){ if(exam is Map) n+=exam.length; }
+    return n;
+  }
+  Future<void> open(Map<String,dynamic> n) async {
+    final uri=Uri.tryParse('${n['url'] ?? ''}');
+    if(uri!=null && uri.hasScheme && await canLaunchUrl(uri)){
+      await launchUrl(uri,mode:LaunchMode.externalApplication);
+    } else if(mounted) snack(context,'Download link unavailable');
+  }
+  Color colorOf(String subject){
+    const cols=[MsColors.yellow,MsColors.red,MsColors.green,MsColors.black];
+    return cols[subject.hashCode.abs()%cols.length];
+  }
+  @override Widget build(BuildContext c){
+    final shown=notes;
+    return Scaffold(
+      bottomNavigationBar:const MsBottomNav(selected:0),
+      body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,20),children:[
+        MsSectionHeader(action:Row(mainAxisSize:MainAxisSize.min,children:[
+          IconButton(icon:const Icon(Icons.bookmark_border,size:27),onPressed:()=>Navigator.pop(c)),
+          IconButton(icon:const Icon(Icons.notifications_none,size:27),onPressed:()=>Navigator.pop(c)),
+        ])),
+        const Text('Learn - Share - Grow',style:TextStyle(color:MsColors.muted)),
+        const SizedBox(height:16),
+        Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
+          const Expanded(child:Text('Notes Library',
+            style:TextStyle(fontSize:34,fontWeight:FontWeight.w900))),
+          Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
+            decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
+              borderRadius:BorderRadius.circular(24)),
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              const Icon(Icons.menu_book_outlined,size:18),const SizedBox(width:6),
+              Text('$totalNotes Notes',style:const TextStyle(fontWeight:FontWeight.w800))])),
+        ]),
+        const SizedBox(height:6),
+        const Text('Download and read quality notes for every subject.',
+          style:TextStyle(color:MsColors.muted,fontSize:15)),
+        const SizedBox(height:14),
+        TextField(decoration:InputDecoration(hintText:'Search notes and subjects',
+          prefixIcon:const Icon(Icons.search),
+          suffixIcon:Container(margin:const EdgeInsets.all(6),
+            decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle),
+            child:const Icon(Icons.tune,size:20)),
+          filled:true,fillColor:Colors.white,
+          border:OutlineInputBorder(borderRadius:BorderRadius.circular(28),
+            borderSide:const BorderSide(color:MsColors.line)),
+          enabledBorder:OutlineInputBorder(borderRadius:BorderRadius.circular(28),
+            borderSide:const BorderSide(color:MsColors.line))),
+          onChanged:(v)=>setState(()=>query=v)),
+        const SizedBox(height:12),
+        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+          for(final f in filters) Padding(padding:const EdgeInsets.only(right:8),
+            child:ChoiceChip(label:Text(f,style:TextStyle(fontWeight:FontWeight.w800,
+                color:filter==f?Colors.white:MsColors.black)),
+              selected:filter==f,showCheckmark:false,selectedColor:MsColors.black,
+              backgroundColor:Colors.white,side:const BorderSide(color:MsColors.line),
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24)),
+              onSelected:(_)=>setState(()=>filter=f))),
+        ])),
+        const SizedBox(height:16),
+        if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
+        else if(shown.isEmpty) const Padding(padding:EdgeInsets.all(32),
+          child:Text('No notes match yet.',textAlign:TextAlign.center,
+            style:TextStyle(color:MsColors.muted)))
+        else for(final n in shown) ...[
+          Builder(builder:(_){
+            final subject='${n['subject']}';
+            final col=colorOf(subject);
+            final exams=(n['exams'] as List).join(' - ');
+            return Container(padding:const EdgeInsets.all(14),
+              decoration:BoxDecoration(color:Colors.white,
+                borderRadius:BorderRadius.circular(20),
+                border:Border.all(color:MsColors.line)),
+              child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Container(width:72,height:84,
+                  decoration:BoxDecoration(color:col.withValues(alpha:0.16),
+                    borderRadius:BorderRadius.circular(16)),
+                  child:Icon(Icons.menu_book,size:40,color:col)),
+                const SizedBox(width:14),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Row(children:[
+                    Expanded(child:Text(subject,maxLines:1,overflow:TextOverflow.ellipsis,
+                      style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
+                    InkWell(onTap:()=>setState(()=>
+                      starred.contains(subject)?starred.remove(subject):starred.add(subject)),
+                      child:Icon(starred.contains(subject)?Icons.star:Icons.star_border,
+                        color:MsColors.yellow,size:24)),
+                    const SizedBox(width:8),
+                    InkWell(onTap:()=>open(n),child:Container(
+                      width:38,height:38,
+                      decoration:BoxDecoration(shape:BoxShape.circle,
+                        border:Border.all(color:MsColors.line)),
+                      child:const Icon(Icons.download,size:20))),
+                  ]),
+                  const SizedBox(height:6),
+                  Text('$exams${'${n['years']}'.isNotEmpty?' - ${n['years']}':''}',
+                    style:const TextStyle(color:MsColors.muted,fontSize:13)),
+                  const SizedBox(height:10),
+                  Align(alignment:Alignment.centerRight,child:FilledButton(
+                    style:FilledButton.styleFrom(backgroundColor:MsColors.green,
+                      foregroundColor:Colors.white,
+                      padding:const EdgeInsets.symmetric(horizontal:22,vertical:10),
+                      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))),
+                    onPressed:()=>open(n),
+                    child:const Row(mainAxisSize:MainAxisSize.min,children:[
+                      Text('Read',style:TextStyle(fontWeight:FontWeight.w900)),
+                      SizedBox(width:6),Icon(Icons.arrow_forward,size:17)]))),
+                ])),
+              ]));
+          }),
+          const SizedBox(height:12),
+        ],
+      ])));
+  }
 }
 
 class InviteScreen extends StatefulWidget {
@@ -203,31 +415,129 @@ class _PremiumScreenState extends State<PremiumScreen> {
         :'Payment not confirmed yet. If you paid, wait a moment and check again.');
     }catch(e){ setState(()=>status='$e'); }
   }
+  Widget feature(IconData icon,Color tint,String title,String body,Widget trailing)=>
+    Container(padding:const EdgeInsets.all(16),
+      decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),
+        border:Border.all(color:MsColors.line)),
+      child:Row(children:[
+        Container(width:58,height:58,
+          decoration:BoxDecoration(color:tint.withValues(alpha:0.18),shape:BoxShape.circle),
+          child:Icon(icon,size:30,color:MsColors.black)),
+        const SizedBox(width:14),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(title,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
+          const SizedBox(height:4),
+          Text(body,style:const TextStyle(color:MsColors.muted,height:1.35)),
+        ])),
+        const SizedBox(width:10),trailing,
+      ]));
   @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('MiddleSchools Premium',style:TextStyle(fontWeight:FontWeight.w800))),
-    body:ListView(padding:const EdgeInsets.all(16),children:[
-      const Card(child:Padding(padding:EdgeInsets.all(18),child:Column(
-        crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text('NGN 1,000 / 30 days',style:TextStyle(fontSize:24,fontWeight:FontWeight.w800)),
-        SizedBox(height:10),
-        Text('Blue verification badge, premium voice and video calls, animated profile picture, profile viewers, pinned post and premium pack. One-time bank transfer via Flutterwave. Renewal stacks.'),
-      ]))),
+    bottomNavigationBar:const MsBottomNav(selected:4),
+    body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,20),children:[
+      MsSectionHeader(action:IconButton(icon:const Icon(Icons.notifications_none,size:28),
+        onPressed:()=>Navigator.pop(c))),
       const SizedBox(height:14),
-      FilledButton(onPressed:busy?null:buy,child:Text(busy?'Opening...':'Get Premium with Flutterwave')),
+      Container(padding:const EdgeInsets.all(20),
+        decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(24)),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Container(width:86,height:86,
+              decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),
+                border:Border.all(color:MsColors.yellow,width:2)),
+              child:ClipRRect(borderRadius:BorderRadius.circular(18),
+                child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
+            const SizedBox(width:16),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:4),
+                decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),
+                  border:Border.all(color:MsColors.yellow)),
+                child:const Row(mainAxisSize:MainAxisSize.min,children:[
+                  Icon(Icons.workspace_premium,size:15,color:MsColors.yellow),
+                  SizedBox(width:5),
+                  Text('PREMIUM',style:TextStyle(color:MsColors.yellow,
+                    fontWeight:FontWeight.w900,fontSize:12,letterSpacing:1.2))])),
+              const SizedBox(height:10),
+              const Text('MiddleSchools',style:TextStyle(color:Colors.white,
+                fontSize:29,fontWeight:FontWeight.w900,height:1.05)),
+              const Text('Premium',style:TextStyle(color:MsColors.yellow,
+                fontSize:29,fontWeight:FontWeight.w900,height:1.05)),
+            ])),
+            const Icon(Icons.workspace_premium,color:MsColors.yellow,size:54),
+          ]),
+          const SizedBox(height:14),
+          const Text('Unlock more ways to learn, connect and stand out.',
+            style:TextStyle(color:Colors.white70,fontSize:16,height:1.35)),
+          const SizedBox(height:18),
+          Row(children:[
+            Container(width:4,height:40,color:MsColors.yellow),
+            const SizedBox(width:12),
+            const Text('₦1,000',style:TextStyle(color:Colors.white,
+              fontSize:34,fontWeight:FontWeight.w900)),
+            const Text(' / 30 days',style:TextStyle(color:Colors.white70,fontSize:17)),
+          ]),
+        ])),
+      const SizedBox(height:16),
+      feature(Icons.verified,const Color(0xFF1D9BF0),'Blue verification badge',
+        "Get a blue checkmark next to your name so classmates and teachers know it's you.",
+        const Icon(Icons.verified,color:Color(0xFF1D9BF0),size:30)),
+      const SizedBox(height:12),
+      feature(Icons.video_call_outlined,MsColors.yellow,'Premium voice and video calls',
+        'Crystal-clear voice and video calls with friends and classmates.',
+        const Row(mainAxisSize:MainAxisSize.min,children:[
+          Icon(Icons.call,size:24),SizedBox(width:8),Icon(Icons.videocam,size:26)])),
+      const SizedBox(height:12),
+      feature(Icons.emoji_emotions_outlined,MsColors.red,'Premium stickers',
+        'Exclusive colourful sticker packs for chats and moments.',
+        const Icon(Icons.star,color:MsColors.yellow,size:34)),
+      const SizedBox(height:12),
+      feature(Icons.person_outline,MsColors.green,'Animated profile picture',
+        'Make your profile move with GIFs and animated avatars.',
+        const Icon(Icons.play_circle_fill,color:MsColors.yellow,size:38)),
+      const SizedBox(height:12),
+      feature(Icons.palette_outlined,MsColors.yellow,'Premium profile themes',
+        'Personalise your profile with exclusive colours and styles.',
+        Row(mainAxisSize:MainAxisSize.min,children:[
+          for(final col in [MsColors.black,MsColors.yellow,MsColors.red,MsColors.green])
+            Container(width:24,height:24,margin:const EdgeInsets.only(left:2),
+              decoration:BoxDecoration(color:col,shape:BoxShape.circle,
+                border:Border.all(color:Colors.white,width:2)))])),
+      const SizedBox(height:18),
+      FilledButton(
+        style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+          foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:18),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(28))),
+        onPressed:busy?null:buy,
+        child:Text(busy?'Opening...':'Get Premium - ₦1,000 / 30 days',
+          style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900))),
       const SizedBox(height:10),
       OutlinedButton(onPressed:check,child:const Text('Check payment')),
+      const SizedBox(height:12),
+      const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        Icon(Icons.lock_outline,size:16,color:MsColors.muted),SizedBox(width:6),
+        Text('Pay securely. Cancel anytime.',style:TextStyle(color:MsColors.muted))]),
       if(status.isNotEmpty) Padding(padding:const EdgeInsets.only(top:14),
         child:Text(status,style:const TextStyle(color:MsColors.muted))),
-    ]));
+    ])));
 }
+
 class PromoteScreen extends StatefulWidget {
   final String postId;
   const PromoteScreen({super.key,required this.postId});
   @override State<PromoteScreen> createState()=>_PromoteScreenState();
 }
 class _PromoteScreenState extends State<PromoteScreen> {
-  int days=7; String purpose='visibility'; bool busy=false; String status='';
+  int days=7; String purpose='like'; bool busy=false; String status='';
   static const prices={7:2500,10:3500,12:4000,15:5000,30:9000};
+  static const notes={7:'Great to start',10:'More reach',12:'Steady boost',
+    15:'Popular choice',30:'Best value'};
+  static const purposes=[
+    ('like','Like',Icons.favorite,MsColors.red),
+    ('visibility','Visibility',Icons.visibility_outlined,MsColors.black),
+    ('click','Click',Icons.ads_click,MsColors.black),
+    ('visit','Visit',Icons.location_on,MsColors.red),
+    ('message','Message',Icons.mode_comment,MsColors.green),
+    ('add_friend','Add friend',Icons.person_add_outlined,MsColors.black),
+  ];
   Future<void> buy() async {
     setState(()=>busy=true);
     try{
@@ -240,26 +550,117 @@ class _PromoteScreenState extends State<PromoteScreen> {
     }catch(e){ setState(()=>status='$e'); }
     if(mounted) setState(()=>busy=false);
   }
+  String money(int v)=>'₦${v.toString().replaceAllMapped(
+    RegExp(r'(\d)(?=(\d{3})+$)'),(m)=>'${m[1]},')}';
   @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('Promote post',style:TextStyle(fontWeight:FontWeight.w800))),
-    body:ListView(padding:const EdgeInsets.all(16),children:[
-      const Text('Choose duration',style:TextStyle(fontWeight:FontWeight.w800,fontSize:18)),
-      const SizedBox(height:10),
-      Wrap(spacing:8,children:[for(final d in prices.keys)
-        ChoiceChip(label:Text('$d days - NGN ${prices[d]}'),selected:days==d,
-          onSelected:(_)=>setState(()=>days=d))]),
+    bottomNavigationBar:const MsBottomNav(selected:0),
+    body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,20),children:[
+      MsSectionHeader(action:IconButton(icon:const Icon(Icons.help_outline,size:28),
+        onPressed:()=>snack(c,'Promote reaches more students inside MiddleSchools.'))),
       const SizedBox(height:18),
-      const Text('Purpose',style:TextStyle(fontWeight:FontWeight.w800,fontSize:18)),
-      const SizedBox(height:10),
-      Wrap(spacing:8,children:[for(final p in ['visibility','like','click','visit','message','add_friend'])
-        ChoiceChip(label:Text(p.replaceAll('_',' ')),selected:purpose==p,
-          onSelected:(_)=>setState(()=>purpose=p))]),
-      const SizedBox(height:20),
-      FilledButton(onPressed:busy?null:buy,child:Text(busy?'Opening...':'Promote with Flutterwave')),
+      Row(children:[
+        InkWell(onTap:()=>Navigator.pop(c),customBorder:const CircleBorder(),
+          child:Container(width:46,height:46,
+            decoration:BoxDecoration(shape:BoxShape.circle,color:Colors.white,
+              border:Border.all(color:MsColors.line)),
+            child:const Icon(Icons.arrow_back_ios_new,size:20))),
+        const SizedBox(width:14),
+        const Text('Promote',style:TextStyle(fontSize:36,fontWeight:FontWeight.w900)),
+      ]),
+      const Padding(padding:EdgeInsets.only(left:60,top:4),
+        child:Text('Promote your post inside MiddleSchools.',
+          style:TextStyle(color:MsColors.muted,fontSize:16))),
+      const SizedBox(height:24),
+      const Text('What do you want?',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),
+      const SizedBox(height:12),
+      GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
+        gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount:3,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:1.25),
+        itemCount:purposes.length,
+        itemBuilder:(_,i){
+          final p=purposes[i];
+          final selected=purpose==p.$1;
+          return InkWell(onTap:()=>setState(()=>purpose=p.$1),
+            borderRadius:BorderRadius.circular(16),
+            child:Container(
+              decoration:BoxDecoration(
+                color:selected?const Color(0xFFFFF6DC):Colors.white,
+                borderRadius:BorderRadius.circular(16),
+                border:Border.all(color:selected?MsColors.black:MsColors.line,
+                  width:selected?1.6:1)),
+              child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+                Icon(p.$3,size:32,color:p.$4),
+                const SizedBox(height:8),
+                Text(p.$2,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w700)),
+              ])));
+        }),
+      const SizedBox(height:24),
+      Row(children:[
+        const Expanded(child:Text('Choose duration',
+          style:TextStyle(fontSize:21,fontWeight:FontWeight.w900))),
+        Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
+          decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
+            borderRadius:BorderRadius.circular(16)),
+          child:const Text('Best value on 30 days',
+            style:TextStyle(fontSize:12,fontWeight:FontWeight.w800))),
+      ]),
+      const SizedBox(height:12),
+      for(final d in prices.keys) ...[
+        InkWell(onTap:()=>setState(()=>days=d),borderRadius:BorderRadius.circular(18),
+          child:Container(padding:const EdgeInsets.all(16),
+            decoration:BoxDecoration(
+              color:days==d?const Color(0xFFEAF8EE):Colors.white,
+              borderRadius:BorderRadius.circular(18),
+              border:Border.all(color:days==d?MsColors.green:MsColors.line,
+                width:days==d?1.6:1)),
+            child:Row(children:[
+              Container(width:48,height:48,
+                decoration:BoxDecoration(
+                  color:(d==7||d==30?MsColors.green:d==12?MsColors.red:MsColors.yellow)
+                    .withValues(alpha:0.16),
+                  borderRadius:BorderRadius.circular(12)),
+                child:Icon(Icons.calendar_month_outlined,
+                  color:d==7||d==30?MsColors.green:d==12?MsColors.red:MsColors.black)),
+              const SizedBox(width:14),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text('$d days',style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+                Text(notes[d]!,style:const TextStyle(color:MsColors.muted)),
+              ])),
+              if(d==30) Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:5),
+                margin:const EdgeInsets.only(right:10),
+                decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(14)),
+                child:const Text('Save more',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12))),
+              Text(money(prices[d]!),style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+              const SizedBox(width:12),
+              Icon(days==d?Icons.check_circle:Icons.radio_button_unchecked,
+                color:days==d?MsColors.green:MsColors.muted,size:28),
+            ]))),
+        const SizedBox(height:10),
+      ],
+      Container(padding:const EdgeInsets.all(14),
+        decoration:BoxDecoration(color:const Color(0xFFEAF8EE),
+          borderRadius:BorderRadius.circular(14)),
+        child:const Row(children:[
+          Icon(Icons.people_outline,color:MsColors.green),SizedBox(width:10),
+          Expanded(child:Text('Reach more students in your school and beyond.',
+            style:TextStyle(fontWeight:FontWeight.w700)))])),
+      const SizedBox(height:16),
+      FilledButton(
+        style:FilledButton.styleFrom(backgroundColor:MsColors.yellow,
+          foregroundColor:MsColors.black,padding:const EdgeInsets.symmetric(vertical:18),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16))),
+        onPressed:busy?null:buy,
+        child:Text(busy?'Opening...':'Promote now  ->',
+          style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
+      const SizedBox(height:12),
+      const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+        Icon(Icons.verified_user_outlined,size:16,color:MsColors.green),SizedBox(width:6),
+        Text('You can pause or stop anytime.',style:TextStyle(color:MsColors.muted))]),
       if(status.isNotEmpty) Padding(padding:const EdgeInsets.only(top:14),
         child:Text(status,style:const TextStyle(color:MsColors.muted))),
-    ]));
+    ])));
 }
+
 class EventsScreen extends StatefulWidget {
   const EventsScreen({super.key});
   @override State<EventsScreen> createState()=>_EventsScreenState();
