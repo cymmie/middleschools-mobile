@@ -77,10 +77,10 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           Positioned(right:-52,bottom:-76,child:Container(width:190,height:190,
             decoration:BoxDecoration(shape:BoxShape.circle,
               border:Border.all(color:MsColors.green.withValues(alpha:0.75),width:9)))),
-          Padding(padding:const EdgeInsets.all(13),
+          Padding(padding:const EdgeInsets.all(11),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Image.asset('assets/art/giveaway-gift.png',width:66,height:66,fit:BoxFit.cover),
+            Image.asset('assets/art/giveaway-gift.png',width:54,height:54,fit:BoxFit.cover),
             const SizedBox(width:12),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               const Text('Three winners.',maxLines:1,softWrap:false,style:TextStyle(color:Colors.white,
@@ -107,12 +107,12 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
         ])),
         ])),
       const SizedBox(height:9),
-      Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:9),
+      Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
         decoration:BoxDecoration(color:MsColors.yellow,
           borderRadius:BorderRadius.circular(15),
           boxShadow:const[BoxShadow(color:Color(0x33FFC531),blurRadius:14,offset:Offset(0,6))]),
         child:Row(children:[
-          Image.asset('assets/art/giveaway-rocket.png',width:32,height:32,fit:BoxFit.contain),
+          Image.asset('assets/art/giveaway-rocket.png',width:28,height:28,fit:BoxFit.contain),
           const SizedBox(width:9),
           const Expanded(child:Text('Starts at launch.',maxLines:1,softWrap:false,
             style:TextStyle(fontSize:16,fontWeight:FontWeight.w900,color:MsColors.black))),

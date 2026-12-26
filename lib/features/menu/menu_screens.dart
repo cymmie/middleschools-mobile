@@ -304,9 +304,9 @@ class _ClubsScreenState extends State<ClubsScreen> {
             final club=shown[i];
             final status='${club['my_status'] ?? ''}';
             final art=artOf('${club['name'] ?? ''}');
-            return MsCard(padding:const EdgeInsets.all(7),radius:16,child:
+            return MsCard(padding:const EdgeInsets.all(6),radius:16,child:
               Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                ClipRRect(borderRadius:BorderRadius.circular(11),child:Image.asset(art,width:46,height:30,fit:BoxFit.cover)),
+                ClipRRect(borderRadius:BorderRadius.circular(11),child:Image.asset(art,width:42,height:24,fit:BoxFit.cover)),
                 const SizedBox(height:3),
                 _fitText('${club['name']}',
                   const TextStyle(fontSize:15,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.1)),
@@ -319,7 +319,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
                   Text('${club['members'] ?? 0} members',
                     style:const TextStyle(color:MsColors.muted,fontSize:12,height:1.1,fontWeight:FontWeight.w600))]),
                 const Spacer(),
-                SizedBox(width:double.infinity,height:24,child:
+                SizedBox(width:double.infinity,height:22,child:
                   status=='approved'
                     ? Container(decoration:BoxDecoration(color:const Color(0xFFD9F2E2),
                           borderRadius:BorderRadius.circular(11)),
@@ -335,7 +335,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
                             style:TextStyle(fontWeight:FontWeight.w900,color:MsColors.muted))))
                       : FilledButton(
                           style:FilledButton.styleFrom(backgroundColor:MsColors.yellow,
-                            foregroundColor:MsColors.black,padding:EdgeInsets.zero,minimumSize:const Size(0,24),tapTargetSize:MaterialTapTargetSize.shrinkWrap,
+                            foregroundColor:MsColors.black,padding:EdgeInsets.zero,minimumSize:const Size(0,22),tapTargetSize:MaterialTapTargetSize.shrinkWrap,
                             shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),
                           onPressed:() async {
                             try{ await ApiClient.instance.postJson('/api/clubs/${club['id']}/join');
