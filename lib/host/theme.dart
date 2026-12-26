@@ -53,6 +53,7 @@ class AppSettings extends ChangeNotifier {
   bool videoAutoplayMobileData = true;
   String autoDownload = 'wifi'; // wifi | mobile | never
   bool saveToGallery = false;
+  bool notifications = true;
   ThemeMode get themeMode => themeChoice == 'dark' ? ThemeMode.dark
       : themeChoice == 'light' ? ThemeMode.light : ThemeMode.system;
   Future<void> restore() async {
@@ -62,7 +63,13 @@ class AppSettings extends ChangeNotifier {
     videoAutoplayMobileData = p.getBool('video_autoplay_mobile') ?? true;
     autoDownload = p.getString('auto_download') ?? 'wifi';
     saveToGallery = p.getBool('save_to_gallery') ?? false;
+    notifications = p.getBool('notifications') ?? true;
     notifyListeners();
+  }
+  Future<void> cycleTheme() async {
+    themeChoice = themeChoice=='light' ? 'dark'
+      : themeChoice=='dark' ? 'system' : 'light';
+    await save();
   }
   Future<void> save() async {
     final p = await SharedPreferences.getInstance();
@@ -71,6 +78,7 @@ class AppSettings extends ChangeNotifier {
     await p.setBool('video_autoplay_mobile', videoAutoplayMobileData);
     await p.setString('auto_download', autoDownload);
     await p.setBool('save_to_gallery', saveToGallery);
+    await p.setBool('notifications', notifications);
     notifyListeners();
   }
 }

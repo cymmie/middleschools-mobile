@@ -70,20 +70,35 @@ class _HostShellState extends State<HostShell> {
   void goTab(int i){ Navigator.of(context).pop(); setState(()=>index=i); }
   Widget heading(String t)=>Padding(padding:const EdgeInsets.fromLTRB(20,18,20,6),
     child:Text(t,style:const TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w800,letterSpacing:1.2)));
-  Widget item(IconData icon,String label,VoidCallback onTap,{Color? color})=>ListTile(
+  Widget item(IconData icon,String label,VoidCallback onTap,{Color? color,bool isNew=false})=>ListTile(
+    dense:true,visualDensity:VisualDensity.compact,
     leading:Container(width:38,height:38,decoration:BoxDecoration(
-      color:(color??MsColors.yellow).withValues(alpha:0.22),borderRadius:BorderRadius.circular(11)),
+      color:(color??MsColors.yellow).withValues(alpha:0.25),borderRadius:BorderRadius.circular(11)),
       child:Icon(icon,color:MsColors.black,size:20)),
     title:Text(label,style:const TextStyle(fontWeight:FontWeight.w700)),
-    trailing:const Icon(Icons.chevron_right,color:MsColors.muted),onTap:onTap);
+    trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+      if(isNew) Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
+        decoration:BoxDecoration(color:MsColors.red,borderRadius:BorderRadius.circular(10)),
+        child:const Text('NEW',style:TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w800))),
+      const Icon(Icons.chevron_right,color:MsColors.muted)]),onTap:onTap);
 
   Widget buildDrawer(BuildContext c)=>Drawer(child:SafeArea(child:ListView(children:[
-    Padding(padding:const EdgeInsets.fromLTRB(20,18,20,8),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const MsLogo(),const SizedBox(height:6),
-        const Text('Learn - Connect - Grow',style:TextStyle(color:MsColors.muted)),
-        const SizedBox(height:12),const AccentArcs(),
-      ])),
+    Stack(children:[
+      Positioned.fill(child:CustomPaint(painter:_DrawerSwoosh())),
+      Padding(padding:const EdgeInsets.fromLTRB(20,18,12,14),child:Row(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          ClipRRect(borderRadius:BorderRadius.circular(14),
+            child:Image.asset('assets/icon/icon-512.png',width:56,height:56,fit:BoxFit.cover)),
+          const SizedBox(width:12),
+          const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('MiddleSchools',style:TextStyle(fontSize:24,fontWeight:FontWeight.w900)),
+            SizedBox(height:3),
+            Text('Learn  •  Connect  •  Grow',style:TextStyle(color:MsColors.muted,fontSize:13)),
+          ])),
+          IconButton(icon:const Icon(Icons.close),tooltip:'Close menu',
+            onPressed:()=>Navigator.of(c).pop()),
+        ])),
+    ]),
     heading('COMMUNITY'),
     item(Icons.school_outlined,'School Community',()=>goTab(1)),
     item(Icons.groups_outlined,'Class Community',()=>goTab(2),color:MsColors.green),
@@ -98,27 +113,32 @@ class _HostShellState extends State<HostShell> {
     item(Icons.bookmark_outline,'Saved and Study Library',()=>go(const GenericListScreen(
       title:'Saved and Study Library',path:'/api/saved',listKey:'posts',emptyText:'No saved posts yet.'))),
     item(Icons.person_add_alt_outlined,'Invite Friends',()=>go(const InviteScreen()),color:MsColors.green),
-    item(Icons.emoji_events_outlined,'Weekly Giveaway',()=>go(const GenericListScreen(
-      title:'Weekly Giveaway',path:'/api/giveaway',listKey:'board',emptyText:'Giveaway starts at launch.')),color:MsColors.red),
+    item(Icons.card_giftcard_outlined,'Weekly Giveaway',()=>go(const GenericListScreen(
+      title:'Weekly Giveaway',path:'/api/giveaway',listKey:'board',emptyText:'Giveaway starts at launch.')),color:MsColors.red,isNew:true),
     item(Icons.settings_outlined,'Settings',()=>go(SettingsScreen(onSignedOut:widget.onSignedOut))),
-    Padding(padding:const EdgeInsets.fromLTRB(20,10,20,4),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Text('Theme',style:TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:8),
-        Wrap(spacing:8,children:[
-          for(final t in ['dark','light','auto','system'])
-            ChoiceChip(label:Text(t[0].toUpperCase()+t.substring(1)),
-              selected:AppSettings.instance.themeChoice==t,
-              onSelected:(_) async {
-                AppSettings.instance.themeChoice=t;
-                await AppSettings.instance.save();
-                if(mounted) setState((){});
-              }),
-        ]),
-      ])),
+    ListTile(dense:true,
+      leading:Container(width:38,height:38,decoration:BoxDecoration(
+        color:MsColors.grey,borderRadius:BorderRadius.circular(11)),
+        child:Icon(AppSettings.instance.themeChoice=='dark'?Icons.dark_mode_outlined
+          :AppSettings.instance.themeChoice=='light'?Icons.light_mode_outlined
+          :Icons.brightness_auto_outlined,color:MsColors.black,size:20)),
+      title:const Text('Theme',style:TextStyle(fontWeight:FontWeight.w700)),
+      trailing:const Icon(Icons.chevron_right,color:MsColors.muted),
+      onTap:() async { await AppSettings.instance.cycleTheme(); if(mounted) setState((){}); }),
     item(Icons.shield_outlined,'Community Standards',()=>go(const CommunityStandardsScreen()),color:MsColors.green),
-    const Padding(padding:EdgeInsets.all(20),
-      child:Text('MiddleSchools - Built for students. Built for the future.',
-        style:TextStyle(color:MsColors.muted,fontSize:12))),
+    Padding(padding:const EdgeInsets.fromLTRB(20,18,20,20),child:Row(children:[
+      ClipRRect(borderRadius:BorderRadius.circular(7),
+        child:Image.asset('assets/icon/icon-512.png',width:30,height:30,fit:BoxFit.cover)),
+      const SizedBox(width:9),
+      const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
+        Text('v0.3.5',style:TextStyle(color:MsColors.muted,fontSize:11)),
+      ]),
+      const Spacer(),
+      for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
+        Container(width:7,height:7,margin:const EdgeInsets.only(left:4),
+          decoration:BoxDecoration(color:col,shape:BoxShape.circle)),
+    ])),
   ])));
 
   void handleRootBack(bool didPop){

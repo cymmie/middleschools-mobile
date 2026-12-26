@@ -70,7 +70,7 @@ class _PostCardState extends State<PostCard> {
       .where((e)=>e!=null && '$e'.isNotEmpty && '$e'!='null').join(' - ');
     final image=ApiClient.instance.mediaUrl(p['image'] ?? (p['image_key']!=null?'/media/${p['image_key']}':null));
     final liked=p['my_reaction']!=null;
-    return Card(child:InkWell(onLongPress:longPress,borderRadius:BorderRadius.circular(18),
+    return Card(child:InkWell(onLongPress:longPress,onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CommentsScreen(postId:id,post:p))),borderRadius:BorderRadius.circular(18),
       child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}'),const SizedBox(width:10),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -92,11 +92,11 @@ class _PostCardState extends State<PostCard> {
             icon:Icon(liked?Icons.favorite:Icons.favorite_border,color:liked?MsColors.red:null,size:20),
             label:Text('${p['like_count'] ?? p['likes'] ?? 0}')),
           TextButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(
-              builder:(_)=>CommentsScreen(postId:id))),
+              builder:(_)=>CommentsScreen(postId:id,post:p))),
             icon:const Icon(Icons.mode_comment_outlined,size:20),
             label:Text('${p['comment_count'] ?? p['comments'] ?? 0}')),
           TextButton.icon(onPressed:()=>copyText(c,'${ApiClient.base}/p/$id'),
-            icon:const Icon(Icons.share_outlined,size:20),label:const Text('Share')),
+            icon:const Icon(Icons.share_outlined,size:20),label:Text('${p['share_count'] ?? p['shares'] ?? 0}')),
           const Spacer(),
           IconButton(onPressed:()=>act(()=>ApiClient.instance.postJson('/api/save/$id'),'Saved'),
             icon:const Icon(Icons.bookmark_outline)),
@@ -106,8 +106,8 @@ class _PostCardState extends State<PostCard> {
 }
 
 class CommentsScreen extends StatefulWidget {
-  final String postId;
-  const CommentsScreen({super.key,required this.postId});
+  final String postId; final Map<String,dynamic>? post;
+  const CommentsScreen({super.key,required this.postId,this.post});
   @override State<CommentsScreen> createState()=>_CommentsScreenState();
 }
 class _CommentsScreenState extends State<CommentsScreen> {
@@ -116,47 +116,113 @@ class _CommentsScreenState extends State<CommentsScreen> {
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
-    try {
+    try{
       final r=await ApiClient.instance.getJson('/api/posts/${widget.postId}/comments');
-      comments=((r as Map)['comments'] as List?) ?? [];
-    } catch(e){ error='$e'; }
+      comments=((r as Map)['comments'] as List?)??[];
+    }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty) return;
-    try {
+    try{
       await ApiClient.instance.postJson('/api/posts/${widget.postId}/comments',{'text':text});
       ctl.clear(); await load();
-    } catch(e){ if(mounted) snack(context,'$e'); }
+    }catch(e){if(mounted) snack(context,'$e');}
   }
-  @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('Comments',style:TextStyle(fontWeight:FontWeight.w800))),
+  @override Widget build(BuildContext c){
+    final p=widget.post??{};
+    return Scaffold(
+    appBar:AppBar(title:const MsLogo(),actions:[
+      IconButton(icon:const Icon(Icons.notifications_none),
+        onPressed:()=>snack(c,'Notifications'))]),
     body:Column(children:[
-      Expanded(child: loading||error!=null||comments.isEmpty
-        ? LoadState(loading:loading,error:error,onRetry:load,empty:comments.isEmpty,emptyText:'No comments yet. Be first.')
-        : ListView(padding:const EdgeInsets.all(16),children:[
-            for(final raw in comments) ...[
-              Builder(builder:(_){
-                final m=Map<String,dynamic>.from(raw as Map);
-                final name='${m['name'] ?? m['author_name'] ?? 'Student'}';
-                return Card(child:ListTile(
-                  leading:MsAvatar(name:name,imageUrl:'${m['avatar'] ?? ''}'),
-                  title:Text(name,style:const TextStyle(fontWeight:FontWeight.w800)),
-                  subtitle:SelectableText('${m['text'] ?? ''}'),
-                  trailing:Text(timeAgo(m['created_at']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
-                  onLongPress:()=>showActionSheet(c,[
-                    (Icons.copy,'Copy text',()=>copyText(c,'${m['text'] ?? ''}')),
+      Padding(padding:const EdgeInsets.fromLTRB(8,4,16,8),child:Row(children:[
+        IconButton(icon:const Icon(Icons.arrow_back),
+          onPressed:()=>Navigator.maybePop(c)),
+        const Text('Post',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+        const Spacer(),
+        const Icon(Icons.more_horiz),
+      ])),
+      Expanded(child:loading||error!=null
+        ? LoadState(loading:loading,error:error,onRetry:load)
+        : ListView(padding:const EdgeInsets.fromLTRB(16,4,16,16),children:[
+            if(p.isNotEmpty) PostCard(post:p),
+            const SizedBox(height:18),
+            Row(children:[
+              Text('Comments  ${comments.length}',
+                style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+              const Spacer(),
+              const Text('Most recent',style:TextStyle(color:MsColors.muted,fontSize:12)),
+              const Icon(Icons.keyboard_arrow_down,color:MsColors.muted,size:18),
+            ]),
+            const SizedBox(height:12),
+            if(comments.isEmpty) const Padding(padding:EdgeInsets.all(20),
+              child:Text('No comments yet. Be first.',
+                style:TextStyle(color:MsColors.muted))),
+            for(final raw in comments) Builder(builder:(_){
+              final m=Map<String,dynamic>.from(raw as Map);
+              final name='${m['name'] ?? m['author_name'] ?? 'Student'}';
+              final likes=m['like_count'] ?? m['likes'] ?? 0;
+              return Padding(padding:const EdgeInsets.only(bottom:16),child:Row(
+                crossAxisAlignment:CrossAxisAlignment.start,children:[
+                MsAvatar(name:name,imageUrl:'${m['avatar'] ?? ''}',radius:20),
+                const SizedBox(width:10),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:10),
+                    decoration:BoxDecoration(color:MsColors.grey,
+                      borderRadius:BorderRadius.circular(15)),
+                    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                      Row(children:[
+                        Text(name,style:const TextStyle(fontWeight:FontWeight.w900)),
+                        const SizedBox(width:7),
+                        Text(timeAgo(m['created_at'] ?? m['createdAt']),
+                          style:const TextStyle(color:MsColors.muted,fontSize:11)),
+                      ]),
+                      const SizedBox(height:3),
+                      SelectableText('${m['text'] ?? ''}',
+                        style:const TextStyle(height:1.35)),
+                    ])),
+                  Row(children:[
+                    TextButton(onPressed:() async {
+                      try{await ApiClient.instance.postJson(
+                        '/api/comments/${m['id']}/react',{'reaction':'love'}); load();
+                      }catch(e){if(c.mounted) snack(c,'$e');}
+                    },child:const Text('Like',style:TextStyle(color:MsColors.muted,fontSize:12))),
+                    TextButton(onPressed:()=>setState(()=>ctl.text='@$name '),
+                      child:const Text('Reply',style:TextStyle(color:MsColors.muted,fontSize:12))),
+                    const Icon(Icons.favorite,color:MsColors.red,size:15),
+                    const SizedBox(width:4),
+                    Text('$likes',style:const TextStyle(color:MsColors.muted,fontSize:12)),
                   ]),
-                ));
-              }),
-              const SizedBox(height:10),
-            ]])),
-      SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
-        Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Write a comment'))),
-        const SizedBox(width:8),
-        FilledButton(onPressed:send,child:const Text('Send')),
+                ])),
+              ]));
+            }),
+          ])),
+      SafeArea(top:false,child:Padding(
+        padding:const EdgeInsets.fromLTRB(14,8,14,12),child:Row(children:[
+        MsAvatar(name:ApiClient.instance.myName,
+          imageUrl:'${ApiClient.instance.user?['avatar'] ?? ''}',radius:18),
+        const SizedBox(width:10),
+        Expanded(child:Container(decoration:BoxDecoration(color:MsColors.grey,
+            borderRadius:BorderRadius.circular(26)),
+          child:Row(children:[
+            Expanded(child:TextField(controller:ctl,
+              decoration:const InputDecoration(hintText:'Write a comment...',
+                filled:false,border:InputBorder.none,
+                contentPadding:EdgeInsets.fromLTRB(16,12,4,12)),
+              onSubmitted:(_)=>send())),
+            IconButton(icon:const Icon(Icons.emoji_emotions_outlined),
+              onPressed:()=>setState(()=>ctl.text='${ctl.text} :)')),
+            IconButton(icon:const Icon(Icons.image_outlined),
+              onPressed:()=>snack(c,'Attach media from Create Post')),
+          ]))),
+        const SizedBox(width:9),
+        Material(color:MsColors.black,shape:const CircleBorder(),
+          child:IconButton(icon:const Icon(Icons.send,color:Colors.white,size:19),
+            tooltip:'Send comment',onPressed:send)),
       ]))),
     ]));
+  }
 }
 
 class PollVote extends StatefulWidget {

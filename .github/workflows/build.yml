@@ -47,6 +47,19 @@ jobs:
                   t=t.replace('android {','android {\n    lint { checkReleaseBuilds = false; abortOnError = false }',1)
               f.write_text(t)
           PYEOF
+      - name: Android application id for Firebase
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib,re
+          for name in ['android/app/build.gradle.kts','android/app/build.gradle']:
+              f=pathlib.Path(name)
+              if not f.exists(): continue
+              x=f.read_text()
+              x=re.sub(r'applicationId\s*=\s*"[^"]+"','applicationId = "com.middleschools.app"',x)
+              x=re.sub(r'namespace\s*=\s*"[^"]+"','namespace = "com.middleschools.app"',x)
+              x=re.sub(r'applicationId\s+"[^"]+"','applicationId "com.middleschools.app"',x)
+              f.write_text(x)
+          PYEOF
       - name: Firebase config from GitHub Secrets
         env: { GOOGLE_SERVICES_JSON: '${{ secrets.GOOGLE_SERVICES_JSON }}' }
         run: |

@@ -95,79 +95,314 @@ class _SettingsScreenState extends State<SettingsScreen> {
       widget.onSignedOut();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
-  Widget tile(IconData icon,String title,String sub,VoidCallback onTap,{Color? color}) =>
-    Card(child:ListTile(leading:Icon(icon,color:color),title:Text(title,style:const TextStyle(fontWeight:FontWeight.w700)),
-      subtitle:Text(sub),trailing:const Icon(Icons.chevron_right),onTap:onTap));
-  @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const Text('Settings',style:TextStyle(fontWeight:FontWeight.w800))),
-    body:ListView(padding:const EdgeInsets.all(16),children:[
-      const SectionTitle(title:'Theme'),
-      Card(child:Padding(padding:const EdgeInsets.all(12),child:Wrap(spacing:8,children:[
-        for(final t in ['dark','light','auto','system'])
-          ChoiceChip(label:Text(t[0].toUpperCase()+t.substring(1)),
-            selected:settings.themeChoice==t,
-            onSelected:(_) async { settings.themeChoice=t; await settings.save(); setState((){}); }),
-      ]))),
-      const SectionTitle(title:'Account'),
-      tile(Icons.lock_outline,'Change password','Update your MiddleSchools password',changePassword),
-      const SizedBox(height:10),
-      tile(Icons.shield_outlined,'Safety Centre','Block, report and community safety',(){
+  Widget row(IconData icon,String title,String sub,VoidCallback? onTap,
+      {Color? color,Widget? trailing,bool danger=false})=>Card(
+    color:danger?const Color(0xFFFFF1F1):null,
+    shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16),
+      side:BorderSide(color:danger?const Color(0xFFFFC9C9):MsColors.line)),
+    child:ListTile(
+      leading:Container(width:42,height:42,decoration:BoxDecoration(
+        color:(color??MsColors.yellow).withValues(alpha:0.25),
+        borderRadius:BorderRadius.circular(12)),
+        child:Icon(icon,color:danger?MsColors.red:MsColors.black,size:21)),
+      title:Text(title,style:TextStyle(fontWeight:FontWeight.w800,
+        color:danger?MsColors.red:null)),
+      subtitle:Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:12)),
+      trailing:trailing??const Icon(Icons.chevron_right,color:MsColors.muted),
+      onTap:onTap));
+  Widget gap()=>const SizedBox(height:10);
+  @override Widget build(BuildContext c){
+    final me=ApiClient.instance.user??{};
+    final premium=me['premium']==true||me['verified']==true;
+    return Scaffold(
+    appBar:AppBar(
+      leading:IconButton(icon:const Icon(Icons.arrow_back_ios_new,size:20),
+        onPressed:()=>Navigator.maybePop(c)),
+      title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Settings',style:TextStyle(fontWeight:FontWeight.w900,fontSize:26)),
+        Container(width:42,height:3,color:MsColors.yellow),
+      ]),
+      actions:[IconButton(icon:const Icon(Icons.settings_outlined),
+        onPressed:()=>snack(c,'Settings'))]),
+    body:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
+      Card(child:ListTile(
+        leading:MsAvatar(name:ApiClient.instance.myName,
+          imageUrl:'${me['avatar'] ?? ''}',radius:27),
+        title:Row(children:[Flexible(child:Text(ApiClient.instance.myName,
+          style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17),
+          overflow:TextOverflow.ellipsis)),
+          const SizedBox(width:5),
+          const Icon(Icons.verified,color:MsColors.yellow,size:17)]),
+        subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('${me['school'] ?? 'Student'} - ${me['class_level'] ?? me['classLevel'] ?? ''}',
+            style:const TextStyle(color:MsColors.muted,fontSize:12)),
+          const SizedBox(height:4),
+          Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
+            decoration:BoxDecoration(color:const Color(0xFFFFF3C4),
+              borderRadius:BorderRadius.circular(8)),
+            child:Text(premium?'Premium Plan':'Free Plan',
+              style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800))),
+        ]),
+        trailing:const CircleAvatar(backgroundColor:MsColors.black,radius:17,
+          child:Icon(Icons.chevron_right,color:Colors.white,size:19)),
+        onTap:()=>Navigator.maybePop(c))),
+      gap(),
+      row(Icons.brightness_6_outlined,'Theme','Appearance for the app',() async {
+        await settings.cycleTheme(); if(mounted) setState((){});
+      }),
+      gap(),
+      row(Icons.lock_outline,'Change Password','Update your account password',
+        changePassword,color:MsColors.green),
+      gap(),
+      row(Icons.shield_outlined,'Privacy','Control who can see you',(){
         Navigator.push(c,MaterialPageRoute(builder:(_)=>const SafetyScreen()));
       }),
-      const SizedBox(height:10),
-      tile(Icons.support_agent_outlined,'MiddleSchools customer support','Tap to call +2348022686075',() async {
+      gap(),
+      row(Icons.notifications_none,'Notifications','Messages, updates & reminders',null,
+        color:MsColors.green,
+        trailing:Switch(value:settings.notifications,activeThumbColor:Colors.white,
+          activeTrackColor:MsColors.green,
+          onChanged:(v) async {settings.notifications=v;await settings.save();setState((){});})),
+      gap(),
+      row(Icons.storage_outlined,'Storage and Data',
+        '${loadingCache?'Measuring':fmt(cacheBytes)} used - Manage cache',(){
+        Navigator.push(c,MaterialPageRoute(builder:(_)=>StorageDataScreen(
+          cacheBytes:cacheBytes,fmt:fmt,onClear:freeStorage,onBackup:exportBackup)));
+      },color:MsColors.green),
+      gap(),
+      row(Icons.cloud_upload_outlined,'Chats Backup','Export backup to this phone',
+        exportBackup),
+      gap(),
+      row(Icons.download_outlined,'Media Auto Download','Photos, videos & documents',null,
+        color:MsColors.green,
+        trailing:Switch(value:settings.autoDownload!='never',
+          activeThumbColor:Colors.white,activeTrackColor:MsColors.green,
+          onChanged:(v) async {settings.autoDownload=v?'wifi':'never';
+            await settings.save();setState((){});})),
+      gap(),
+      row(Icons.shield_outlined,'Safety Centre','Report, block & safety tools',(){
+        Navigator.push(c,MaterialPageRoute(builder:(_)=>const SafetyScreen()));
+      },color:MsColors.green),
+      gap(),
+      row(Icons.groups_outlined,'Community Standards','Rules for a safe community',(){
+        Navigator.push(c,MaterialPageRoute(builder:(_)=>const CommunityStandardsScreen()));
+      }),
+      gap(),
+      row(Icons.headset_mic_outlined,'Customer Support','Help centre & FAQs',() async {
         final uri=Uri.parse('tel:+2348022686075');
         if(await canLaunchUrl(uri)) { await launchUrl(uri); }
         else if(c.mounted) snack(c,'Call +2348022686075');
-      }),
-      const SectionTitle(title:'Storage and data'),
-      Card(child:Column(children:[
-        ListTile(leading:const Icon(Icons.storage_outlined),
-          title:const Text('Storage used by app cache',style:TextStyle(fontWeight:FontWeight.w700)),
-          subtitle:Text(loadingCache?'Measuring...':fmt(cacheBytes))),
-        ListTile(leading:const Icon(Icons.cleaning_services_outlined,color:MsColors.green),
-          title:const Text('Free up storage',style:TextStyle(fontWeight:FontWeight.w700)),
-          subtitle:const Text('Clear cache only. Account and chats stay safe.'),
-          onTap:freeStorage),
-        ListTile(leading:const Icon(Icons.backup_outlined),
-          title:const Text('Chats backup',style:TextStyle(fontWeight:FontWeight.w700)),
-          subtitle:const Text('Export chat list backup to this phone'),
-          onTap:exportBackup),
+      },trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+        const Icon(Icons.chevron_right,color:MsColors.muted),const SizedBox(width:6),
+        Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
+          decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(12)),
+          child:const Text('24/7',style:TextStyle(fontWeight:FontWeight.w900,fontSize:11))),
       ])),
-      const SizedBox(height:10),
-      Card(child:Column(children:[
-        SwitchListTile(title:const Text('Data Saver',style:TextStyle(fontWeight:FontWeight.w700)),
-          subtitle:const Text('Small images first, delta sync, pagination'),
-          value:settings.dataSaver,
-          onChanged:(v) async { settings.dataSaver=v; await settings.save(); setState((){}); }),
-        SwitchListTile(title:const Text('Video autoplay on mobile data',style:TextStyle(fontWeight:FontWeight.w700)),
-          subtitle:const Text('Autoplay stays on, compressed low quality start'),
-          value:settings.videoAutoplayMobileData,
-          onChanged:(v) async { settings.videoAutoplayMobileData=v; await settings.save(); setState((){}); }),
-        SwitchListTile(title:const Text('Save media to gallery',style:TextStyle(fontWeight:FontWeight.w700)),
-          subtitle:const Text('Off keeps media in app cache only'),
-          value:settings.saveToGallery,
-          onChanged:(v) async { settings.saveToGallery=v; await settings.save(); setState((){}); }),
-        Padding(padding:const EdgeInsets.fromLTRB(16,4,16,14),child:Column(
-          crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const Text('Media auto-download',style:TextStyle(fontWeight:FontWeight.w700)),
-            const SizedBox(height:8),
-            Wrap(spacing:8,children:[
-              for(final t in ['wifi','mobile','never'])
-                ChoiceChip(label:Text(t=='wifi'?'Wi-Fi only':t=='mobile'?'Mobile data':'Never'),
-                  selected:settings.autoDownload==t,
-                  onSelected:(_) async { settings.autoDownload=t; await settings.save(); setState((){}); }),
-            ]),
-          ])),
-      ])),
-      const SectionTitle(title:'Danger zone'),
-      tile(Icons.delete_forever_outlined,'Delete account','Permanently delete your account',deleteAccount,color:MsColors.red),
+      gap(),
+      row(Icons.delete_outline,'Delete Account','Permanently remove your account',
+        deleteAccount,color:MsColors.red,danger:true),
+      const SizedBox(height:16),
+      FilledButton.icon(onPressed:() async {
+          await ApiClient.instance.logout(); widget.onSignedOut();
+        },icon:const Icon(Icons.logout),label:const Text('Logout'),
+        style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(54),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)))),
       const SizedBox(height:18),
-      FilledButton(onPressed:() async {
-        await ApiClient.instance.logout();
-        widget.onSignedOut();
-      },child:const Text('Logout')),
+      const Center(child:Text('MiddleSchools\nVersion 0.3.5',textAlign:TextAlign.center,
+        style:TextStyle(color:MsColors.muted,fontSize:12))),
     ]));
+  }
+}
+class StorageDataScreen extends StatefulWidget {
+  final int cacheBytes; final String Function(int) fmt;
+  final Future<void> Function() onClear; final Future<void> Function() onBackup;
+  const StorageDataScreen({super.key,required this.cacheBytes,required this.fmt,
+    required this.onClear,required this.onBackup});
+  @override State<StorageDataScreen> createState()=>_StorageDataScreenState();
+}
+class _StorageDataScreenState extends State<StorageDataScreen> {
+  final settings=AppSettings.instance;
+  Map<String,int> cats={'Media':0,'Chats':0,'Documents':0,'Voice Notes':0,'Other':0};
+  @override void initState(){super.initState();scan();}
+  Future<void> scan() async {
+    final next={'Media':0,'Chats':0,'Documents':0,'Voice Notes':0,'Other':widget.cacheBytes};
+    try{
+      for(final dir in [await getApplicationDocumentsDirectory(),await getTemporaryDirectory()]){
+        if(!await dir.exists()) continue;
+        await for(final f in dir.list(recursive:true)){
+          if(f is! File) continue;
+          final n=f.path.toLowerCase(); final len=await f.length();
+          if(RegExp(r'\.(jpg|jpeg|png|webp|mp4|mov)$').hasMatch(n)) next['Media']=next['Media']!+len;
+          else if(n.contains('backup')||n.endsWith('.json')) next['Chats']=next['Chats']!+len;
+          else if(RegExp(r'\.(pdf|doc|docx|txt)$').hasMatch(n)) next['Documents']=next['Documents']!+len;
+          else if(RegExp(r'\.(mp3|m4a|ogg|wav)$').hasMatch(n)) next['Voice Notes']=next['Voice Notes']!+len;
+        }
+      }
+    }catch(_){}
+    if(mounted) setState(()=>cats=next);
+  }
+  int get total=>cats.values.fold(0,(a,b)=>a+b);
+  Widget toggle(IconData icon,String title,String sub,bool value,
+      ValueChanged<bool> onChanged,{Color? color})=>Card(child:ListTile(
+    leading:Container(width:42,height:42,decoration:BoxDecoration(
+      color:(color??MsColors.yellow).withValues(alpha:0.25),
+      borderRadius:BorderRadius.circular(12)),
+      child:Icon(icon,color:MsColors.black,size:21)),
+    title:Text(title,style:const TextStyle(fontWeight:FontWeight.w800)),
+    subtitle:Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:12)),
+    trailing:Switch(value:value,activeThumbColor:Colors.white,
+      activeTrackColor:MsColors.green,onChanged:onChanged)));
+  @override Widget build(BuildContext c){
+    final colors=[MsColors.yellow,MsColors.red,MsColors.green,MsColors.black,Colors.grey];
+    return Scaffold(
+      appBar:AppBar(
+        leading:IconButton(icon:const Icon(Icons.arrow_back),
+          onPressed:()=>Navigator.maybePop(c)),
+        title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Storage and Data',style:TextStyle(fontWeight:FontWeight.w900,fontSize:23)),
+          const Text('Manage storage, downloads & data usage',
+            style:TextStyle(color:MsColors.muted,fontSize:12)),
+        ]),
+        actions:[PopupMenuButton<String>(itemBuilder:(_)=>[
+          const PopupMenuItem(value:'clear',child:Text('Clear cache'))],
+          onSelected:(_) async {await widget.onClear();await scan();})]),
+      body:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
+        Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(children:[
+          Row(children:[
+            SizedBox(width:142,height:142,child:Stack(alignment:Alignment.center,children:[
+              CustomPaint(size:const Size(142,142),
+                painter:_DonutPainter(cats.values.toList(),colors)),
+              Column(mainAxisSize:MainAxisSize.min,children:[
+                Text(widget.fmt(total),style:const TextStyle(
+                  fontSize:24,fontWeight:FontWeight.w900)),
+                const Text('used by MiddleSchools',
+                  style:TextStyle(color:MsColors.muted,fontSize:11)),
+              ]),
+            ])),
+            const SizedBox(width:18),
+            Expanded(child:Column(children:[
+              for(var i=0;i<cats.length;i++) Padding(
+                padding:const EdgeInsets.symmetric(vertical:5),
+                child:Row(children:[
+                  Container(width:9,height:9,decoration:BoxDecoration(
+                    color:colors[i],shape:BoxShape.circle)),
+                  const SizedBox(width:8),
+                  Expanded(child:Text(cats.keys.elementAt(i))),
+                  Text(widget.fmt(cats.values.elementAt(i)),
+                    style:const TextStyle(fontWeight:FontWeight.w700)),
+                ])),
+            ])),
+          ]),
+          const SizedBox(height:16),
+          ClipRRect(borderRadius:BorderRadius.circular(6),
+            child:Row(children:[for(var i=0;i<cats.length;i++)
+              Expanded(flex:total==0?1:(cats.values.elementAt(i)*100~/total)+1,
+                child:Container(height:9,color:colors[i]))])),
+        ]))),
+        const SizedBox(height:12),
+        Card(child:ListTile(
+          leading:Container(width:42,height:42,decoration:BoxDecoration(
+            color:const Color(0xFFFFE1E1),borderRadius:BorderRadius.circular(12)),
+            child:const Icon(Icons.cleaning_services_outlined,color:MsColors.red)),
+          title:const Text('Free Up Storage',style:TextStyle(fontWeight:FontWeight.w800)),
+          subtitle:const Text('Review large files and chats to free space',
+            style:TextStyle(color:MsColors.muted,fontSize:12)),
+          trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+            Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
+              decoration:BoxDecoration(color:const Color(0xFFFFF3C4),
+                borderRadius:BorderRadius.circular(8)),
+              child:Text(widget.fmt(widget.cacheBytes),
+                style:const TextStyle(fontWeight:FontWeight.w800,fontSize:11))),
+            const Icon(Icons.chevron_right,color:MsColors.muted)]),
+          onTap:() async {await widget.onClear();await scan();})),
+        const SizedBox(height:10),
+        Card(child:ListTile(
+          leading:Container(width:42,height:42,decoration:BoxDecoration(
+            color:MsColors.black,borderRadius:BorderRadius.circular(12)),
+            child:const Icon(Icons.cloud_upload_outlined,color:Colors.white)),
+          title:const Text('Chats Backup',style:TextStyle(fontWeight:FontWeight.w800)),
+          subtitle:const Text('Export chat backup to this phone',
+            style:TextStyle(color:MsColors.muted,fontSize:12)),
+          trailing:const Icon(Icons.chevron_right,color:MsColors.muted),
+          onTap:widget.onBackup)),
+        const SizedBox(height:18),
+        Row(children:[const Expanded(child:Text('Media Auto Download',
+          style:TextStyle(fontWeight:FontWeight.w900,fontSize:16))),
+          Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
+            decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(9)),
+            child:Text(settings.autoDownload=='wifi'?'When on Wi-Fi'
+              :settings.autoDownload=='mobile'?'Wi-Fi & data':'Never',
+              style:const TextStyle(fontSize:11,color:MsColors.muted)))]),
+        const SizedBox(height:10),
+        toggle(Icons.wifi,'On Wi-Fi','Auto-download on Wi-Fi',
+          settings.autoDownload=='wifi'||settings.autoDownload=='mobile',
+          (v) async {settings.autoDownload=v?'wifi':'never';await settings.save();setState((){});}),
+        const SizedBox(height:10),
+        toggle(Icons.signal_cellular_alt,'On Mobile Data','Auto-download on mobile data',
+          settings.autoDownload=='mobile',
+          (v) async {settings.autoDownload=v?'mobile':'wifi';await settings.save();setState((){});},
+          color:MsColors.green),
+        const SizedBox(height:10),
+        toggle(Icons.block_outlined,'Never',"Don't auto-download media",
+          settings.autoDownload=='never',
+          (v) async {settings.autoDownload=v?'never':'wifi';await settings.save();setState((){});},
+          color:Colors.grey),
+        const SizedBox(height:14),
+        toggle(Icons.photo_outlined,'Save to Gallery','Save received media to device gallery',
+          settings.saveToGallery,
+          (v) async {settings.saveToGallery=v;await settings.save();setState((){});}),
+        const SizedBox(height:10),
+        toggle(Icons.data_saver_on_outlined,'Data Saver','Reduce data usage for calls & media',
+          settings.dataSaver,
+          (v) async {settings.dataSaver=v;await settings.save();setState((){});},
+          color:Colors.grey),
+        const SizedBox(height:10),
+        toggle(Icons.play_circle_outline,'Video Autoplay on Mobile Data',
+          'Autoplay videos when using mobile data',settings.videoAutoplayMobileData,
+          (v) async {settings.videoAutoplayMobileData=v;await settings.save();setState((){});},
+          color:MsColors.red),
+        const SizedBox(height:14),
+        Card(child:Column(children:[
+          ListTile(leading:const Icon(Icons.layers_outlined),
+            title:const Text('Cache Size',style:TextStyle(fontWeight:FontWeight.w800)),
+            subtitle:const Text('Temporary files from MiddleSchools',
+              style:TextStyle(color:MsColors.muted,fontSize:12)),
+            trailing:Text(widget.fmt(widget.cacheBytes),
+              style:const TextStyle(fontWeight:FontWeight.w800))),
+          Padding(padding:const EdgeInsets.fromLTRB(14,0,14,14),
+            child:FilledButton.icon(onPressed:() async {
+                await widget.onClear();await scan();},
+              icon:const Icon(Icons.delete_outline),label:const Text('Clear Cache'),
+              style:FilledButton.styleFrom(backgroundColor:const Color(0xFFFFE1E1),
+                foregroundColor:MsColors.red,minimumSize:const Size.fromHeight(48),
+                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))))),
+        ])),
+        const SizedBox(height:16),
+        const Center(child:Text('MiddleSchools v0.3.5 - Storage & Data',
+          style:TextStyle(color:MsColors.muted,fontSize:12))),
+      ]));
+  }
+}
+class _DonutPainter extends CustomPainter {
+  final List<int> values; final List<Color> colors;
+  _DonutPainter(this.values,this.colors);
+  @override void paint(Canvas canvas,Size size){
+    final total=values.fold<int>(0,(a,b)=>a+b);
+    var start=-1.57;
+    final rect=Offset.zero&size;
+    if(total==0){
+      canvas.drawArc(rect.deflate(13),0,6.283,false,Paint()
+        ..color=Colors.grey.shade300..style=PaintingStyle.stroke..strokeWidth=24);
+      return;
+    }
+    for(var i=0;i<values.length;i++){
+      final sweep=values[i]/total*6.283;
+      if(sweep>0) canvas.drawArc(rect.deflate(13),start,sweep,false,Paint()
+        ..color=colors[i]..style=PaintingStyle.stroke..strokeWidth=24);
+      start+=sweep;
+    }
+  }
+  @override bool shouldRepaint(covariant _DonutPainter old)=>old.values!=values;
 }
 class SafetyScreen extends StatelessWidget {
   const SafetyScreen({super.key});
