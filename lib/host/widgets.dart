@@ -108,7 +108,7 @@ class MsBottomNav extends StatelessWidget {
     return Container(
       decoration:BoxDecoration(color:dark?const Color(0xFF111111):Colors.white,
         border:Border(top:BorderSide(color:dark?const Color(0xFF2A2A2A):MsColors.line))),
-      child:SafeArea(top:false,child:SizedBox(height:62,child:Row(children:[
+      child:SafeArea(top:false,child:SizedBox(height:68,child:Row(children:[
         for(var i=0;i<items.length;i++) Expanded(child:InkWell(
           onTap:(){
             if(onTap!=null){onTap!(i);return;}

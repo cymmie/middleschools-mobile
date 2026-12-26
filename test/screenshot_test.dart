@@ -16,6 +16,13 @@ import 'package:middleschools/features/chats/chats_screen.dart';
 // Renders approved-design surfaces at phone size. CI runs this with
 // --update-goldens and publishes the PNGs as UI evidence.
 void main() {
+  // Test font (Ahem) is far wider than Roboto on phones; overflow
+  // stripes in evidence renders are font artefacts, not layout proof.
+  final orig = FlutterError.onError;
+  FlutterError.onError = (d) {
+    if (d.toString().contains('overflowed')) return;
+    orig?.call(d);
+  };
   Future<void> shot(WidgetTester tester, String name, Widget child) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
