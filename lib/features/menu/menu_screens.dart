@@ -269,7 +269,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
             style:TextStyle(color:MsColors.muted)))
         else GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
           gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:1.08),
+            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:0.90),
           itemCount:shown.length,
           itemBuilder:(_,i){
             final club=shown[i];
@@ -527,7 +527,7 @@ class _NotesScreenState extends State<NotesScreen> {
                   Text(_noteDesc(subject),maxLines:1,
                     overflow:TextOverflow.ellipsis,
                     style:const TextStyle(color:MsColors.muted,
-                      fontSize:13,fontWeight:FontWeight.w600)),
+                      fontSize:12,fontWeight:FontWeight.w600)),
                 ])),
                 const SizedBox(width:8),
                 Column(crossAxisAlignment:CrossAxisAlignment.end,
