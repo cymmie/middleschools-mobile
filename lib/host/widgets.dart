@@ -122,7 +122,7 @@ class MsBottomNav extends StatelessWidget {
     const items=[(ExpoIcons.home_outlined,ExpoIcons.home,'Home'),
       (ExpoIcons.school_building_outline,ExpoIcons.school_building,'School'),
       (ExpoIcons.menu_book_outlined,ExpoIcons.menu_book,'Class'),
-      (ExpoIcons.chatbubble_ellipses_outline,ExpoIcons.chat_bubble,'Chats'),
+      (ExpoIcons.chatbubble_ellipses_outline,ExpoIcons.chatbubble_ellipses,'Chats'),
       (ExpoIcons.person_circle_outline,ExpoIcons.person_circle,'Profile')];
     final dark=Theme.of(c).brightness==Brightness.dark;
     final ink=dark?Colors.white:MsColors.black;

@@ -367,7 +367,13 @@ class _NotesScreenState extends State<NotesScreen> {
         if('${row['url']}'.isEmpty) row['url']='${v['url'] ?? ''}';
       }
     }
-    return bySubject.values.where((n)=>
+    const order=['Mathematics','English Language','Biology',
+      'Chemistry','Physics','Literature in English'];
+    final sorted=bySubject.values.toList()..sort((a,b){
+      final ia=order.indexOf('${a['subject']}');
+      final ib=order.indexOf('${b['subject']}');
+      return (ia<0?99:ia).compareTo(ib<0?99:ib);});
+    return sorted.where((n)=>
       (filter=='All'||(n['exams'] as List).contains(filter))
       && '${n['subject']}'.toLowerCase().contains(query.toLowerCase())).toList();
   }
@@ -717,14 +723,14 @@ class _PremiumScreenState extends State<PremiumScreen> {
   Widget feature(IconData icon,Color tint,String title,String body,Widget trailing)=>
     MsCard(padding:const EdgeInsets.symmetric(horizontal:15,vertical:13),
       radius:18,child:Row(children:[
-      Container(width:56,height:56,
+      Container(width:50,height:50,
         decoration:BoxDecoration(color:tint.withValues(alpha:0.18),shape:BoxShape.circle),
-        child:Icon(icon,size:28,color:tint==const Color(0xFF1D9BF0)?tint:MsColors.black)),
+        child:Icon(icon,size:26,color:tint==const Color(0xFF1D9BF0)?tint:MsColors.black)),
       const SizedBox(width:11),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
         mainAxisSize:MainAxisSize.min,children:[
         Text(title,maxLines:1,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.15)),
+          style:const TextStyle(fontSize:15.5,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.15)),
         const SizedBox(height:2),
         Text(body,maxLines:2,overflow:TextOverflow.ellipsis,
           style:const TextStyle(color:MsColors.muted,height:1.32,fontSize:13)),
@@ -807,7 +813,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
             MsAvatar(name:ApiClient.instance.myName,
               imageUrl:'${me['avatar'] ?? ''}',radius:13),
             const SizedBox(width:5),
-            ConstrainedBox(constraints:const BoxConstraints(maxWidth:46),
+            ConstrainedBox(constraints:const BoxConstraints(maxWidth:58),
               child:Text(ApiClient.instance.myName.split(' ').first,
                 maxLines:1,overflow:TextOverflow.ellipsis,
                 style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12))),
@@ -818,13 +824,13 @@ class _PremiumScreenState extends State<PremiumScreen> {
       feature(ExpoIcons.video_call_outlined,MsColors.yellow,'Premium voice and video calls',
         'Crystal-clear voice and video calls with friends and classmates.',
         Row(mainAxisSize:MainAxisSize.min,children:[
-          Container(width:37,height:33,alignment:Alignment.center,
+          Container(width:33,height:31,alignment:Alignment.center,
             decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
               borderRadius:BorderRadius.circular(11)),
             child:const Icon(ExpoIcons.call_rounded,size:19,color:MsColors.black)),
           Container(width:7,height:7,margin:const EdgeInsets.symmetric(horizontal:6),
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle)),
-          Container(width:37,height:33,alignment:Alignment.center,
+          Container(width:33,height:31,alignment:Alignment.center,
             decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
               borderRadius:BorderRadius.circular(11)),
             child:const Icon(ExpoIcons.videocam_rounded,size:20,color:MsColors.black)),
@@ -832,7 +838,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
       const SizedBox(height:8),
       feature(ExpoIcons.emoji_emotions_outlined,MsColors.red,'Premium stickers',
         'Exclusive colourful sticker packs for chats and moments.',
-        const SizedBox(width:66,height:42,child:Stack(children:[
+        const SizedBox(width:58,height:40,child:Stack(children:[
           Positioned(left:0,top:1,child:Icon(ExpoIcons.star_rounded,color:MsColors.yellow,size:31)),
           Positioned(right:17,top:0,child:Icon(ExpoIcons.thumb_up_rounded,color:MsColors.green,size:25)),
           Positioned(right:0,top:4,child:Icon(ExpoIcons.favorite_rounded,color:MsColors.red,size:25)),
@@ -854,7 +860,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
         'Personalise your profile with exclusive colours and styles.',
         Row(mainAxisSize:MainAxisSize.min,children:[
           for(final col in [MsColors.black,MsColors.yellow,MsColors.red,MsColors.green])
-            Container(width:21,height:21,margin:const EdgeInsets.only(left:2),
+            Container(width:19,height:19,margin:const EdgeInsets.only(left:2),
               decoration:BoxDecoration(color:col,shape:BoxShape.circle,
                 border:Border.all(color:Colors.white,width:2.5),
                 boxShadow:const[BoxShadow(color:Color(0x1A000000),blurRadius:6,offset:Offset(0,2))]))])),

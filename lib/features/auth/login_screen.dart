@@ -148,7 +148,7 @@ class _LoginScreenState extends State<LoginScreen> {
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
             onPressed:busy?null:submit,
             child:Stack(alignment:Alignment.center,children:[
-              const Positioned(right:-6,bottom:-14,width:120,height:44,
+              const Positioned(right:-24,bottom:-30,width:110,height:44,
                 child:MsArcs(height:44)),
               Text(busy?'Please wait...':'Log In',
                 style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
