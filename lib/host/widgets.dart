@@ -177,11 +177,23 @@ class MsSectionHeader extends StatelessWidget {
 
 class MsBellButton extends StatelessWidget {
   final VoidCallback? onTap; const MsBellButton({super.key,this.onTap});
-  @override Widget build(BuildContext c)=>Stack(clipBehavior:Clip.none,children:[
+  @override Widget build(BuildContext c)=>Stack(children:[
     Container(width:38,height:38,decoration:msCardDecoration(c,radius:19),
-      child:IconButton(padding:EdgeInsets.zero,iconSize:21,
-        icon:const Icon(ExpoIcons.notifications_none),onPressed:onTap)),
-    Positioned(right:6,top:5,child:Container(width:8,height:8,
+      child:IconButton(padding:EdgeInsets.zero,iconSize:22,
+        // Approved bold outline bell: the Expo outline glyph is
+        // drawn three times with sub-pixel offsets so the outline
+        // reads bold like approved, never thin. Red dot sits
+        // inside the bell top, never outside.
+        icon:const Stack(alignment:Alignment.center,children:[
+          Icon(ExpoIcons.notifications_none),
+          Transform.translate(offset:Offset(0.7,0),
+            child:Icon(ExpoIcons.notifications_none)),
+          Transform.translate(offset:Offset(-0.7,0),
+            child:Icon(ExpoIcons.notifications_none)),
+          Transform.translate(offset:Offset(0,0.7),
+            child:Icon(ExpoIcons.notifications_none)),
+        ]),onPressed:onTap)),
+    Positioned(right:9,top:7,child:Container(width:8,height:8,
       decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
         border:Border.all(color:Colors.white,width:1.5)))),
   ]);

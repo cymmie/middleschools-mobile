@@ -374,6 +374,7 @@ class _NotesScreenState extends State<NotesScreen> {
   Map<String,dynamic> data={}; bool loading=true; String? error;
   String query=''; String filter='All';
   static const filters=['All','WAEC','NECO','JAMB'];
+  static const exams=['WAEC','NECO','JAMB'];
   final Set<String> starred={};
   @override void initState(){super.initState();load();}
   Future<void> load() async {
@@ -383,35 +384,34 @@ class _NotesScreenState extends State<NotesScreen> {
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
-  List<Map<String,dynamic>> get notes {
-    final bySubject=<String,Map<String,dynamic>>{};
-    for(final exam in data.entries){
-      if(exam.value is! Map) continue;
-      for(final subject in (exam.value as Map).entries){
-        final v=subject.value is Map?Map<String,dynamic>.from(subject.value as Map):{};
-        final row=bySubject.putIfAbsent('${subject.key}',()=>{'subject':'${subject.key}',
-          'exams':<String>[],'url':'${v['url'] ?? ''}','years':'${v['years'] ?? ''}'});
-        (row['exams'] as List<String>).add(exam.key);
-        if('${row['url']}'.isEmpty) row['url']='${v['url'] ?? ''}';
-      }
-    }
-    const order=['Mathematics','English Language','Biology',
-      'Chemistry','Physics','Literature in English'];
-    final sorted=bySubject.values.toList()..sort((a,b){
-      final ia=order.indexOf('${a['subject']}');
-      final ib=order.indexOf('${b['subject']}');
-      return (ia<0?99:ia).compareTo(ib<0?99:ib);});
-    return sorted.where((n)=>
-      (filter=='All'||(n['exams'] as List).contains(filter))
-      && '${n['subject']}'.toLowerCase().contains(query.toLowerCase())).toList();
+  // Correction 1 (Zenas): exactly like the PWA. Grouped Science /
+  // Arts / Commercial departments, every subject with ALL its
+  // WAEC, NECO and JAMB years, never one year per subject.
+  // 143 download placements across the three departments.
+  List<Map<String,dynamic>> get departments =>
+    ((data['departments'] as List?)??[]).whereType<Map>()
+      .map((e)=>Map<String,dynamic>.from(e)).toList();
+  Map<String,dynamic> get pdfs =>
+    Map<String,dynamic>.from((data['pdfs'] as Map?)??{});
+  List<Map<String,dynamic>> linksFor(String exam,String subject){
+    final bySubject=pdfs[exam];
+    if(bySubject is! Map) return [];
+    final list=bySubject[subject];
+    if(list is! List) return [];
+    return list.whereType<Map>()
+      .map((e)=>Map<String,dynamic>.from(e)).toList();
   }
   int get totalNotes {
     var n=0;
-    for(final exam in data.values){ if(exam is Map) n+=exam.length; }
+    for(final d in departments){
+      for(final s in ((d['subjects'] as List?)??[])){
+        for(final e in exams) n+=linksFor(e,'$s').length;
+      }
+    }
     return n;
   }
-  Future<void> open(Map<String,dynamic> n) async {
-    final uri=Uri.tryParse('${n['url'] ?? ''}');
+  Future<void> openUrl(String url) async {
+    final uri=Uri.tryParse(url);
     if(uri!=null && uri.hasScheme && await canLaunchUrl(uri)){
       await launchUrl(uri,mode:LaunchMode.externalApplication);
     } else if(mounted) snack(context,'Download link unavailable');
@@ -436,12 +436,6 @@ class _NotesScreenState extends State<NotesScreen> {
     if(n.contains('phys')) return 'assets/art/book-physics.png';
     return null;
   }
-  String classOf(String subject){
-    final n=subject.toLowerCase();
-    if(n.contains('english')&&!n.contains('literature')) return 'SS2';
-    if(n.contains('phys')) return 'SS2';
-    return 'SS3';
-  }
   IconData iconOf(String subject){
     final n=subject.toLowerCase();
     if(n.contains('math')) return ExpoIcons.calculate_outlined;
@@ -455,8 +449,78 @@ class _NotesScreenState extends State<NotesScreen> {
     if(n.contains('computer')) return ExpoIcons.computer_outlined;
     return ExpoIcons.menu_book_outlined;
   }
+  Widget _yearChip(String year,String url)=>InkWell(
+    onTap:()=>openUrl(url),borderRadius:BorderRadius.circular(14),
+    child:Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),
+      decoration:BoxDecoration(color:const Color(0xFFFFF6DC),
+        borderRadius:BorderRadius.circular(14),
+        border:Border.all(color:MsColors.yellow.withValues(alpha:0.7))),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        const Icon(ExpoIcons.file_download_outlined,size:13,color:MsColors.black),
+        const SizedBox(width:4),
+        Text(year,style:const TextStyle(fontSize:12,
+          fontWeight:FontWeight.w900,color:MsColors.black)),
+      ])));
+  Widget _subjectCard(BuildContext c,String subject){
+    final col=colorOf(subject);
+    final shownExams=filter=='All'?exams:[filter];
+    var count=0;
+    for(final e in exams) count+=linksFor(e,subject).length;
+    return MsCard(padding:const EdgeInsets.symmetric(horizontal:11,vertical:9),
+      radius:16,child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+        mainAxisSize:MainAxisSize.min,children:[
+      Row(children:[
+        if(bookArt(subject)!=null)
+          ClipRRect(borderRadius:BorderRadius.circular(12),
+            child:Image.asset(bookArt(subject)!,width:44,height:50,fit:BoxFit.cover))
+        else _bookTile(col,iconOf(subject)),
+        const SizedBox(width:10),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+          mainAxisSize:MainAxisSize.min,children:[
+          _fitText(subject,
+            const TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,
+              letterSpacing:-0.3,height:1.1)),
+          const SizedBox(height:3),
+          Text(count==0?'Coming soon':'${_noteDesc(subject)} - $count PDFs',
+            style:const TextStyle(color:MsColors.muted,fontSize:11.5,
+              fontWeight:FontWeight.w700)),
+        ])),
+        InkWell(onTap:()=>setState(()=>
+          starred.contains(subject)?starred.remove(subject):starred.add(subject)),
+          customBorder:const CircleBorder(),
+          child:Padding(padding:const EdgeInsets.all(2),
+            child:Icon(starred.contains(subject)?ExpoIcons.star_rounded:ExpoIcons.star_border_rounded,
+              color:MsColors.yellow,size:20))),
+      ]),
+      for(final exam in shownExams) ...[
+        const SizedBox(height:8),
+        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          SizedBox(width:46,child:Padding(
+            padding:const EdgeInsets.only(top:5),
+            child:Text(exam,style:const TextStyle(fontSize:12,
+              fontWeight:FontWeight.w900,letterSpacing:0.4)))),
+          Expanded(child:linksFor(exam,subject).isEmpty
+            ? const Padding(padding:EdgeInsets.only(top:5),
+                child:Text('Coming soon',style:TextStyle(
+                  color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w700)))
+            : Wrap(spacing:6,runSpacing:6,children:[
+                for(final link in linksFor(exam,subject))
+                  _yearChip('${link['year']}','${link['url']}'),
+              ])),
+        ]),
+      ],
+    ]));
+  }
   @override Widget build(BuildContext c){
-    final shown=notes;
+    final q=query.toLowerCase();
+    bool subjectShown(String s)=>s.toLowerCase().contains(q)
+      && (filter=='All'||linksFor(filter,s).isNotEmpty);
+    final groups=[
+      for(final d in departments)
+        if(((d['subjects'] as List?)??[]).any((s)=>subjectShown('$s')))
+          (d,((d['subjects'] as List?)??[])
+            .map((s)=>'$s').where(subjectShown).toList()),
+    ];
     return Scaffold(
       bottomNavigationBar:const MsBottomNav(selected:0),
       body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(14,6,14,14),children:[
@@ -487,7 +551,7 @@ class _NotesScreenState extends State<NotesScreen> {
                 color:MsColors.green,shape:BoxShape.circle))])),
         ]),
         const SizedBox(height:4),
-        const Text('Download and read quality notes for every subject.',
+        const Text('WAEC, NECO and JAMB past questions in PDF - tap a year to download.',
           style:TextStyle(color:MsColors.muted,fontSize:13.5)),
         const SizedBox(height:9),
         _searchBox(c,'Search notes and subjects',
@@ -514,80 +578,27 @@ class _NotesScreenState extends State<NotesScreen> {
         ])),
         const SizedBox(height:9),
         if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
-        else if(shown.isEmpty) const Padding(padding:EdgeInsets.all(32),
+        else if(groups.isEmpty) const Padding(padding:EdgeInsets.all(32),
           child:Text('No notes match yet.',textAlign:TextAlign.center,
             style:TextStyle(color:MsColors.muted)))
-        else for(final n in shown) ...[
-          Builder(builder:(_){
-            final subject='${n['subject']}';
-            final col=colorOf(subject);
-            final exams=(n['exams'] as List).map((e)=>'$e').toList();
-            // Approved compact row (~72px): small book tile, subject
-            // plus exam/years meta, star/download, green Read pill.
-            return MsCard(padding:const EdgeInsets.symmetric(horizontal:11,vertical:8),
-              radius:16,child:
-              Row(children:[
-                if(bookArt(subject)!=null)
-                  ClipRRect(borderRadius:BorderRadius.circular(12),
-                    child:Image.asset(bookArt(subject)!,width:50,height:56,fit:BoxFit.cover))
-                else _bookTile(col,iconOf(subject)),
-                const SizedBox(width:10),
-                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
-                  mainAxisSize:MainAxisSize.min,children:[
-                  _fitText(subject,
-                    const TextStyle(fontSize:17,fontWeight:FontWeight.w900,
-                      letterSpacing:-0.3,height:1.1)),
-                  const SizedBox(height:4),
-                  Row(children:[
-                    Container(padding:const EdgeInsets.symmetric(horizontal:6,vertical:2),
-                      decoration:BoxDecoration(color:col.withValues(alpha:0.20),
-                        borderRadius:BorderRadius.circular(6)),
-                      child:Text(classOf(subject),style:TextStyle(fontSize:11,
-                        fontWeight:FontWeight.w900,
-                        color:col==MsColors.yellow?const Color(0xFF8A6100):col))),
-                    const SizedBox(width:6),
-                    const Icon(ExpoIcons.description_outlined,size:13,color:MsColors.muted),
-                    const SizedBox(width:3),
-                    Expanded(child:_fitText('${'${n['years']}'.split(' ').first}  \u2022  ${exams.join(' \u2022 ')}',
-                      const TextStyle(fontSize:11.5,color:MsColors.muted,
-                        fontWeight:FontWeight.w700))),
-                  ]),
-                  const SizedBox(height:4),
-                  _fitText(_noteDesc(subject),
-                    const TextStyle(color:MsColors.muted,
-                      fontSize:11.5,fontWeight:FontWeight.w600)),
-                ])),
-                const SizedBox(width:7),
-                Column(crossAxisAlignment:CrossAxisAlignment.end,
-                  mainAxisSize:MainAxisSize.min,children:[
-                  Row(mainAxisSize:MainAxisSize.min,children:[
-                    InkWell(onTap:()=>setState(()=>
-                      starred.contains(subject)?starred.remove(subject):starred.add(subject)),
-                      customBorder:const CircleBorder(),
-                      child:Padding(padding:const EdgeInsets.all(2),
-                        child:Icon(starred.contains(subject)?ExpoIcons.star_rounded:ExpoIcons.star_border_rounded,
-                          color:MsColors.yellow,size:19))),
-                    const SizedBox(width:3),
-                    InkWell(onTap:()=>open(n),customBorder:const CircleBorder(),
-                      child:Container(width:24,height:24,
-                        decoration:msCardDecoration(c,radius:12),
-                        child:const Icon(ExpoIcons.file_download_outlined,size:15))),
-                  ]),
-                  const SizedBox(height:3),
-                  FilledButton(
-                    style:FilledButton.styleFrom(backgroundColor:const Color(0xFF159947),
-                      foregroundColor:Colors.white,minimumSize:Size.zero,
-                      tapTargetSize:MaterialTapTargetSize.shrinkWrap,
-                      padding:const EdgeInsets.symmetric(horizontal:14,vertical:7),
-                      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
-                    onPressed:()=>open(n),
-                    child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                      Text('Read',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
-                      SizedBox(width:4),Icon(ExpoIcons.arrow_forward_rounded,size:14)])),
-                ]),
-              ]));
-          }),
-          const SizedBox(height:7),
+        else for(final g in groups) ...[
+          Padding(padding:const EdgeInsets.only(top:6,bottom:8),
+            child:Row(children:[
+              Container(width:5,height:20,decoration:BoxDecoration(
+                color:MsColors.yellow,borderRadius:BorderRadius.circular(3))),
+              const SizedBox(width:8),
+              Text('${g.$1['name']}',
+                style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900,
+                  letterSpacing:-0.4)),
+              const SizedBox(width:8),
+              Text('${g.$2.length} subjects',
+                style:const TextStyle(color:MsColors.muted,fontSize:12,
+                  fontWeight:FontWeight.w700)),
+            ])),
+          for(final subject in g.$2) ...[
+            _subjectCard(c,subject),
+            const SizedBox(height:7),
+          ],
         ],
       ])));
   }
@@ -813,8 +824,8 @@ class _PremiumScreenState extends State<PremiumScreen> {
             color:MsColors.yellow.withValues(alpha:0.9),size:20)),
           Positioned(right:88,top:108,child:Container(width:6,height:6,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle))),
-          Positioned(right:6,bottom:4,child:Image.asset(
-            'assets/art/premium-crown.png',width:96,height:84,fit:BoxFit.cover)),
+          Positioned(right:14,bottom:10,child:Image.asset(
+            'assets/art/premium-crown.png',width:104,height:96,fit:BoxFit.contain)),
           Padding(padding:const EdgeInsets.fromLTRB(14,10,14,10),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -829,18 +840,19 @@ class _PremiumScreenState extends State<PremiumScreen> {
                 Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:2),
                   decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),
                     border:Border.all(color:MsColors.yellow)),
-                  child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                    Icon(ExpoIcons.workspace_premium_rounded,size:13,color:MsColors.yellow),
-                    SizedBox(width:4),
-                    Text('PREMIUM',style:TextStyle(color:MsColors.yellow,
-                      fontWeight:FontWeight.w900,fontSize:11,letterSpacing:1.4))])),
+                  child:Row(mainAxisSize:MainAxisSize.min,children:[
+                    Image.asset('assets/art/premium-crown.png',
+                      width:17,height:15,fit:BoxFit.contain),
+                    const SizedBox(width:5),
+                    const Text('PREMIUM',style:TextStyle(color:MsColors.yellow,
+                      fontWeight:FontWeight.w900,fontSize:11.5,letterSpacing:1.4))])),
                 const SizedBox(height:5),
                 const FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
                   child:Text('MiddleSchools',maxLines:1,softWrap:false,
-                  style:TextStyle(color:Colors.white,fontSize:22,
+                  style:TextStyle(color:Colors.white,fontSize:26,
                     fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5))),
                 const Text('Premium',style:TextStyle(color:MsColors.yellow,
-                  fontSize:22,fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5)),
+                  fontSize:26,fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5)),
               ])),
             ]),
             const SizedBox(height:7),
@@ -853,7 +865,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
                 color:MsColors.yellow,borderRadius:BorderRadius.circular(2))),
               const SizedBox(width:10),
               const Text('\u20a61,000',style:TextStyle(color:Colors.white,
-                fontSize:30,fontWeight:FontWeight.w900,letterSpacing:-0.8)),
+                fontSize:34,fontWeight:FontWeight.w900,letterSpacing:-0.8)),
               const Text(' / 30 days',style:TextStyle(color:Colors.white70,fontSize:13.5)),
             ]),
           ])),
@@ -908,8 +920,9 @@ class _PremiumScreenState extends State<PremiumScreen> {
         onPressed:busy?null:buy,
         child:busy
           ? const Text('Opening...',style:TextStyle(fontSize:16.5,fontWeight:FontWeight.w900))
-          : const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-              Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.yellow,size:22),
+          : Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+              Image.asset('assets/art/premium-crown.png',
+                width:26,height:23,fit:BoxFit.contain),
               SizedBox(width:8),
               Text('Get Premium',style:TextStyle(color:MsColors.yellow,
                 fontSize:16.5,fontWeight:FontWeight.w900)),
@@ -996,7 +1009,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
       const SizedBox(height:8),
       GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
         gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount:3,crossAxisSpacing:10,mainAxisSpacing:8,childAspectRatio:1.95),
+          crossAxisCount:3,crossAxisSpacing:10,mainAxisSpacing:8,childAspectRatio:1.58),
         itemCount:purposes.length,
         itemBuilder:(_,i){
           final p=purposes[i];
@@ -1009,8 +1022,8 @@ class _PromoteScreenState extends State<PromoteScreen> {
                 border:Border.all(color:selected?MsColors.black:MsColors.line,
                   width:selected?1.8:1)),
               child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-                Image.asset(p.$3,width:28,height:28,fit:BoxFit.contain),
-                const SizedBox(height:4),
+                Image.asset(p.$3,width:40,height:36,fit:BoxFit.contain),
+                const SizedBox(height:5),
                 FittedBox(fit:BoxFit.scaleDown,child:Text(p.$2,maxLines:1,softWrap:false,
                   style:const TextStyle(fontSize:13,fontWeight:FontWeight.w800))),
               ])));

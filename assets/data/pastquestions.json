@@ -1,172 +1,505 @@
 {
- "WAEC": {
-  "English Language": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/eng/2015/objective.pdf",
-   "years": "2015 + answers"
+ "departments": [
+  {
+   "name": "Science Department",
+   "subjects": [
+    "English Language",
+    "Mathematics",
+    "Biology",
+    "Chemistry",
+    "Physics",
+    "Further Mathematics",
+    "Agricultural Science",
+    "Computer Studies",
+    "Geography",
+    "Civic Education"
+   ]
   },
-  "Mathematics": {
-   "url": "https://lekkiheadmaster.com/wp-content/uploads/2025/09/WASSCE_2013_MATHEMATICS_CORE_1_Objective_test.pdf",
-   "years": "2013 objective"
+  {
+   "name": "Arts Department",
+   "subjects": [
+    "English Language",
+    "Literature in English",
+    "Government",
+    "Christian Religious Studies",
+    "Islamic Religious Studies",
+    "History",
+    "Geography",
+    "Yoruba",
+    "Civic Education",
+    "Economics"
+   ]
   },
-  "Biology": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/bio/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Chemistry": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/chm/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Physics": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/phy/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Further Mathematics": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/fmt/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Agricultural Science": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/agr/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Literature in English": {
-   "url": "https://beta.wikiquestions.org/downloads/waec-ssce-literature-in-english-2024.pdf",
-   "years": "2024"
-  },
-  "Government": {
-   "url": "https://beta.wikiquestions.org/downloads/waec-ssce-government-2023.pdf",
-   "years": "2023"
-  },
-  "Christian Religious Studies": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/crs/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Geography": {
-   "url": "https://lekkiheadmaster.com/wp-content/uploads/2025/09/waec.geography-november-2011-paper-1-objective-essay.pdf",
-   "years": "2011"
-  },
-  "Yoruba": {
-   "url": "https://lekkiheadmaster.com/wp-content/uploads/2025/09/waec_Yoruba1_November_2007.pdf",
-   "years": "2007"
-  },
-  "Commerce": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/com/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Financial Accounting": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/acc/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Economics": {
-   "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/eco/2015/objective.pdf",
-   "years": "2015 + answers"
-  },
-  "Civic Education": {
-   "url": "https://beta.wikiquestions.org/downloads/waec-ssce-civic-education-2019.pdf",
-   "years": "2019"
+  {
+   "name": "Commercial Department",
+   "subjects": [
+    "English Language",
+    "Mathematics",
+    "Commerce",
+    "Financial Accounting",
+    "Economics",
+    "Marketing",
+    "Office Practice",
+    "Civic Education",
+    "Government",
+    "Geography"
+   ]
   }
- },
- "NECO": {
-  "English Language": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/eng/2017/objective.pdf",
-   "years": "2017"
+ ],
+ "pdfs": {
+  "WAEC": {
+   "Geography": [
+    {
+     "year": "2011",
+     "url": "https://lekkiheadmaster.com/wp-content/uploads/2025/09/waec.geography-november-2011-paper-1-objective-essay.pdf"
+    }
+   ],
+   "Economics": [
+    {
+     "year": 2021,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-economics-2021.pdf"
+    },
+    {
+     "year": 2022,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-economics-2022.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-economics-2023.pdf"
+    },
+    {
+     "year": 2024,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-economics-2024.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/eco/2015/objective.pdf"
+    }
+   ],
+   "Christian Religious Studies": [
+    {
+     "year": 2021,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-christian-religious-studies-2021.pdf"
+    },
+    {
+     "year": 2022,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-christian-religious-studies-2022.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/crs/2015/objective.pdf"
+    }
+   ],
+   "Civic Education": [
+    {
+     "year": 2021,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-civic-education-2021.pdf"
+    },
+    {
+     "year": 2022,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-civic-education-2022.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-civic-education-2023.pdf"
+    },
+    {
+     "year": "2019",
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-civic-education-2019.pdf"
+    }
+   ],
+   "Physics": [
+    {
+     "year": 2022,
+     "url": "https://poscholars.com/download/wassce_waec_2022_physics_paper_2_past_questions_and_answers_pdf.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://poscholars.com/download/wassce_waec_2023_physics_paper_3_past_questions_and_answer_pdf.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/phy/2015/objective.pdf"
+    }
+   ],
+   "Agricultural Science": [
+    {
+     "year": 2022,
+     "url": "https://poscholars.com/download/wassce_waec_2022_agricultural_science_paper_3_past_questions_and_answer_pdf.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/agr/2015/objective.pdf"
+    }
+   ],
+   "Yoruba": [
+    {
+     "year": "2007",
+     "url": "https://lekkiheadmaster.com/wp-content/uploads/2025/09/waec_Yoruba1_November_2007.pdf"
+    }
+   ],
+   "Government": [
+    {
+     "year": 2021,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-government-2021.pdf"
+    },
+    {
+     "year": 2022,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-government-2022.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-government-2023.pdf"
+    },
+    {
+     "year": 2024,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-government-2024.pdf"
+    },
+    {
+     "year": "2023",
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-government-2023.pdf"
+    }
+   ],
+   "Commerce": [
+    {
+     "year": 2022,
+     "url": "https://poscholars.com/download/wassce_waec_2022_commerce_paper_2_past_questions_and_answers_pdf.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://poscholars.com/download/wassce_waec_2023_commerce_paper_2_past_questions_and_answers_pdf.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/com/2015/objective.pdf"
+    }
+   ],
+   "Mathematics": [
+    {
+     "year": "2025 + solutions",
+     "url": "https://cheetahwaec.com/assets/past-papers/2025allproblems.pdf"
+    },
+    {
+     "year": 2022,
+     "url": "https://poscholars.com/download/wassce_waec_2022_mathematics_paper_2_past_questions_and_answers_pdf.pdf"
+    },
+    {
+     "year": "2013 objective",
+     "url": "https://lekkiheadmaster.com/wp-content/uploads/2025/09/WASSCE_2013_MATHEMATICS_CORE_1_Objective_test.pdf"
+    }
+   ],
+   "English Language": [
+    {
+     "year": 2021,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-english-language-2021.pdf"
+    },
+    {
+     "year": 2022,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-english-language-2022.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-english-language-2023.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/eng/2015/objective.pdf"
+    }
+   ],
+   "Chemistry": [
+    {
+     "year": 2022,
+     "url": "https://poscholars.com/download/wassce_waec_2022_chemistry_paper_3_past_questions_and_answers_pdf.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://poscholars.com/download/wassce_waec_2023_chemistry_paper_2_past_questions_and_answers_pdf.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/chm/2015/objective.pdf"
+    }
+   ],
+   "Further Mathematics": [
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/fmt/2015/objective.pdf"
+    }
+   ],
+   "Financial Accounting": [
+    {
+     "year": 2022,
+     "url": "https://poscholars.com/download/wassce_waec_2022_financial_accounting_paper_2_past_questions_and_answers_pdf.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://poscholars.com/download/wassce_waec_2023_financial_accounting_paper_2_past_questions_and_answers_pdf.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/acc/2015/objective.pdf"
+    }
+   ],
+   "Computer Studies": [
+    {
+     "year": 2022,
+     "url": "https://poscholars.com/download/wassce_waec_2022_computer_studies_paper_3_past_questions_and_answer_pdf.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://poscholars.com/download/wassce_waec_2023_computer_studies_paper_3_past_questions_and_answers_pdf.pdf"
+    }
+   ],
+   "Literature in English": [
+    {
+     "year": 2021,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-literature-in-english-2021.pdf"
+    },
+    {
+     "year": 2022,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-literature-in-english-2022.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-literature-in-english-2023.pdf"
+    },
+    {
+     "year": 2024,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-literature-in-english-2024.pdf"
+    },
+    {
+     "year": "2024",
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-literature-in-english-2024.pdf"
+    }
+   ],
+   "Biology": [
+    {
+     "year": 2022,
+     "url": "https://poscholars.com/download/wassce_waec_2022_biology_paper_3_past_questions_and_answer_pdf.pdf"
+    },
+    {
+     "year": 2023,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-biology-2023.pdf"
+    },
+    {
+     "year": 2024,
+     "url": "https://beta.wikiquestions.org/downloads/waec-ssce-biology-2024.pdf"
+    },
+    {
+     "year": "2015 + answers",
+     "url": "https://media.studentfirst.ng/pq-pdf/WAEC-SSCE/bio/2015/objective.pdf"
+    }
+   ]
   },
-  "Mathematics": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/mat/2017/objective.pdf",
-   "years": "2017"
+  "NECO": {
+   "Geography": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1yLyS7nPD4aBE4N4ZJLiu8tapA1_zS04I"
+    },
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/geo/2017/objective.pdf"
+    }
+   ],
+   "Economics": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1i5rOLNA2nDXcF-KyAgR9FglDGKK_5d5M"
+    }
+   ],
+   "Christian Religious Studies": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1U6lyL4nPFwqJ1_knAiIRY0Om_r_LqLqE"
+    }
+   ],
+   "Civic Education": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1DUFbX72Q6_0VeXKJji-_imPY5jji31u_"
+    },
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/civ/2017/objective.pdf"
+    }
+   ],
+   "Agricultural Science": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1xk8PNo5vlUIrxNoA8ZTs8WI--e13v-oL"
+    },
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/agr/2017/objective.pdf"
+    }
+   ],
+   "Physics": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=18gZwFYcucBWCM5_aPhBA8kSLozH28lRe"
+    },
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/phy/2017/objective.pdf"
+    }
+   ],
+   "Government": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1yLyS7nPD4aBE4N4ZJLiu8tapA1_zS04I"
+    }
+   ],
+   "Mathematics": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1woBWmVzsSN5_NLHbBIyYkMVGs6lEtsj6"
+    },
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/mat/2017/objective.pdf"
+    }
+   ],
+   "English Language": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1wWwrhDAxBQmNP_QnmREolRaN_2G2BBiu"
+    },
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/eng/2017/objective.pdf"
+    }
+   ],
+   "Chemistry": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1n-1PJ_xJZkG1eZHGeO79zEjdW-P7GDgn"
+    },
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/chm/2017/objective.pdf"
+    }
+   ],
+   "Computer Studies": [
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/csc/2017/objective.pdf"
+    }
+   ],
+   "Literature in English": [
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/lit/2017/objective.pdf"
+    }
+   ],
+   "Marketing": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=14wjzBuB0Ep23Oxao8_XlUcW21mBvsb55"
+    }
+   ],
+   "Biology": [
+    {
+     "year": 2022,
+     "url": "https://drive.google.com/uc?export=download&id=1cmgDdl_Ng551oCZyFvBUc58Cr876DFJa"
+    },
+    {
+     "year": "2017",
+     "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/bio/2017/objective.pdf"
+    }
+   ]
   },
-  "Biology": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/bio/2017/objective.pdf",
-   "years": "2017"
-  },
-  "Chemistry": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/chm/2017/objective.pdf",
-   "years": "2017"
-  },
-  "Physics": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/phy/2017/objective.pdf",
-   "years": "2017"
-  },
-  "Agricultural Science": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/agr/2017/objective.pdf",
-   "years": "2017"
-  },
-  "Computer Studies": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/csc/2017/objective.pdf",
-   "years": "2017"
-  },
-  "Literature in English": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/lit/2017/objective.pdf",
-   "years": "2017"
-  },
-  "Geography": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/geo/2017/objective.pdf",
-   "years": "2017"
-  },
-  "Civic Education": {
-   "url": "https://media.studentfirst.ng/pq-pdf/NECO-INT/civ/2017/objective.pdf",
-   "years": "2017"
-  }
- },
- "JAMB": {
-  "English Language": {
-   "url": "https://drive.google.com/uc?export=download&id=1cTzOANnWKpg3cgfnR_UVOZOMwIq3T3Oa",
-   "years": "2010\u20132018"
-  },
-  "Mathematics": {
-   "url": "https://myschoolgist.com/wp-content/uploads/2024/11/MATHEMATICS-JAMB-Past-Questions.pdf",
-   "years": "1983\u20132004"
-  },
-  "Biology": {
-   "url": "https://drive.google.com/uc?export=download&id=1vZz-_6-1BL8SAP4x823vB7BAmVtwFvZs",
-   "years": "2010\u20132018"
-  },
-  "Chemistry": {
-   "url": "https://myschoolgist.com/wp-content/uploads/2024/11/CHEMISTRY-JAMB-Past-Questions.pdf",
-   "years": "1983\u20132004"
-  },
-  "Physics": {
-   "url": "https://myschoolgist.com/wp-content/uploads/2024/11/Physics-JAMB-Past-Questions.pdf",
-   "years": "1983\u20132004"
-  },
-  "Agricultural Science": {
-   "url": "https://schoolingng.com/wp-content/uploads/2026/10/jamb-agriculture-2015-past-questions-and-answers.pdf",
-   "years": "2015 + answers"
-  },
-  "Literature in English": {
-   "url": "https://drive.google.com/uc?export=download&id=11s6YS1JXJwDB-muTaxMSNiFqSW8Ghqmq",
-   "years": "2010\u20132018"
-  },
-  "Government": {
-   "url": "https://drive.google.com/uc?export=download&id=1nIg6llNznknONgvLCJLQNh5XUwfblIIx",
-   "years": "2010\u20132018"
-  },
-  "Christian Religious Studies": {
-   "url": "https://myschoolgist.com/wp-content/uploads/2024/11/CRK-JAMB-Past-Questions.pdf",
-   "years": "1983\u20132004"
-  },
-  "Islamic Religious Studies": {
-   "url": "https://schoolingng.com/wp-content/uploads/2026/10/jamb-islamic-religious-studies-2011-past-questions-and-answers.pdf",
-   "years": "2011 + answers"
-  },
-  "History": {
-   "url": "https://schoolingng.com/wp-content/uploads/2026/10/jamb-history-2012-past-questions.pdf",
-   "years": "2012"
-  },
-  "Geography": {
-   "url": "https://schoolingng.com/wp-content/uploads/2026/10/jamb-geography-2015-past-questions-and-answers.pdf",
-   "years": "2015 + answers"
-  },
-  "Commerce": {
-   "url": "https://myschoolgist.com/wp-content/uploads/2024/11/COMMERCE-JAMB-Past-Questions.pdf",
-   "years": "1994\u20132004"
-  },
-  "Financial Accounting": {
-   "url": "https://myschoolgist.com/wp-content/uploads/2024/11/Principles-of-Accounts-JAMB-Past-Questions.pdf",
-   "years": "1994\u20132004"
-  },
-  "Economics": {
-   "url": "https://drive.google.com/uc?export=download&id=1hRDPwf_M9D_p5bZYZ5GC3SoQ8rOWg8ou",
-   "years": "2010\u20132018"
+  "JAMB": {
+   "Islamic Religious Studies": [
+    {
+     "year": "2011 + answers",
+     "url": "https://schoolingng.com/wp-content/uploads/2026/10/jamb-islamic-religious-studies-2011-past-questions-and-answers.pdf"
+    }
+   ],
+   "Geography": [
+    {
+     "year": "2015 + answers",
+     "url": "https://schoolingng.com/wp-content/uploads/2026/10/jamb-geography-2015-past-questions-and-answers.pdf"
+    }
+   ],
+   "Economics": [
+    {
+     "year": "2010\u20132018",
+     "url": "https://drive.google.com/uc?export=download&id=1hRDPwf_M9D_p5bZYZ5GC3SoQ8rOWg8ou"
+    }
+   ],
+   "History": [
+    {
+     "year": "2012",
+     "url": "https://schoolingng.com/wp-content/uploads/2026/10/jamb-history-2012-past-questions.pdf"
+    }
+   ],
+   "Mathematics": [
+    {
+     "year": "1983\u20132004",
+     "url": "https://myschoolgist.com/wp-content/uploads/2024/11/MATHEMATICS-JAMB-Past-Questions.pdf"
+    }
+   ],
+   "English Language": [
+    {
+     "year": "2010\u20132018",
+     "url": "https://drive.google.com/uc?export=download&id=1cTzOANnWKpg3cgfnR_UVOZOMwIq3T3Oa"
+    }
+   ],
+   "Chemistry": [
+    {
+     "year": "1983\u20132004",
+     "url": "https://myschoolgist.com/wp-content/uploads/2024/11/CHEMISTRY-JAMB-Past-Questions.pdf"
+    }
+   ],
+   "Agricultural Science": [
+    {
+     "year": "2015 + answers",
+     "url": "https://schoolingng.com/wp-content/uploads/2026/10/jamb-agriculture-2015-past-questions-and-answers.pdf"
+    }
+   ],
+   "Christian Religious Studies": [
+    {
+     "year": "1983\u20132004",
+     "url": "https://myschoolgist.com/wp-content/uploads/2024/11/CRK-JAMB-Past-Questions.pdf"
+    }
+   ],
+   "Financial Accounting": [
+    {
+     "year": "1994\u20132004",
+     "url": "https://myschoolgist.com/wp-content/uploads/2024/11/Principles-of-Accounts-JAMB-Past-Questions.pdf"
+    }
+   ],
+   "Literature in English": [
+    {
+     "year": "2010\u20132018",
+     "url": "https://drive.google.com/uc?export=download&id=11s6YS1JXJwDB-muTaxMSNiFqSW8Ghqmq"
+    }
+   ],
+   "Physics": [
+    {
+     "year": "1983\u20132004",
+     "url": "https://myschoolgist.com/wp-content/uploads/2024/11/Physics-JAMB-Past-Questions.pdf"
+    }
+   ],
+   "Biology": [
+    {
+     "year": "2010\u20132018",
+     "url": "https://drive.google.com/uc?export=download&id=1vZz-_6-1BL8SAP4x823vB7BAmVtwFvZs"
+    }
+   ],
+   "Government": [
+    {
+     "year": "2010\u20132018",
+     "url": "https://drive.google.com/uc?export=download&id=1nIg6llNznknONgvLCJLQNh5XUwfblIIx"
+    }
+   ],
+   "Commerce": [
+    {
+     "year": "1994\u20132004",
+     "url": "https://myschoolgist.com/wp-content/uploads/2024/11/COMMERCE-JAMB-Past-Questions.pdf"
+    }
+   ]
   }
  }
 }
