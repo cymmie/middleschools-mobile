@@ -237,7 +237,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
           (v)=>setState(()=>query=v)),
         const SizedBox(height:13),
         Row(children:[
-          for(final f in filters) Expanded(flex:f=='Academic'?4:f=='Sports'||f=='Music'?3:2,child:_filterChip(c,f,filter==f,
+          for(final f in filters) Expanded(flex:f=='Academic'?4:f=='All'?2:3,child:_filterChip(c,f,filter==f,
             f=='Sports'?MsColors.red:f=='Arts'?MsColors.yellow
               :f=='Music'?MsColors.black:MsColors.green,
             ()=>setState(()=>filter=f),expand:true)),
