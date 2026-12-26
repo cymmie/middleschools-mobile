@@ -85,7 +85,7 @@ Widget _filterChip(BuildContext c,String label,bool selected,Color dot,VoidCallb
           color:selected?MsColors.yellow:dot,shape:BoxShape.circle)),
         const SizedBox(width:5),
         Flexible(child:Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:FontWeight.w800,fontSize:expand?12:13,
-          color:selected?Colors.white:(dark?Colors.white:MsColors.black))),
+          color:selected?Colors.white:(dark?Colors.white:MsColors.black)))),
       ]))));
 }
 Widget _searchBox(BuildContext c,String hint,Widget suffix,
