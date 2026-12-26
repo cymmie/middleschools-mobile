@@ -99,70 +99,109 @@ class _ChatsScreenState extends State<ChatsScreen> {
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
+  String chatTime(dynamic ms){
+    final t=ms is num?ms.toInt():int.tryParse('${ms ?? ''}')??0;
+    if(t==0) return '';
+    final d=DateTime.fromMillisecondsSinceEpoch(t); final now=DateTime.now();
+    if(d.year==now.year&&d.month==now.month&&d.day==now.day){
+      final h=d.hour%12==0?12:d.hour%12;
+      return '$h:${d.minute.toString().padLeft(2,'0')} ${d.hour<12?'AM':'PM'}';
+    }
+    final y=now.subtract(const Duration(days:1));
+    if(d.year==y.year&&d.month==y.month&&d.day==y.day) return 'Yesterday';
+    return ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d.weekday-1];
+  }
+  Widget chatRow(Map<String,dynamic> m,{required bool group})=>InkWell(
+    onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>group
+      ? GroupScreen(groupId:'${m['id']}',name:'${m['name']}')
+      : DmScreen(userId:'${m['id']}',name:'${m['name']}',
+          avatar:'${m['avatar'] ?? ''}',online:m['online']==true))),
+    onLongPress:group?null:()=>showActionSheet(context,[
+      (Icons.copy,'Copy name',()=>copyText(context,'${m['name']}')),
+      (Icons.block,'Block',() async {
+        try{await ApiClient.instance.postJson('/api/block/${m['id']}');
+          if(context.mounted) snack(context,'Blocked'); load();
+        }catch(e){if(context.mounted) snack(context,'$e');}}),
+      (Icons.flag_outlined,'Report',() async {
+        try{await ApiClient.instance.postJson('/api/report-user/${m['id']}',
+          {'reason':'Reported from mobile app'});
+          if(context.mounted) snack(context,'Reported. Thank you.');
+        }catch(e){if(context.mounted) snack(context,'$e');}}),
+    ]),
+    child:Padding(padding:const EdgeInsets.symmetric(vertical:11),
+      child:Row(children:[
+        if(group) CircleAvatar(radius:27,backgroundColor:MsColors.black,
+          child:ClipRRect(borderRadius:BorderRadius.circular(27),
+            child:Image.asset('assets/icon/icon-512.png',width:54,height:54,fit:BoxFit.cover)))
+        else MsAvatar(name:'${m['name']}',imageUrl:'${m['avatar'] ?? ''}',
+          radius:27,online:m['online']==true),
+        const SizedBox(width:13),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text('${m['name']}',style:const TextStyle(fontSize:16,fontWeight:FontWeight.w800),
+            maxLines:1,overflow:TextOverflow.ellipsis),
+          const SizedBox(height:3),
+          Text('${m['lastMessage'] ?? m['preview'] ?? m['lastText'] ?? (group?'${m['memberCount'] ?? ''} members':'${m['school'] ?? ''}')}',
+            style:const TextStyle(color:MsColors.muted,fontSize:13),
+            maxLines:1,overflow:TextOverflow.ellipsis),
+        ])),
+        const SizedBox(width:8),
+        Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
+          Text(chatTime(m['lastAt'] ?? m['last_at']),
+            style:const TextStyle(color:MsColors.muted,fontSize:11)),
+          const SizedBox(height:6),
+          if(((m['unread'] ?? m['unreadCount'] ?? 0) as num)>0)
+            Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),
+              decoration:BoxDecoration(color:MsColors.red,borderRadius:BorderRadius.circular(11)),
+              child:Text('${m['unread'] ?? m['unreadCount']}',
+                style:const TextStyle(color:Colors.white,fontSize:11,fontWeight:FontWeight.w800)))
+          else const SizedBox(height:18),
+        ]),
+      ])));
   @override Widget build(BuildContext c){
     if(loading||error!=null) return LoadState(loading:loading,error:error,onRetry:load);
-    bool match(dynamic raw){ final m=Map<String,dynamic>.from(raw as Map);
-      return query.isEmpty || '${m['name']}'.toLowerCase().contains(query.toLowerCase()); }
-    return RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
-      const Text('Chats',style:TextStyle(fontSize:28,fontWeight:FontWeight.w800)),
-      const SizedBox(height:12),
-      TextField(onChanged:(v)=>setState(()=>query=v),
-        decoration:const InputDecoration(hintText:'Search chats',prefixIcon:Icon(Icons.search))),
-      const SizedBox(height:14),
-      Card(child:ListTile(
-        leading:const CircleAvatar(backgroundColor:MsColors.black,child:Icon(Icons.smart_toy_outlined,color:Colors.white)),
-        title:const Text('Assistant',style:TextStyle(fontWeight:FontWeight.w800)),
-        subtitle:const Text('Pinned - schoolwork help'),
-        trailing:const Icon(Icons.chevron_right),
-        onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const AssistantScreen())),
-      )),
-      const SizedBox(height:10),
-      if(dm.where(match).isEmpty && groups.where(match).isEmpty)
-        const Padding(padding:EdgeInsets.all(24),child:Center(
-          child:Text('No chats yet. Add friends from Profile, then message them.',
-            style:TextStyle(color:MsColors.muted),textAlign:TextAlign.center))),
-      for(final raw in dm.where(match)) ...[
-        Builder(builder:(_){ final m=Map<String,dynamic>.from(raw as Map);
-          return Card(child:ListTile(
-            leading:MsAvatar(name:'${m['name']}',imageUrl:'${m['avatar'] ?? ''}'),
-            title:Text('${m['name']}',style:const TextStyle(fontWeight:FontWeight.w800)),
-            subtitle:Text('${m['school'] ?? ''} ${m['class_level'] ?? m['classLevel'] ?? ''}'),
-            trailing:Text(timeAgo(m['lastAt']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
-            onTap:()=>Navigator.push(c,MaterialPageRoute(
-              builder:(_)=>DmScreen(userId:'${m['id']}',name:'${m['name']}',avatar:'${m['avatar'] ?? ''}',online:m['online']==true))),
-            onLongPress:()=>showActionSheet(c,[
-              (Icons.copy,'Copy name',()=>copyText(c,'${m['name']}')),
-              (Icons.block,'Block',() async {
-                try{ await ApiClient.instance.postJson('/api/block/${m['id']}');
-                  if(c.mounted) snack(c,'Blocked'); load();
-                }catch(e){ if(c.mounted) snack(c,'$e'); }
-              }),
-              (Icons.flag_outlined,'Report',() async {
-                try{ await ApiClient.instance.postJson('/api/report-user/${m['id']}',{'reason':'Reported from mobile app'});
-                  if(c.mounted) snack(c,'Reported. Thank you.');
-                }catch(e){ if(c.mounted) snack(c,'$e'); }
-              }),
-            ]),
-          ));}),
+    bool match(dynamic raw){final m=Map<String,dynamic>.from(raw as Map);
+      return query.isEmpty||'${m['name']}'.toLowerCase().contains(query.toLowerCase());}
+    return Scaffold(
+      floatingActionButton:FloatingActionButton(
+        backgroundColor:MsColors.black,foregroundColor:Colors.white,
+        tooltip:'New chat',
+        onPressed:()=>snack(c,'Choose a friend to start a chat'),
+        child:const Icon(Icons.edit_outlined)),
+      body:RefreshIndicator(onRefresh:load,child:ListView(
+        padding:const EdgeInsets.fromLTRB(16,10,16,90),children:[
+        TextField(onChanged:(v)=>setState(()=>query=v),
+          decoration:InputDecoration(hintText:'Search chats',
+            prefixIcon:const Icon(Icons.search),filled:true,fillColor:MsColors.grey,
+            border:OutlineInputBorder(borderRadius:BorderRadius.circular(16),
+              borderSide:BorderSide.none))),
+        const SizedBox(height:16),
+        Card(child:ListTile(
+          leading:ClipRRect(borderRadius:BorderRadius.circular(12),
+            child:Image.asset('assets/icon/icon-512.png',width:48,height:48,fit:BoxFit.cover)),
+          title:const Text('Assistant',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+          subtitle:const Text('Ask me about your schoolwork ...'),
+          trailing:const Row(mainAxisSize:MainAxisSize.min,children:[
+            Icon(Icons.push_pin,size:15),SizedBox(width:4),
+            Text('Pinned',style:TextStyle(fontSize:12,fontWeight:FontWeight.w700)),
+            Icon(Icons.chevron_right,color:MsColors.muted)]),
+          onTap:()=>Navigator.push(c,MaterialPageRoute(
+            builder:(_)=>const AssistantScreen())))),
         const SizedBox(height:10),
-      ],
-      if(groups.isNotEmpty) const SectionTitle(title:'Groups'),
-      for(final raw in groups.where(match)) ...[
-        Builder(builder:(_){ final m=Map<String,dynamic>.from(raw as Map);
-          return Card(child:ListTile(
-            leading:const CircleAvatar(backgroundColor:MsColors.grey,child:Icon(Icons.groups,color:MsColors.black)),
-            title:Text('${m['name']}',style:const TextStyle(fontWeight:FontWeight.w800)),
-            subtitle:Text('${m['memberCount'] ?? ''} members'),
-            trailing:Text(timeAgo(m['lastAt']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
-            onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>GroupScreen(
-              groupId:'${m['id']}',name:'${m['name']}'))),
-          ));}),
-        const SizedBox(height:10),
-      ],
-    ]));
+        if(dm.where(match).isEmpty&&groups.where(match).isEmpty)
+          const Padding(padding:EdgeInsets.all(24),child:Center(
+            child:Text('No chats yet. Add friends from Profile, then message them.',
+              style:TextStyle(color:MsColors.muted),textAlign:TextAlign.center))),
+        for(final raw in dm.where(match))
+          chatRow(Map<String,dynamic>.from(raw as Map),group:false),
+        if(groups.where(match).isNotEmpty) ...[
+          const Padding(padding:EdgeInsets.fromLTRB(0,18,0,4),
+            child:Text('Groups',style:TextStyle(fontSize:16,fontWeight:FontWeight.w900))),
+          for(final raw in groups.where(match))
+            chatRow(Map<String,dynamic>.from(raw as Map),group:true),
+        ],
+      ])));
   }
 }
-
 
 /// Real encrypted DM: ECDH P-256 + AES-GCM compatible with PWA.
 /// Keys restored additively at login; undecryptable bubbles show

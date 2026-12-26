@@ -203,3 +203,20 @@ class _HostShellState extends State<HostShell> {
       ),
     ));
 }
+
+class _DrawerSwoosh extends CustomPainter {
+  @override void paint(Canvas canvas,Size size){
+    canvas.drawPath(Path()..moveTo(0,0)..lineTo(size.width*0.72,0)
+      ..quadraticBezierTo(size.width*0.42,size.height*0.55,0,size.height)..close(),
+      Paint()..color=MsColors.black);
+    canvas.drawPath(Path()..moveTo(0,size.height)
+      ..quadraticBezierTo(size.width*0.42,size.height*0.55,size.width*0.72,0)
+      ..lineTo(size.width*0.80,0)
+      ..quadraticBezierTo(size.width*0.50,size.height*0.62,0,size.height)..close(),
+      Paint()..color=MsColors.yellow);
+    canvas.drawPath(Path()..moveTo(size.width*0.72,0)..lineTo(size.width*0.92,0)
+      ..quadraticBezierTo(size.width*0.62,size.height*0.45,size.width*0.80,0)..close(),
+      Paint()..color=MsColors.red);
+  }
+  @override bool shouldRepaint(covariant CustomPainter oldDelegate)=>false;
+}
