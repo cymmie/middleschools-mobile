@@ -138,7 +138,7 @@ class _PostCardState extends State<PostCard> {
   /// Approved curved share arrow.
   // Approved share glyph: Expo arrow-redo-outline, no flip trick.
   Widget shareIcon(Color color)=>
-    Icon(ExpoIcons.share_outlined,size:21,color:color);
+    Icon(ExpoIcons.share_outlined,size:22,color:color);
 
   Widget labelledAction({required Widget icon,required String label,
       String? count,required VoidCallback? onTap})=>Expanded(child:InkWell(
@@ -206,11 +206,11 @@ class _PostCardState extends State<PostCard> {
               if(!scoped) Row(children:[
                 countAction(
                   icon:Icon(liked?ExpoIcons.favorite:ExpoIcons.favorite_border,
-                    size:21,color:liked?MsColors.red:ink),
+                    size:22,color:liked?MsColors.red:ink),
                   count:likes,onTap:busy?null:()=>act(like)),
                 const SizedBox(width:14),
                 countAction(
-                  icon:Icon(ExpoIcons.mode_comment_outlined,size:20,color:ink),
+                  icon:Icon(ExpoIcons.mode_comment_outlined,size:22,color:ink),
                   count:comments,onTap:openComments),
                 const SizedBox(width:14),
                 countAction(icon:shareIcon(ink),count:shares,
@@ -218,7 +218,7 @@ class _PostCardState extends State<PostCard> {
                 const Spacer(),
                 IconButton(
                   icon:Icon(saved?ExpoIcons.bookmark:ExpoIcons.bookmark_outline,
-                    size:21,color:ink),
+                    size:22,color:ink),
                   visualDensity:VisualDensity.compact,
                   constraints:const BoxConstraints(minWidth:34,minHeight:34),
                   padding:EdgeInsets.zero,

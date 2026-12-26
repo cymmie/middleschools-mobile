@@ -396,10 +396,10 @@ class _FeedScreenState extends State<FeedScreen> {
   /// then photo rings in yellow / red / green with first names.
   Widget storiesRow(Map<String,dynamic> me){
     const rings=[MsColors.yellow,MsColors.red,MsColors.green];
-    return SizedBox(height:94,child:ListView.separated(
+    return SizedBox(height:96,child:ListView.separated(
       scrollDirection:Axis.horizontal,
       itemCount:stories.length+1,
-      separatorBuilder:(_,__)=>const SizedBox(width:16),
+      separatorBuilder:(_,__)=>const SizedBox(width:18),
       itemBuilder:(_,rawIndex){
         if(rawIndex==0){
           return GestureDetector(
@@ -408,13 +408,14 @@ class _FeedScreenState extends State<FeedScreen> {
             child:Column(children:[
               Stack(children:[
                 MsAvatar(name:ApiClient.instance.myName,
-                  imageUrl:'${me['avatar'] ?? ''}',radius:32),
-                Positioned(right:0,bottom:0,child:Container(
-                  width:21,height:21,alignment:Alignment.center,
-                  decoration:BoxDecoration(color:MsColors.grey,
+                  imageUrl:'${me['avatar'] ?? ''}',radius:33),
+                // Approved grey plus badge, bottom-right of Your Story.
+                Positioned(right:0,bottom:1,child:Container(
+                  width:22,height:22,alignment:Alignment.center,
+                  decoration:BoxDecoration(color:const Color(0xFFB9B9B9),
                     shape:BoxShape.circle,
-                    border:Border.all(color:Colors.white,width:2)),
-                  child:const Icon(ExpoIcons.add,size:14,color:MsColors.black))),
+                    border:Border.all(color:Colors.white,width:2.5)),
+                  child:const Icon(ExpoIcons.add,size:15,color:Colors.white))),
               ]),
               const SizedBox(height:7),
               const SizedBox(width:66,child:Text('Your Story',
@@ -431,7 +432,7 @@ class _FeedScreenState extends State<FeedScreen> {
             initialIndex:i)));
         },child:Column(children:[
           MsStoryRing(name:'${a['name'] ?? 'S'}',
-            imageUrl:'${a['avatar'] ?? ''}',ring:rings[i%3],size:64),
+            imageUrl:'${a['avatar'] ?? ''}',ring:rings[i%3],size:66),
           const SizedBox(height:7),
           SizedBox(width:66,child:Text(
             '${a['name'] ?? ''}'.trim().split(' ').first,

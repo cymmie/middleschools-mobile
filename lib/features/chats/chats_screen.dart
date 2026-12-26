@@ -342,7 +342,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const FriendsScreen())))),
       body:RefreshIndicator(onRefresh:load,child:ListView(
         padding:const EdgeInsets.fromLTRB(16,8,16,96),children:[
-        Container(decoration:msCardDecoration(c,radius:26,
+        Container(decoration:msCardDecoration(c,radius:14,
             color:dark?const Color(0xFF1E1E1E):const Color(0xFFF6F3EC)),
           child:TextField(onChanged:(v)=>setState(()=>query=v),
             textInputAction:TextInputAction.search,
@@ -361,13 +361,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
           borderRadius:BorderRadius.circular(20),
           child:Container(padding:const EdgeInsets.all(14),
             decoration:msCardDecoration(c,radius:20,
-              color:dark?const Color(0xFF2A2410):const Color(0xFFFFF3D6)),
+              color:dark?const Color(0xFF171717):Colors.white),
             child:Row(children:[
-              Container(width:54,height:54,
-                decoration:BoxDecoration(borderRadius:BorderRadius.circular(15),
-                  boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))]),
-                child:ClipRRect(borderRadius:BorderRadius.circular(15),
-                  child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
+              Stack(clipBehavior:Clip.none,children:[
+                Container(width:54,height:54,
+                  decoration:BoxDecoration(borderRadius:BorderRadius.circular(15),
+                    boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))]),
+                  child:ClipRRect(borderRadius:BorderRadius.circular(15),
+                    child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
+                Positioned(right:-3,bottom:-3,child:Container(width:13,height:13,
+                  decoration:BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle,
+                    border:Border.all(color:Colors.white,width:2)))),
+              ]),
               const SizedBox(width:13),
               const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text('MiddleSchools Assistant',
@@ -377,16 +382,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   style:TextStyle(color:MsColors.muted,fontSize:13.5,fontWeight:FontWeight.w600),
                   maxLines:1,overflow:TextOverflow.ellipsis),
               ])),
-              Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
-                Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
-                  decoration:BoxDecoration(color:MsColors.black,
-                    borderRadius:BorderRadius.circular(10)),
-                  child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                    Icon(ExpoIcons.push_pin,size:11,color:MsColors.yellow),
-                    SizedBox(width:3),
-                    Text('Pinned',style:TextStyle(color:Colors.white,
-                      fontSize:10.5,fontWeight:FontWeight.w900))])),
-                const SizedBox(height:8),
+              const Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
+                // Approved pin: small black pushpin + Pinned, no pill.
+                Row(mainAxisSize:MainAxisSize.min,children:[
+                  Icon(ExpoIcons.push_pin,size:15,color:MsColors.black),
+                  SizedBox(width:4),
+                  Text('Pinned',style:TextStyle(
+                    fontSize:12.5,fontWeight:FontWeight.w800))]),
+                SizedBox(height:10),
                 const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted,size:20),
               ]),
             ]))),

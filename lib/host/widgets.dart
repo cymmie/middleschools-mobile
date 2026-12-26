@@ -117,11 +117,11 @@ class MsBottomNav extends StatelessWidget {
   const MsBottomNav({super.key, required this.selected, this.onTap});
   @override Widget build(BuildContext c) {
     // Expo Ionicons exactly as approved: home-outline, school
-    // (building), people-outline for Class, chatbubble-ellipses
+    // (building), book-outline for Class, chatbubble-ellipses
     // with red dot for Chats, person-circle-outline for Profile.
     const items=[(ExpoIcons.home_outlined,ExpoIcons.home,'Home'),
       (ExpoIcons.school_building_outline,ExpoIcons.school_building,'School'),
-      (ExpoIcons.people_outline,ExpoIcons.people,'Class'),
+      (ExpoIcons.menu_book_outlined,ExpoIcons.menu_book,'Class'),
       (ExpoIcons.chatbubble_ellipses_outline,ExpoIcons.chat_bubble,'Chats'),
       (ExpoIcons.person_circle_outline,ExpoIcons.person_circle,'Profile')];
     final dark=Theme.of(c).brightness==Brightness.dark;
@@ -130,7 +130,7 @@ class MsBottomNav extends StatelessWidget {
       decoration:BoxDecoration(color:dark?const Color(0xFF111111):Colors.white,
         border:Border(top:BorderSide(color:dark?const Color(0xFF2A2A2A):MsColors.line)),
         boxShadow:dark?const[]:const[BoxShadow(color:Color(0x0D000000),blurRadius:20,offset:Offset(0,-6))]),
-      child:SafeArea(top:false,child:SizedBox(height:70,child:Row(children:[
+      child:SafeArea(top:false,child:SizedBox(height:72,child:Row(children:[
         for(var i=0;i<items.length;i++) Expanded(child:InkWell(
           onTap:(){
             if(onTap!=null){onTap!(i);return;}
@@ -138,12 +138,12 @@ class MsBottomNav extends StatelessWidget {
             Navigator.of(c).popUntil((r)=>r.isFirst);
           },
           child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-            Container(width:52,height:30,alignment:Alignment.center,
+            Container(width:56,height:32,alignment:Alignment.center,
               decoration:BoxDecoration(
                 color:selected==i?const Color(0xFFFFF0C2):Colors.transparent,
                 borderRadius:BorderRadius.circular(15)),
               child:Stack(clipBehavior:Clip.none,children:[
-                Icon(selected==i?items[i].$2:items[i].$1,size:25,
+                Icon(selected==i?items[i].$2:items[i].$1,size:26,
                   color:selected==i?ink:const Color(0xFF444444)),
                 if(i==3) Positioned(right:-3,top:-2,child:Container(
                   width:8,height:8,decoration:BoxDecoration(
@@ -165,10 +165,11 @@ class MsBottomNav extends StatelessWidget {
 
 /// Approved section header: exact logo, MiddleSchools, optional action.
 class MsSectionHeader extends StatelessWidget {
-  final Widget? action;
-  const MsSectionHeader({super.key, this.action});
+  final Widget? action; final bool spiral; final String? subtitle;
+  const MsSectionHeader({super.key, this.action, this.spiral=false,
+    this.subtitle});
   @override Widget build(BuildContext c) => Row(children: [
-    const MsLogo(),
+    MsLogo(spiral:spiral, subtitle:subtitle),
     const Spacer(),
     if (action != null) action!,
   ]);
@@ -176,11 +177,11 @@ class MsSectionHeader extends StatelessWidget {
 
 class MsBellButton extends StatelessWidget {
   final VoidCallback? onTap; const MsBellButton({super.key,this.onTap});
-  @override Widget build(BuildContext c)=>Stack(children:[
-    Container(width:40,height:40,decoration:msCardDecoration(c,radius:20),
-      child:IconButton(padding:EdgeInsets.zero,iconSize:23,
+  @override Widget build(BuildContext c)=>Stack(clipBehavior:Clip.none,children:[
+    Container(width:44,height:44,decoration:msCardDecoration(c,radius:22),
+      child:IconButton(padding:EdgeInsets.zero,iconSize:24,
         icon:const Icon(ExpoIcons.notifications_none),onPressed:onTap)),
-    Positioned(right:9,top:9,child:Container(width:8,height:8,
+    Positioned(right:7,top:6,child:Container(width:9,height:9,
       decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
         border:Border.all(color:Colors.white,width:1.5)))),
   ]);
@@ -188,7 +189,7 @@ class MsBellButton extends StatelessWidget {
 class MsIconButton extends StatelessWidget {
   final IconData icon; final VoidCallback? onTap;
   const MsIconButton({super.key,required this.icon,this.onTap});
-  @override Widget build(BuildContext c)=>Container(width:40,height:40,
-    decoration:msCardDecoration(c,radius:20),
-    child:IconButton(padding:EdgeInsets.zero,iconSize:21,icon:Icon(icon),onPressed:onTap));
+  @override Widget build(BuildContext c)=>Container(width:44,height:44,
+    decoration:msCardDecoration(c,radius:22),
+    child:IconButton(padding:EdgeInsets.zero,iconSize:22,icon:Icon(icon),onPressed:onTap));
 }

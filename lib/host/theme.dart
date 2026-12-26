@@ -104,14 +104,57 @@ class AppSettings extends ChangeNotifier {
   }
 }
 class MsLogo extends StatelessWidget {
-  final bool compact;
-  const MsLogo({super.key, this.compact=false});
-  @override Widget build(BuildContext c) => Row(mainAxisSize: MainAxisSize.min, children:[
-    ClipRRect(borderRadius:BorderRadius.circular(9),
-      child: Image.asset('assets/icon/icon-512.png',width:34,height:34,fit:BoxFit.cover)),
-    if (!compact) ...[const SizedBox(width:8),
-      const Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w900,fontSize:20,letterSpacing:-0.6))],
-  ]);
+  final bool compact; final bool spiral; final String? subtitle;
+  const MsLogo({super.key, this.compact=false, this.spiral=false,
+    this.subtitle});
+  @override Widget build(BuildContext c) {
+    final dark=Theme.of(c).brightness==Brightness.dark;
+    final mark=spiral
+      ? SizedBox(width:62,height:56,child:Stack(alignment:Alignment.center,
+          children:[
+            const Positioned.fill(child:CustomPaint(
+              painter:_SpiralPainter())),
+            ClipRRect(borderRadius:BorderRadius.circular(11),
+              child:Image.asset('assets/icon/icon-512.png',
+                width:44,height:44,fit:BoxFit.cover)),
+          ]))
+      : ClipRRect(borderRadius:BorderRadius.circular(9),
+          child:Image.asset('assets/icon/icon-512.png',
+            width:34,height:34,fit:BoxFit.cover));
+    if(compact) return mark;
+    return Row(mainAxisSize:MainAxisSize.min,children:[
+      mark, SizedBox(width:spiral?7:8),
+      Column(crossAxisAlignment:CrossAxisAlignment.start,
+        mainAxisSize:MainAxisSize.min,children:[
+        Text('MiddleSchools',style:TextStyle(
+          fontWeight:FontWeight.w900,fontSize:spiral?27:20,
+          letterSpacing:-0.7,height:1.05,
+          color:dark?Colors.white:MsColors.black)),
+        if(subtitle!=null) Text(subtitle!,style:const TextStyle(
+          color:MsColors.muted,fontSize:13.5,
+          fontWeight:FontWeight.w600,height:1.2)),
+      ]),
+    ]);
+  }
+}
+/// Approved red/yellow/green spiral arcs around the logo
+/// (Clubs and Notes headers): red arc left, yellow top,
+/// green bottom-right, exactly as approved.
+class _SpiralPainter extends CustomPainter {
+  const _SpiralPainter();
+  @override void paint(Canvas canvas,Size size){
+    void arc(Color col,double start,double sweep){
+      final paint=Paint()..color=col..style=PaintingStyle.stroke
+        ..strokeWidth=4..strokeCap=StrokeCap.round;
+      canvas.drawArc(Rect.fromCenter(
+        center:Offset(size.width/2,size.height/2),
+        width:size.width-6,height:size.height-4),start,sweep,false,paint);
+    }
+    arc(MsColors.red,2.35,1.55);
+    arc(MsColors.yellow,-2.25,1.65);
+    arc(MsColors.green,0.35,1.45);
+  }
+  @override bool shouldRepaint(covariant CustomPainter old)=>false;
 }
 class AccentArcs extends StatelessWidget {
   const AccentArcs({super.key});
@@ -131,10 +174,11 @@ class _MsArcsPainter extends CustomPainter {
     final cols=[MsColors.yellow,MsColors.red,MsColors.green];
     for(var i=0;i<3;i++){
       final paint=Paint()..color=cols[i]..style=PaintingStyle.stroke
-        ..strokeWidth=3..strokeCap=StrokeCap.round;
-      final y=size.height*(0.35+0.22*i);
-      canvas.drawPath(Path()..moveTo(-10,y+14)
-        ..quadraticBezierTo(size.width*0.5,y-size.height*0.55,size.width+10,y+8),paint);
+        ..strokeWidth=3.4..strokeCap=StrokeCap.round;
+      final y=size.height*(0.92-0.16*i);
+      canvas.drawPath(Path()..moveTo(-12,size.height+4)
+        ..quadraticBezierTo(size.width*(0.34+0.10*i),y-size.height*0.72,
+          size.width+12,y),paint);
     }
   }
   @override bool shouldRepaint(covariant CustomPainter old)=>false;
@@ -158,4 +202,49 @@ class MsCard extends StatelessWidget {
   const MsCard({super.key,required this.child,this.padding=const EdgeInsets.all(16),this.radius=20});
   @override Widget build(BuildContext c)=>Container(
     decoration:msCardDecoration(c,radius:radius),padding:padding,child:child);
+}
+
+/// Approved Login background stripes: pale yellow wash top-left,
+/// red/green corner arcs with dots, sweeping arcs at the bottom
+/// are drawn by MsArcs in the form itself.
+class MsLoginStripes extends StatelessWidget {
+  const MsLoginStripes({super.key});
+  @override Widget build(BuildContext c)=>const Positioned.fill(
+    child:CustomPaint(painter:_LoginStripesPainter()));
+}
+class _LoginStripesPainter extends CustomPainter {
+  const _LoginStripesPainter();
+  @override void paint(Canvas canvas,Size size){
+    void arc(Color col,Rect rect,double start,double sweep,double w){
+      canvas.drawArc(rect,start,sweep,false,Paint()..color=col
+        ..style=PaintingStyle.stroke..strokeWidth=w
+        ..strokeCap=StrokeCap.round);
+    }
+    void dot(Color col,Offset o,double r)=>
+      canvas.drawCircle(o,r,Paint()..color=col);
+    // top-left pale yellow sweep + dot
+    arc(const Color(0xFFFFE9A8),
+      Rect.fromCircle(center:Offset(-size.width*0.18,size.height*0.10),
+        radius:size.width*0.52),-0.5,1.5,16);
+    dot(const Color(0xFFFFE9A8),Offset(size.width*0.10,size.height*0.16),5);
+    // top-right red and green arcs + green dot
+    arc(MsColors.red.withValues(alpha:0.75),
+      Rect.fromCircle(center:Offset(size.width*1.02,size.height*0.02),
+        radius:size.width*0.30),1.65,1.15,3.4);
+    arc(MsColors.green.withValues(alpha:0.75),
+      Rect.fromCircle(center:Offset(size.width*1.06,size.height*0.10),
+        radius:size.width*0.30),1.9,0.95,3.4);
+    dot(MsColors.green,Offset(size.width*0.86,size.height*0.055),5);
+    // bottom-left red arc + green dot, pale wash bottom corners
+    arc(MsColors.red.withValues(alpha:0.65),
+      Rect.fromCircle(center:Offset(-size.width*0.22,size.height*0.86),
+        radius:size.width*0.42),-0.85,1.25,3.2);
+    dot(MsColors.green,Offset(size.width*0.07,size.height*0.71),5);
+    canvas.drawCircle(Offset(-size.width*0.10,size.height*1.02),
+      size.width*0.42,Paint()..color=const Color(0x1AFFC531));
+    canvas.drawCircle(Offset(size.width*1.08,size.height*1.04),
+      size.width*0.44,Paint()..color=const Color(0x1A22C55E));
+    dot(const Color(0xFFFFD968),Offset(size.width*0.94,size.height*0.84),6);
+  }
+  @override bool shouldRepaint(covariant CustomPainter old)=>false;
 }

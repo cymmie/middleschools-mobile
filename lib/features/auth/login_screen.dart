@@ -85,8 +85,9 @@ class _LoginScreenState extends State<LoginScreen> {
     decoration:field(hint,ExpoIcons.lock_outline,suffix:IconButton(
       icon:Icon(showPassword?ExpoIcons.visibility_off_outlined:ExpoIcons.visibility_outlined),
       onPressed:()=>setState(()=>showPassword=!showPassword))));
-  @override Widget build(BuildContext c)=>Theme(data:msTheme(Brightness.light),child:Scaffold(backgroundColor:MsColors.cream,body:SafeArea(
-    child:ListView(padding:const EdgeInsets.fromLTRB(28,28,28,24),children:[
+  @override Widget build(BuildContext c)=>Theme(data:msTheme(Brightness.light),child:Scaffold(backgroundColor:const Color(0xFFFFFEF9),body:Stack(children:[
+    const MsLoginStripes(),
+    SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(28,28,28,24),children:[
       Center(child:Container(
         width:signup?92:140,height:signup?92:140,
         decoration:BoxDecoration(borderRadius:BorderRadius.circular(signup?22:30),
@@ -146,8 +147,12 @@ class _LoginScreenState extends State<LoginScreen> {
               foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:19),
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
             onPressed:busy?null:submit,
-            child:Text(busy?'Please wait...':'Log In',
-              style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))))),
+            child:Stack(alignment:Alignment.center,children:[
+              const Positioned(right:-6,bottom:-14,width:120,height:44,
+                child:MsArcs(height:44)),
+              Text(busy?'Please wait...':'Log In',
+                style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+            ])))),
         const SizedBox(height:26),
         const Row(children:[Expanded(child:Divider()),Padding(
           padding:EdgeInsets.symmetric(horizontal:14),
@@ -256,6 +261,6 @@ class _LoginScreenState extends State<LoginScreen> {
           style:TextStyle(color:MsColors.muted))),
       ],
       const SizedBox(height:30),
-      const MsArcs(height:64),
-    ]))));
+      const MsArcs(height:72),
+    ]))])));
 }

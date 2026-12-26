@@ -18,6 +18,7 @@ import 'package:middleschools/features/friends/friends_screen.dart';
 import 'package:middleschools/features/search/search_screen.dart';
 import 'package:middleschools/features/create_post/create_post_screen.dart';
 import 'package:middleschools/features/chats/chats_screen.dart';
+import 'package:middleschools/features/feed/feed_screen.dart';
 
 
 // ---------------------------------------------------------------------------
@@ -187,6 +188,38 @@ Map<String, dynamic> _fakePayload(String path) {
       };
     case '/api/me':
       return {'user': person('me', 'Student')};
+    case '/api/posts':
+      return {'posts': [
+        {'id': 'p1', 'type': 'School Life',
+         'author': {'id': 'a1', 'name': 'Mercy',
+           'school': 'Saki Secondary School', 'class_level': '',
+           'avatar': ''},
+         'text': 'Debate practice today was intense! Our team is '
+             'preparing for the inter-school debate next Friday. '
+             'Topic: Should homework be abolished in secondary '
+             'schools? Wish us luck! #SakiSecondary #DebateTeam',
+         'like_count': 128, 'comment_count': 24, 'share_count': 18,
+         'createdAt': ago(const Duration(hours: 2))},
+        {'id': 'p2', 'type': 'School Life',
+         'author': {'id': 'a2', 'name': 'Nathan',
+           'school': 'Ikotoba Community School', 'class_level': '',
+           'avatar': ''},
+         'text': 'JSS 2 maths test tomorrow and I am finally getting '
+             'fractions. Big thanks to Mr. Ogunlesi for explaining '
+             'it so well. Who else is revising tonight?',
+         'like_count': 86, 'comment_count': 17, 'share_count': 9,
+         'createdAt': ago(const Duration(hours: 5))},
+      ]};
+    case '/api/stories':
+      return {'stories': [
+        for (final n in ['Mercy', 'Nathan', 'Segz', 'Hannah'])
+          {'id': 's-$n', 'author': {'id': 'a-$n', 'name': n,
+            'avatar': ''}, 'media': '', 'createdAt': ago(
+            const Duration(hours: 1))},
+      ]};
+    case '/api/ad/like':
+      return {'smartLink': 'https://full-measure.org/4/'
+          '4162804160d7424f0df76e48c546cc29'};
     case '/api/invite':
       return {'link': 'https://middleschools.pages.dev/invite/student'};
     default:
@@ -374,36 +407,20 @@ void main() {
   }
 
   testWidgets('home approved design', (tester) async {
+    // Real FeedScreen in shell chrome: logo, search + bell circles,
+    // Your Story grey plus badge, post card, Sponsored card,
+    // bottom Home/School/Class(book)/Chats/Profile.
     await shot(tester, 'home', Scaffold(
-      appBar: AppBar(title: const MsLogo(), actions: const [
-        Icon(ExpoIcons.search), SizedBox(width: 16),
-        Icon(ExpoIcons.notifications_none), SizedBox(width: 12),
-      ]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            Row(children: [
-              for (final (n, ring) in [('Your Story', Color(0xFFBDBDBD)),
-                  ('Mercy', MsColors.yellow), ('Nathan', MsColors.red),
-                  ('Segz', MsColors.green), ('Hannah', MsColors.yellow)])
-                Expanded(child: Column(children: [
-MsStoryRing(name: n, size: 62, ring: ring),
-                  const SizedBox(height: 6),
-                  Text(n, style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w600)),
-                ])),
-            ]),
-            const SizedBox(height: 14),
-            PostCard(post: {
-              'id': 'evidence1',
-              'author': {'id': 'a1', 'name': 'Mercy',
-                'school': 'Saki Secondary School', 'class_level': ''},
-              'text': 'Debate practice today was intense! Our team is '
-                  'preparing for the inter-school debate next Friday.',
-              'like_count': 128, 'comment_count': 24, 'share_count': 18,
-              'created_at': DateTime.now()
-                  .subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
-            }),
-          ]),
+      appBar: AppBar(automaticallyImplyLeading: false,
+        titleSpacing: 16, toolbarHeight: 62,
+        title: const MsLogo(),
+        actions: [
+          MsIconButton(icon: ExpoIcons.search_rounded, onTap: () {}),
+          const SizedBox(width: 10),
+          MsBellButton(onTap: () {}),
+          const SizedBox(width: 14),
+        ]),
+      body: const FeedScreen(scope: 'home', title: 'Home'),
       bottomNavigationBar: const MsBottomNav(selected: 0),
     ));
   });
@@ -432,7 +449,19 @@ MsStoryRing(name: n, size: 62, ring: ring),
     'friends': const FriendsScreen(),
     'search': const SearchScreen(),
     'create-post': const CreatePostScreen(),
-    'chats': const ChatsScreen(),
+    'chats': Scaffold(
+      appBar: AppBar(automaticallyImplyLeading: false,
+        titleSpacing: 16, toolbarHeight: 62,
+        title: const MsLogo(),
+        actions: [
+          MsBellButton(onTap: () {}),
+          const SizedBox(width: 12),
+          const Padding(padding: EdgeInsets.only(right: 16),
+            child: MsAvatar(name: 'Zenas Ayansipe', radius: 18)),
+        ]),
+      body: const ChatsScreen(),
+      bottomNavigationBar: const MsBottomNav(selected: 3),
+    ),
     'assistant': const AssistantScreen(),
   }.entries) {
     testWidgets('${e.key} approved design', (tester) async {

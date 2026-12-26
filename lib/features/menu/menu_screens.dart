@@ -38,28 +38,49 @@ Widget _confetti()=>Row(mainAxisSize:MainAxisSize.min,children:[
 ]);
 Widget _artTile(IconData icon,Color color,{double w=80,double h=70,double iconSize=40})=>
   Container(width:w,height:h,clipBehavior:Clip.antiAlias,
-    decoration:BoxDecoration(color:color.withValues(alpha:0.16),
+    decoration:BoxDecoration(
+      gradient:LinearGradient(begin:Alignment.topLeft,
+        end:Alignment.bottomRight,colors:[
+          color.withValues(alpha:0.20),color.withValues(alpha:0.10)]),
       borderRadius:BorderRadius.circular(16)),
     child:Stack(children:[
-      Positioned(right:-16,top:-18,child:Container(width:52,height:52,
-        decoration:BoxDecoration(color:color.withValues(alpha:0.30),shape:BoxShape.circle))),
+      // orbit ring around the artwork, as approved Science Club
+      Positioned.fill(child:CustomPaint(painter:_OrbitPainter(color))),
       Positioned(left:9,top:8,child:Container(width:7,height:7,
         decoration:const BoxDecoration(color:MsColors.green,shape:BoxShape.circle))),
-      Positioned(right:10,bottom:9,child:Container(width:6,height:6,
-        decoration:const BoxDecoration(color:MsColors.red,shape:BoxShape.circle))),
+      Positioned(right:10,top:10,child:Container(width:6,height:6,
+        decoration:const BoxDecoration(color:MsColors.green,shape:BoxShape.circle))),
+      Positioned(right:8,bottom:8,child:Icon(ExpoIcons.eco_outlined,
+        size:16,color:MsColors.green)),
       Positioned(left:10,bottom:8,child:Container(width:30,height:5,
         decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(3)))),
       Center(child:Icon(icon,size:iconSize,color:MsColors.black)),
     ]));
+class _OrbitPainter extends CustomPainter {
+  final Color color; const _OrbitPainter(this.color);
+  @override void paint(Canvas canvas,Size size){
+    final paint=Paint()..color=MsColors.black.withValues(alpha:0.55)
+      ..style=PaintingStyle.stroke..strokeWidth=1.6;
+    canvas.save();
+    canvas.translate(size.width/2,size.height/2);
+    canvas.rotate(-0.42);
+    canvas.drawOval(Rect.fromCenter(center:Offset.zero,
+      width:size.width*0.92,height:size.height*0.52),paint);
+    canvas.restore();
+    canvas.drawCircle(Offset(size.width*0.84,size.height*0.24),3.4,
+      Paint()..color=color);
+  }
+  @override bool shouldRepaint(covariant CustomPainter old)=>false;
+}
 /// Compact book tile for the approved ~72px Notes rows.
-Widget _bookTile(Color color,IconData icon)=>Container(width:46,height:52,
+Widget _bookTile(Color color,IconData icon)=>Container(width:64,height:72,
   clipBehavior:Clip.antiAlias,
   decoration:BoxDecoration(color:color.withValues(alpha:0.16),
-    borderRadius:BorderRadius.circular(12)),
+    borderRadius:BorderRadius.circular(16)),
   child:Stack(alignment:Alignment.center,children:[
     Positioned(right:-10,top:-12,child:Container(width:32,height:32,
       decoration:BoxDecoration(color:color.withValues(alpha:0.28),shape:BoxShape.circle))),
-    Container(width:29,height:39,
+    Container(width:42,height:56,
       decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(5),
         boxShadow:const[BoxShadow(color:Color(0x22000000),blurRadius:6,offset:Offset(0,3))]),
       child:Stack(children:[
@@ -95,7 +116,7 @@ Widget _searchBox(BuildContext c,String hint,Widget suffix,
     decoration:InputDecoration(hintText:hint,
       prefixIcon:const Icon(ExpoIcons.search,size:24),
       suffixIcon:suffix,filled:false,
-      contentPadding:const EdgeInsets.symmetric(horizontal:6,vertical:16),
+      contentPadding:const EdgeInsets.symmetric(horizontal:6,vertical:19),
       border:InputBorder.none,enabledBorder:InputBorder.none,
       focusedBorder:InputBorder.none)));
 Widget _sectionTitle(String text)=>Builder(builder:(c)=>Column(
@@ -215,7 +236,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
       bottomNavigationBar:const MsBottomNav(selected:1),
       body:SafeArea(child:RefreshIndicator(onRefresh:load,
         child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
-        MsSectionHeader(action:_bell(c)),
+        MsSectionHeader(spiral:true,action:_bell(c)),
         const SizedBox(height:16),
         Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Expanded(child:_sectionTitle('Clubs and Societies')),
@@ -231,7 +252,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
           const Text(' at your school',style:TextStyle(color:MsColors.muted,fontSize:15))]),
         const SizedBox(height:16),
         _searchBox(c,'Search clubs',
-          Container(margin:const EdgeInsets.all(6),width:44,
+          Container(margin:const EdgeInsets.all(7),width:54,
             decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(12)),
             child:const Icon(ExpoIcons.tune,color:Colors.white,size:21)),
           (v)=>setState(()=>query=v)),
@@ -249,7 +270,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
             style:TextStyle(color:MsColors.muted)))
         else GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
           gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:0.70),
+            crossAxisCount:2,crossAxisSpacing:12,mainAxisSpacing:12,childAspectRatio:0.66),
           itemCount:shown.length,
           itemBuilder:(_,i){
             final club=shown[i];
@@ -257,7 +278,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
             final ic=iconOf('${club['name'] ?? ''}');
             return MsCard(padding:const EdgeInsets.all(13),child:
               Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                _artTile(ic.$1,ic.$2,w:94,h:72,iconSize:44),
+                _artTile(ic.$1,ic.$2,w:96,h:78,iconSize:48),
                 const SizedBox(height:11),
                 Text('${club['name']}',maxLines:1,overflow:TextOverflow.ellipsis,
                   style:const TextStyle(fontSize:17.5,fontWeight:FontWeight.w900,letterSpacing:-0.3)),
@@ -270,7 +291,7 @@ class _ClubsScreenState extends State<ClubsScreen> {
                   Text('${club['members'] ?? 0} members',
                     style:const TextStyle(color:MsColors.muted,fontSize:13,fontWeight:FontWeight.w600))]),
                 const Spacer(),
-                SizedBox(width:double.infinity,height:42,child:
+                SizedBox(width:double.infinity,height:44,child:
                   status=='approved'
                     ? Container(decoration:BoxDecoration(color:const Color(0xFFD9F2E2),
                           borderRadius:BorderRadius.circular(13)),
@@ -293,13 +314,30 @@ class _ClubsScreenState extends State<ClubsScreen> {
                               if(c.mounted) snack(c,'Join request sent'); load();
                             }catch(e){ if(c.mounted) snack(c,'$e'); }
                           },child:const Text('Join',
-                            style:TextStyle(fontWeight:FontWeight.w900,fontSize:15.5)))),
+                            style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)))),
               ]));
           }),
       ]))));
   }
 }
 
+String _noteDesc(String s){
+  final n=s.toLowerCase();
+  if(n.contains('math')) return 'Algebra, Geometry, Calculus & more';
+  if(n.contains('english')&&!n.contains('literature'))
+    return 'Comprehension, Grammar & Essay Writing';
+  if(n.contains('literature')) return 'Prose, Poetry, Drama & Set Texts';
+  if(n.contains('biolog')) return 'Cells, Genetics, Ecology & Human Systems';
+  if(n.contains('chem')) return 'Atomic Structure, Acids, Reactions & More';
+  if(n.contains('phys')) return 'Mechanics, Light, Electricity & Waves';
+  if(n.contains('geograph')) return 'Maps, Climate, Landforms & Regions';
+  if(n.contains('government')||n.contains('civic'))
+    return 'Constitution, Democracy & Governance';
+  if(n.contains('econom')) return 'Markets, Demand, Supply & Trade';
+  if(n.contains('computer')) return 'Hardware, Software & Programming';
+  if(n.contains('agric')) return 'Crops, Livestock & Farm Management';
+  return 'Quality notes, past questions & answers';
+}
 class NotesScreen extends StatefulWidget {
   const NotesScreen({super.key});
   @override State<NotesScreen> createState()=>_NotesScreenState();
@@ -366,21 +404,19 @@ class _NotesScreenState extends State<NotesScreen> {
     return Scaffold(
       bottomNavigationBar:const MsBottomNav(selected:0),
       body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
-        MsSectionHeader(action:Row(mainAxisSize:MainAxisSize.min,children:[
+        MsSectionHeader(spiral:true,subtitle:'Learn  \u2022  Share  \u2022  Grow',
+          action:Row(mainAxisSize:MainAxisSize.min,children:[
           MsIconButton(icon:ExpoIcons.bookmark_border_rounded,onTap:()=>Navigator.push(c,
             MaterialPageRoute(builder:(_)=>const GenericListScreen(
               title:'Saved and Study Library',path:'/api/saved',listKey:'posts',
               emptyText:'No saved posts yet.')))),
           const SizedBox(width:10),_bell(c),
         ])),
-        const Padding(padding:EdgeInsets.only(left:43,top:2),
-          child:Text('Learn  \u2022  Share  \u2022  Grow',
-            style:TextStyle(color:MsColors.muted,fontSize:13,fontWeight:FontWeight.w600))),
-        const SizedBox(height:12),
+        const SizedBox(height:14),
         Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
           const Expanded(child:Text('Notes Library',
-            style:TextStyle(fontSize:32,fontWeight:FontWeight.w900,letterSpacing:-1))),
-          Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:9),
+            style:TextStyle(fontSize:36,fontWeight:FontWeight.w900,letterSpacing:-1))),
+          Container(padding:const EdgeInsets.symmetric(horizontal:15,vertical:13),
             decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
               borderRadius:BorderRadius.circular(24),
               boxShadow:const[BoxShadow(color:Color(0x14000000),blurRadius:14,offset:Offset(0,6))]),
@@ -431,7 +467,7 @@ class _NotesScreenState extends State<NotesScreen> {
             final exams=(n['exams'] as List).map((e)=>'$e').toList();
             // Approved compact row (~72px): small book tile, subject
             // plus exam/years meta, star/download, green Read pill.
-            return MsCard(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
+            return MsCard(padding:const EdgeInsets.symmetric(horizontal:13,vertical:11),
               radius:18,child:
               Row(children:[
                 _bookTile(col,iconOf(subject)),
@@ -439,7 +475,7 @@ class _NotesScreenState extends State<NotesScreen> {
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
                   mainAxisSize:MainAxisSize.min,children:[
                   Text(subject,maxLines:1,overflow:TextOverflow.ellipsis,
-                    style:const TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,
+                    style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900,
                       letterSpacing:-0.3,height:1.15)),
                   const SizedBox(height:5),
                   Wrap(spacing:5,runSpacing:4,children:[
@@ -457,6 +493,11 @@ class _NotesScreenState extends State<NotesScreen> {
                         style:const TextStyle(
                         fontSize:11,fontWeight:FontWeight.w800,color:MsColors.muted))),
                   ]),
+                  const SizedBox(height:5),
+                  Text(_noteDesc(subject),maxLines:1,
+                    overflow:TextOverflow.ellipsis,
+                    style:const TextStyle(color:MsColors.muted,
+                      fontSize:13,fontWeight:FontWeight.w600)),
                 ])),
                 const SizedBox(width:8),
                 Column(crossAxisAlignment:CrossAxisAlignment.end,
@@ -479,7 +520,7 @@ class _NotesScreenState extends State<NotesScreen> {
                     style:FilledButton.styleFrom(backgroundColor:const Color(0xFF159947),
                       foregroundColor:Colors.white,minimumSize:Size.zero,
                       tapTargetSize:MaterialTapTargetSize.shrinkWrap,
-                      padding:const EdgeInsets.symmetric(horizontal:15,vertical:5),
+                      padding:const EdgeInsets.symmetric(horizontal:17,vertical:9),
                       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20))),
                     onPressed:()=>open(n),
                     child:const Row(mainAxisSize:MainAxisSize.min,children:[
@@ -602,6 +643,49 @@ class MyClassesScreen extends StatelessWidget {
     ])));
 }
 
+/// Approved gold crown artwork for the Premium hero.
+class _CrownPainter extends CustomPainter {
+  const _CrownPainter();
+  @override void paint(Canvas canvas,Size size){
+    final w=size.width,h=size.height;
+    // glow + orbit ellipse
+    canvas.drawCircle(Offset(w*0.52,h*0.55),w*0.42,
+      Paint()..color=MsColors.yellow.withValues(alpha:0.20)
+      ..maskFilter=const MaskFilter.blur(BlurStyle.normal,22));
+    canvas.save(); canvas.translate(w/2,h*0.86); canvas.rotate(-0.10);
+    canvas.drawOval(Rect.fromCenter(center:Offset.zero,
+      width:w*1.15,height:h*0.34),Paint()
+      ..color=MsColors.yellow.withValues(alpha:0.75)
+      ..style=PaintingStyle.stroke..strokeWidth=2);
+    canvas.restore();
+    final path=Path()
+      ..moveTo(w*0.08,h*0.78)..lineTo(w*0.02,h*0.30)
+      ..lineTo(w*0.30,h*0.52)..lineTo(w*0.50,h*0.14)
+      ..lineTo(w*0.70,h*0.52)..lineTo(w*0.98,h*0.30)
+      ..lineTo(w*0.92,h*0.78)..close();
+    canvas.drawPath(path,Paint()..shader=const LinearGradient(
+      begin:Alignment.topCenter,end:Alignment.bottomCenter,
+      colors:[Color(0xFFFFE27A),Color(0xFFFFC531),Color(0xFFD99A00)])
+      .createShader(Rect.fromLTWH(0,0,w,h)));
+    canvas.drawRRect(RRect.fromRectAndRadius(
+      Rect.fromLTWH(w*0.08,h*0.78,w*0.84,h*0.13),
+      const Radius.circular(6)),Paint()..color=const Color(0xFFE8AC00));
+    for(final x in [0.02,0.50,0.98])
+      canvas.drawCircle(Offset(w*x,h*(x==0.50?0.10:0.26)),5.5,
+        Paint()..color=const Color(0xFFFFD968));
+    for(final x in [0.28,0.50,0.72])
+      canvas.drawCircle(Offset(w*x,h*0.845),4,
+        Paint()..color=const Color(0xFFFFF0C2));
+    // sparkles
+    for(final o in [Offset(w*0.06,h*0.08),Offset(w*0.92,h*0.06)]){
+      final s=Paint()..color=MsColors.yellow..strokeWidth=2
+        ..strokeCap=StrokeCap.round;
+      canvas.drawLine(o+const Offset(-6,0),o+const Offset(6,0),s);
+      canvas.drawLine(o+const Offset(0,-6),o+const Offset(0,6),s);
+    }
+  }
+  @override bool shouldRepaint(covariant CustomPainter old)=>false;
+}
 class PremiumScreen extends StatefulWidget {
   const PremiumScreen({super.key});
   @override State<PremiumScreen> createState()=>_PremiumScreenState();
@@ -631,19 +715,19 @@ class _PremiumScreenState extends State<PremiumScreen> {
   // Approved compact row: small icon tile, title plus sub, trailing art,
   // so all five features and the CTA fit one phone screen.
   Widget feature(IconData icon,Color tint,String title,String body,Widget trailing)=>
-    MsCard(padding:const EdgeInsets.symmetric(horizontal:13,vertical:9),
+    MsCard(padding:const EdgeInsets.symmetric(horizontal:15,vertical:13),
       radius:18,child:Row(children:[
-      Container(width:44,height:44,
+      Container(width:56,height:56,
         decoration:BoxDecoration(color:tint.withValues(alpha:0.18),shape:BoxShape.circle),
-        child:Icon(icon,size:23,color:tint==const Color(0xFF1D9BF0)?tint:MsColors.black)),
+        child:Icon(icon,size:28,color:tint==const Color(0xFF1D9BF0)?tint:MsColors.black)),
       const SizedBox(width:11),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
         mainAxisSize:MainAxisSize.min,children:[
         Text(title,maxLines:1,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(fontSize:15,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.15)),
+          style:const TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.15)),
         const SizedBox(height:2),
         Text(body,maxLines:2,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(color:MsColors.muted,height:1.28,fontSize:12)),
+          style:const TextStyle(color:MsColors.muted,height:1.32,fontSize:13)),
       ])),
       const SizedBox(width:8),trailing,
     ]));
@@ -670,18 +754,16 @@ class _PremiumScreenState extends State<PremiumScreen> {
             color:MsColors.yellow.withValues(alpha:0.9),size:20)),
           Positioned(right:104,top:132,child:Container(width:7,height:7,
             decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle))),
-          Positioned(right:14,bottom:22,child:Container(
-            decoration:const BoxDecoration(shape:BoxShape.circle,
-              boxShadow:[BoxShadow(color:Color(0x66FFC531),blurRadius:34,spreadRadius:4)]),
-            child:const Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.yellow,size:64))),
+          Positioned(right:16,bottom:16,child:SizedBox(width:104,height:82,
+            child:CustomPaint(painter:_CrownPainter()))),
           Padding(padding:const EdgeInsets.fromLTRB(17,15,17,15),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Container(width:56,height:56,
-                decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),
+              Container(width:78,height:78,
+                decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),
                   border:Border.all(color:MsColors.yellow,width:2),
                   boxShadow:const[BoxShadow(color:Color(0x55FFC531),blurRadius:18,offset:Offset(0,6))]),
-                child:ClipRRect(borderRadius:BorderRadius.circular(14),
+                child:ClipRRect(borderRadius:BorderRadius.circular(18),
                   child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
               const SizedBox(width:13),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -695,10 +777,10 @@ class _PremiumScreenState extends State<PremiumScreen> {
                       fontWeight:FontWeight.w900,fontSize:12,letterSpacing:1.4))])),
                 const SizedBox(height:7),
                 const Text('MiddleSchools',maxLines:1,softWrap:false,
-                  style:TextStyle(color:Colors.white,fontSize:22,
+                  style:TextStyle(color:Colors.white,fontSize:29,
                     fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5)),
                 const Text('Premium',style:TextStyle(color:MsColors.yellow,
-                  fontSize:22,fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5)),
+                  fontSize:29,fontWeight:FontWeight.w900,height:1.05,letterSpacing:-0.5)),
               ])),
             ]),
             const SizedBox(height:10),
@@ -711,7 +793,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
                 color:MsColors.yellow,borderRadius:BorderRadius.circular(2))),
               const SizedBox(width:12),
               const Text('\u20a61,000',style:TextStyle(color:Colors.white,
-                fontSize:29,fontWeight:FontWeight.w900,letterSpacing:-0.8)),
+                fontSize:36,fontWeight:FontWeight.w900,letterSpacing:-0.8)),
               const Text(' / 30 days',style:TextStyle(color:Colors.white70,fontSize:15)),
             ]),
           ])),
