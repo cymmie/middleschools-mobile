@@ -4,6 +4,14 @@ import 'package:middleschools/host/theme.dart';
 import 'package:middleschools/host/widgets.dart';
 import 'package:middleschools/features/post/post_card.dart';
 import 'package:middleschools/features/auth/login_screen.dart';
+import 'package:middleschools/features/menu/menu_screens.dart';
+import 'package:middleschools/features/notifications/notifications_screen.dart';
+import 'package:middleschools/features/giveaway/giveaway_screen.dart';
+import 'package:middleschools/features/settings/settings_screen.dart';
+import 'package:middleschools/features/friends/friends_screen.dart';
+import 'package:middleschools/features/search/search_screen.dart';
+import 'package:middleschools/features/create_post/create_post_screen.dart';
+import 'package:middleschools/features/chats/chats_screen.dart';
 
 // Renders approved-design surfaces at phone size. CI runs this with
 // --update-goldens and publishes the PNGs as UI evidence.
@@ -68,4 +76,25 @@ void main() {
       bottomNavigationBar: MsBottomNav(selected: 4),
     ));
   });
+
+  for (final e in <String, Widget>{
+    'clubs': const ClubsScreen(),
+    'notes': const NotesScreen(),
+    'premium': const PremiumScreen(),
+    'promote': const PromoteScreen(),
+    'events': const EventsScreen(),
+    'notifications': const NotificationsScreen(),
+    'giveaway': const GiveawayScreen(),
+    'settings': const SettingsScreen(),
+    'storage': const StorageDataScreen(),
+    'friends': const FriendsScreen(),
+    'search': const SearchScreen(),
+    'create-post': const CreatePostScreen(),
+    'chats': const ChatsScreen(),
+    'assistant': const AssistantScreen(),
+  }.entries) {
+    testWidgets('${e.key} approved design', (tester) async {
+      await shot(tester, e.key, e.value);
+    });
+  }
 }
