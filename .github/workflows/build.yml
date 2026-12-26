@@ -50,7 +50,6 @@ jobs:
               if 'checkReleaseBuilds' not in t:
                   t=t.replace('android {','android {\n    lint { checkReleaseBuilds = false; abortOnError = false }',1)
               f.write_text(t)
-          PYEOF
           root=pathlib.Path('android/build.gradle.kts')
           if root.exists():
               x=root.read_text()
@@ -68,6 +67,7 @@ jobs:
                       '}',
                       ''])
                   root.write_text(x)
+          PYEOF
       - name: Android application id for Firebase
         run: |
           python3 - <<'PYEOF'
