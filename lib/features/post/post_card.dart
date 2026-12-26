@@ -76,7 +76,7 @@ class _PostCardState extends State<PostCard> {
     final liked=p['my_reaction']!=null;
     return Card(child:InkWell(onLongPress:longPress,onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CommentsScreen(postId:id,post:p))),borderRadius:BorderRadius.circular(18),
       child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Row(children:[MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}'),const SizedBox(width:10),
+        Row(children:[MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}',radius:20),const SizedBox(width:10),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             VerifiedName(name:name,badge:hasVerifiedBadge({...a,'name':name}),pink:isPinkBadge(name)),
             Text(meta,style:const TextStyle(color:MsColors.muted,fontSize:12)),
@@ -84,13 +84,13 @@ class _PostCardState extends State<PostCard> {
           IconButton(icon:const Icon(Icons.more_horiz),onPressed:longPress),
         ]),
         if ('${p['text'] ?? ''}'.isNotEmpty) ...[const SizedBox(height:10),
-          SelectableText('${p['text']}',style:const TextStyle(fontSize:16,height:1.35))],
+          SelectableText('${p['text']}',style:const TextStyle(fontSize:14.5,height:1.4))],
         if ('${p['text'] ?? ''}'.startsWith('POLL:')) PollVote(postId:id,text:'${p['text']}'),
         if (image.isNotEmpty) ...[const SizedBox(height:12),
           ClipRRect(borderRadius:BorderRadius.circular(14),
-            child:Image.network(image,fit:BoxFit.cover,width:double.infinity,
-              errorBuilder:(_,__,___)=>const SizedBox.shrink()))],
-        const SizedBox(height:8),const Divider(height:1),
+            child:AspectRatio(aspectRatio:1.9,child:Image.network(image,fit:BoxFit.cover,width:double.infinity,
+              errorBuilder:(_,__,___)=>const SizedBox.shrink())))],
+        const SizedBox(height:4),
         Row(children:[
           TextButton.icon(onPressed:busy?null:()=>act(like),
             icon:Icon(liked?Icons.favorite:Icons.favorite_border,color:liked?MsColors.red:null,size:20),
@@ -188,7 +188,8 @@ class _CommentsScreenState extends State<CommentsScreen> {
   @override Widget build(BuildContext c){
     final p=widget.post??{};
     return Scaffold(
-    appBar:AppBar(title:const MsLogo(),actions:[
+    bottomNavigationBar:const MsBottomNav(selected:0),
+    appBar:AppBar(automaticallyImplyLeading:false,title:const MsLogo(),actions:[
       IconButton(icon:const Icon(Icons.notifications_none),
         onPressed:()=>snack(c,'Notifications'))]),
     body:Column(children:[

@@ -67,7 +67,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
     final sug=suggestions.where((e)=>!dismissed.contains('${(e as Map)['id']}') &&
       '${(e)['friendStatus'] ?? 'none'}'=='none').toList();
     return Scaffold(
-      appBar:AppBar(title:const MsLogo(),actions:[
+      bottomNavigationBar:const MsBottomNav(selected:4),
+      appBar:AppBar(automaticallyImplyLeading:false,title:const MsLogo(),actions:[
         IconButton(icon:const Icon(Icons.notifications_none),onPressed:()=>snack(c,'Notifications')),
         Padding(padding:const EdgeInsets.only(right:14),
           child:MsAvatar(name:ApiClient.instance.myName,imageUrl:'${ApiClient.instance.user?['avatar'] ?? ''}',radius:17)),
@@ -87,7 +88,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
             const SizedBox(height:18),
             Row(children:[
               Expanded(child:FilledButton(onPressed:()=>setState(()=>tab=0),
-                style:FilledButton.styleFrom(backgroundColor:tab==0?MsColors.black:MsColors.grey,
+                style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(40),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20)),backgroundColor:tab==0?MsColors.black:MsColors.grey,
                   foregroundColor:tab==0?Colors.white:MsColors.black),
                 child:const Text('Suggestions'))),
               const SizedBox(width:10),

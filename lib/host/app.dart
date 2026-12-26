@@ -18,6 +18,7 @@ import '../features/profile/profile_screen.dart';
 import '../features/school/school_screen.dart';
 import '../features/search/search_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/friends/friends_screen.dart';
 
 class MiddleSchoolsApp extends StatefulWidget {
   const MiddleSchoolsApp({super.key});
@@ -83,7 +84,7 @@ class _HostShellState extends State<HostShell> {
         child:const Text('NEW',style:TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.w800))),
       const Icon(Icons.chevron_right,color:MsColors.muted)]),onTap:onTap);
 
-  Widget buildDrawer(BuildContext c)=>Drawer(child:SafeArea(child:ListView(children:[
+  Widget buildDrawer(BuildContext c)=>Drawer(width:MediaQuery.of(c).size.width*0.86,child:SafeArea(child:ListView(children:[
     Stack(children:[
       Positioned.fill(child:CustomPaint(painter:_DrawerSwoosh())),
       Padding(padding:const EdgeInsets.fromLTRB(20,18,12,14),child:Row(
@@ -132,7 +133,7 @@ class _HostShellState extends State<HostShell> {
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.13',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.14',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -171,45 +172,35 @@ class _HostShellState extends State<HostShell> {
       key:scaffoldKey,
       drawer: onProfile ? buildDrawer(c) : null,
       appBar:AppBar(
-        leading: onProfile
-          ? IconButton(icon:const Icon(Icons.menu),tooltip:'Side menu',
-              onPressed:()=>scaffoldKey.currentState?.openDrawer())
-          : null,
         automaticallyImplyLeading:false,
         title:const MsLogo(),
         actions:[
-          IconButton(icon:const Icon(Icons.search),
-            onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const SearchScreen()))),
-          IconButton(icon:const Icon(Icons.notifications_none),
-            onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const NotificationsScreen()))),
+          if(onProfile)
+            Padding(padding:const EdgeInsets.only(right:14),child:Material(
+              color:MsColors.black,borderRadius:BorderRadius.circular(12),
+              child:IconButton(icon:const Icon(Icons.menu,color:Colors.white),
+                tooltip:'Side menu',
+                onPressed:()=>scaffoldKey.currentState?.openDrawer())))
+          else ...[
+            if(index==0) IconButton(icon:const Icon(Icons.search),
+              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const SearchScreen()))),
+            MsBellButton(onTap:()=>Navigator.push(c,MaterialPageRoute(
+              builder:(_)=>const NotificationsScreen()))),
+            if(index>=2) Padding(padding:const EdgeInsets.only(right:14),
+              child:MsAvatar(name:ApiClient.instance.myName,
+                imageUrl:'${ApiClient.instance.user?['avatar'] ?? ''}',radius:18)),
+          ],
         ],
-        bottom:const PreferredSize(preferredSize:Size.fromHeight(4),child:AccentArcs()),
       ),
       body:IndexedStack(index:index,children:pages),
-      floatingActionButton:index==0?FloatingActionButton(
-        backgroundColor:MsColors.black,foregroundColor:Colors.white,
-        onPressed:() async {
-          await Navigator.push(c,MaterialPageRoute(builder:(_)=>const CreatePostScreen()));
-          setState(()=>index=0);
-        },child:const Icon(Icons.add)):null,
-      bottomNavigationBar:NavigationBar(
-        selectedIndex:index,
-        onDestinationSelected:(v){ shellTab.value=v; setState(()=>index=v); },
-        destinations:const [
-          NavigationDestination(icon:Icon(Icons.home_outlined),selectedIcon:Icon(Icons.home),label:'Home'),
-          NavigationDestination(icon:Icon(Icons.school_outlined),selectedIcon:Icon(Icons.school),label:'School'),
-          NavigationDestination(icon:Icon(Icons.groups_outlined),selectedIcon:Icon(Icons.groups),label:'Class'),
-          NavigationDestination(icon:Icon(Icons.chat_bubble_outline),selectedIcon:Icon(Icons.chat_bubble),label:'Chats'),
-          NavigationDestination(icon:Icon(Icons.person_outline),selectedIcon:Icon(Icons.person),label:'Profile'),
-        ],
-      ),
+      bottomNavigationBar:MsBottomNav(selected:index,onTap:(v){shellTab.value=v;setState(()=>index=v);}),
     ));
 }
 
 class _DrawerSwoosh extends CustomPainter {
   @override void paint(Canvas canvas,Size size){
-    canvas.drawPath(Path()..moveTo(0,0)..lineTo(size.width*0.72,0)
-      ..quadraticBezierTo(size.width*0.42,size.height*0.55,0,size.height)..close(),
+    canvas.drawPath(Path()..moveTo(0,0)..lineTo(size.width*0.34,0)
+      ..quadraticBezierTo(size.width*0.18,size.height*0.4,0,size.height*0.55)..close(),
       Paint()..color=MsColors.black);
     canvas.drawPath(Path()..moveTo(0,size.height)
       ..quadraticBezierTo(size.width*0.42,size.height*0.55,size.width*0.72,0)

@@ -8,6 +8,7 @@ import '../../host/widgets.dart';
 import '../../host/crypto_keys.dart';
 import '../../host/offline.dart';
 import '../calls/call_screen.dart';
+import '../friends/friends_screen.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
@@ -162,7 +163,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     final fg=widget.own?Colors.white:MsColors.black;
     return Row(mainAxisSize:MainAxisSize.min,children:[
       InkWell(onTap:toggle,customBorder:const CircleBorder(),child:Container(
-        width:42,height:42,
+        width:48,height:48,
         decoration:BoxDecoration(shape:BoxShape.circle,
           color:widget.own?MsColors.yellow:MsColors.black),
         child:Icon(playing?Icons.pause:Icons.play_arrow,
@@ -260,7 +261,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       floatingActionButton:FloatingActionButton(
         backgroundColor:MsColors.black,foregroundColor:Colors.white,
         tooltip:'New chat',
-        onPressed:()=>snack(c,'Choose a friend to start a chat'),
+        onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const FriendsScreen())),
         child:const Icon(Icons.edit_outlined)),
       body:RefreshIndicator(onRefresh:load,child:ListView(
         padding:const EdgeInsets.fromLTRB(16,10,16,90),children:[
@@ -273,7 +274,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         Card(child:ListTile(
           leading:ClipRRect(borderRadius:BorderRadius.circular(12),
             child:Image.asset('assets/icon/icon-512.png',width:48,height:48,fit:BoxFit.cover)),
-          title:const Text('Assistant',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+          title:const Text('MiddleSchools Assistant',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
           subtitle:const Text('Ask me about your schoolwork ...'),
           trailing:const Row(mainAxisSize:MainAxisSize.min,children:[
             Icon(Icons.push_pin,size:15),SizedBox(width:4),
@@ -828,16 +829,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 else
                   Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
                     ClipRRect(borderRadius:BorderRadius.circular(10),
-                      child:Image.asset('assets/icon/icon-512.png',width:42,height:42,fit:BoxFit.cover)),
+                      child:Image.asset('assets/icon/icon-512.png',width:48,height:48,fit:BoxFit.cover)),
                     const SizedBox(width:10),
                     Expanded(child:Container(
                       padding:const EdgeInsets.all(16),
                       decoration:BoxDecoration(color:Colors.white,
                         borderRadius:BorderRadius.circular(18),
-                        border:Border(left:BorderSide(color:MsColors.green,width:4),
-                          top:BorderSide(color:MsColors.line),
-                          right:BorderSide(color:MsColors.line),
-                          bottom:BorderSide(color:MsColors.line))),
+                        border:Border.all(color:MsColors.line)),
                       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                         const Text('MiddleSchools Assistant',
                           style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
@@ -888,7 +886,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Icon(Icons.shield_outlined,size:24),SizedBox(width:10),
             Expanded(child:Text(
-              'Note: This chat is saved in local cache on your phone only and clears automatically. For schoolwork only.',
+              'Note: This chat is saved in local cache on your phone only. For schoolwork only.',
               style:TextStyle(height:1.4,fontSize:15)))])),
         SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,12),
           child:Row(children:[

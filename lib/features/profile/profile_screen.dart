@@ -76,7 +76,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return RefreshIndicator(onRefresh:load,child:ListView(
       padding:const EdgeInsets.only(bottom:24),children:[
       Stack(clipBehavior:Clip.none,children:[
-        Container(height:190,width:double.infinity,color:MsColors.black,
+        Container(height:150,width:double.infinity,color:MsColors.black,
           child:cover.isNotEmpty?Image.network(cover,fit:BoxFit.cover,
             errorBuilder:(_,__,___)=>const SizedBox.shrink())
           :CustomPaint(painter:_CoverPainter())),
@@ -86,7 +86,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             borderRadius:BorderRadius.circular(9)),
           child:const Row(mainAxisSize:MainAxisSize.min,children:[
             Icon(Icons.emoji_events,color:MsColors.yellow,size:15),SizedBox(width:5),
-            Text('CLASS OF 2025',style:TextStyle(color:Colors.white,
+            Text('${u['class_level'] ?? u['classLevel'] ?? ''}',style:TextStyle(color:Colors.white,
               fontSize:11,fontWeight:FontWeight.w900))])),
         ),
         Positioned(right:16,bottom:18,child:Material(color:Colors.white,
@@ -97,7 +97,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Container(decoration:BoxDecoration(shape:BoxShape.circle,
             border:Border.all(color:Colors.white,width:4)),
             child:MsAvatar(name:'${u['name'] ?? 'Student'}',
-              imageUrl:'${u['avatar'] ?? ''}',radius:48)),
+              imageUrl:'${u['avatar'] ?? ''}',radius:42)),
           Positioned(right:0,bottom:2,child:Container(
             padding:const EdgeInsets.all(5),
             decoration:const BoxDecoration(color:MsColors.pink,shape:BoxShape.circle),
@@ -129,7 +129,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             style:const TextStyle(fontWeight:FontWeight.w700)),
         ]),
         const SizedBox(height:6),
-        Text('Saki, Nigeria - Member since 2023',
+        Text('Saki, Oyo State',
           style:const TextStyle(color:MsColors.muted,fontSize:12)),
         if('${u['bio'] ?? ''}'.isNotEmpty) Padding(
           padding:const EdgeInsets.only(top:8),child:Text('${u['bio']}')),
@@ -158,15 +158,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         FilledButton.icon(onPressed:()=>Navigator.push(c,MaterialPageRoute(
             builder:(_)=>const PremiumScreen())),
           icon:const Icon(Icons.verified),
-          label:Text(ApiClient.instance.isPremium?'Premium active'
-            :'Get MiddleSchools Premium - NGN 1,000'),
+          label:Text(ApiClient.instance.isPremium?'Premium active':'Get Verified'),
           style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(46))),
         const SizedBox(height:22),
         Row(children:[const Expanded(child:Text('Friends',
           style:TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
           TextButton(onPressed:()=>Navigator.push(c,MaterialPageRoute(
             builder:(_)=>const FriendsScreen())),
-            child:const Text('See all  ->'))]),
+            child:const Text('See all'))]),
         Text('${friends.length} friends',style:const TextStyle(color:MsColors.muted,fontSize:12)),
         const SizedBox(height:12),
         if(friends.isEmpty) const Text('No friends yet. Discover students in Friends.',
@@ -225,12 +224,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ])),
             FilledButton(onPressed:()=>friendAction('/api/friends/respond',
               {'userId':f['id'],'accept':true},'Friend added'),
-              style:FilledButton.styleFrom(backgroundColor:MsColors.red),
-              child:const Text('Accept')),
+              child:const Text('Confirm')),
             const SizedBox(width:8),
             OutlinedButton(onPressed:()=>friendAction('/api/friends/respond',
-              {'userId':f['id'],'accept':false},'Request declined'),
-              child:const Text('Decline')),
+              {'userId':f['id'],'accept':false},'Request removed'),
+              child:const Text('Remove')),
           ]));
         }),
         const SizedBox(height:14),

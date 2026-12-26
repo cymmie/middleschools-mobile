@@ -18,7 +18,7 @@ class LoginScreen extends StatefulWidget {
 }
 class _LoginScreenState extends State<LoginScreen> {
   final email=TextEditingController(); final password=TextEditingController();
-  final name=TextEditingController(); final classLevel=TextEditingController();
+  final name=TextEditingController(); String? classLevel;
   bool busy=false; bool signup=false; bool showPassword=false; bool acceptedTerms=false;
   String? school; List<dynamic> schools=[];
   @override void initState(){super.initState();loadSchools();}
@@ -34,7 +34,7 @@ class _LoginScreenState extends State<LoginScreen> {
         if(!acceptedTerms) throw ApiException('Accept the Terms and Conditions to create your account.',400);
         if(school==null) throw ApiException('Choose your school from the list.',400);
         await ApiClient.instance.signup({'name':name.text.trim(),'email':email.text.trim(),
-          'password':password.text,'school':school,'classLevel':classLevel.text.trim()});
+          'password':password.text,'school':school,'classLevel':classLevel ?? ''});
       } else {
         await ApiClient.instance.login(email.text,password.text);
       }
@@ -78,16 +78,31 @@ class _LoginScreenState extends State<LoginScreen> {
     decoration:field(hint,Icons.lock_outline,suffix:IconButton(
       icon:Icon(showPassword?Icons.visibility_off_outlined:Icons.visibility_outlined),
       onPressed:()=>setState(()=>showPassword=!showPassword))));
-  @override Widget build(BuildContext c)=>Scaffold(body:SafeArea(
+  @override Widget build(BuildContext c)=>Theme(data:msTheme(Brightness.light),child:Scaffold(backgroundColor:MsColors.cream,body:SafeArea(
     child:ListView(padding:const EdgeInsets.fromLTRB(28,28,28,24),children:[
-      Center(child:ClipRRect(borderRadius:BorderRadius.circular(28),
-        child:Image.asset('assets/icon/icon-512.png',width:132,height:132,fit:BoxFit.cover))),
+      Center(child:ClipRRect(borderRadius:BorderRadius.circular(signup?20:28),
+        child:Image.asset('assets/icon/icon-512.png',
+          width:signup?84:132,height:signup?84:132,fit:BoxFit.cover))),
       const SizedBox(height:18),
       const Center(child:Text('MiddleSchools',
         style:TextStyle(fontSize:36,fontWeight:FontWeight.w900))),
       const SizedBox(height:6),
-      const Center(child:Text('Learn - Grow - Succeed',
-        style:TextStyle(color:MsColors.muted,fontSize:16))),
+      if(signup) ...[
+        const Center(child:Text('Built for students. Built for the future.',
+          style:TextStyle(color:MsColors.muted,fontSize:15))),
+        const SizedBox(height:8),
+        Center(child:Row(mainAxisSize:MainAxisSize.min,children:[
+          for(final col in [MsColors.red,MsColors.yellow,MsColors.green])
+            Container(width:44,height:3,color:col)])),
+      ] else
+        Center(child:Row(mainAxisSize:MainAxisSize.min,children:[
+          for(final e in [('Learn',MsColors.yellow),('Grow',MsColors.red),('Succeed',MsColors.green)]) ...[
+            Container(width:7,height:7,decoration:BoxDecoration(color:e.$2,shape:BoxShape.circle)),
+            const SizedBox(width:7),
+            Text(e.$1,style:const TextStyle(color:MsColors.muted,fontSize:16)),
+            const SizedBox(width:12),
+          ],
+        ])),
       const SizedBox(height:34),
       if(!signup) ...[
         const Text('Welcome back',style:TextStyle(fontSize:32,fontWeight:FontWeight.w900)),
@@ -137,20 +152,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 Container(width:44,height:3,color:col)]),
           ]))),
       ] else ...[
-        Container(padding:const EdgeInsets.all(5),
-          decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(18)),
-          child:Row(children:[
-            Expanded(child:InkWell(onTap:()=>setState(()=>signup=false),
-              child:Container(padding:const EdgeInsets.symmetric(vertical:13),
-                alignment:Alignment.center,
-                child:const Text('Log in',style:TextStyle(fontSize:17,fontWeight:FontWeight.w700))))),
-            Expanded(child:Container(padding:const EdgeInsets.symmetric(vertical:13),
-              alignment:Alignment.center,
-              decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(14)),
-              child:const Text('Register',style:TextStyle(color:Colors.white,
-                fontSize:17,fontWeight:FontWeight.w900)))),
-          ])),
-        const SizedBox(height:22),
         Container(padding:const EdgeInsets.all(20),
           decoration:BoxDecoration(color:const Color(0xFFFBF8F2),
             borderRadius:BorderRadius.circular(22),
@@ -184,7 +185,7 @@ class _LoginScreenState extends State<LoginScreen> {
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 label('School'),
                 DropdownButtonFormField<String>(value:school,isExpanded:true,
-                  decoration:field('Choose from 68 schools in Saki',Icons.apartment_outlined),
+                  decoration:field('Choose school',Icons.apartment_outlined),
                   items:[for(final s in schools)
                     DropdownMenuItem(value:'$s',child:Text('$s',overflow:TextOverflow.ellipsis))],
                   onChanged:(v)=>setState(()=>school=v)),
@@ -192,8 +193,11 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(width:12),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 label('Class'),
-                TextField(controller:classLevel,
-                  decoration:field('e.g. JSS 1A',Icons.menu_book_outlined)),
+                DropdownButtonFormField<String>(value:classLevel,isExpanded:true,
+                  decoration:field('e.g. JSS 1A',Icons.menu_book_outlined),
+                  items:[for(final cl in ['JSS 1A','JSS 1B','JSS 2A','JSS 2B','JSS 3A','JSS 3B','SS 1A','SS 1B','SS 2A','SS 2B','SS 3A','SS 3B'])
+                    DropdownMenuItem(value:cl,child:Text(cl))],
+                  onChanged:(v)=>setState(()=>classLevel=v)),
               ])),
             ]),
             const SizedBox(height:14),
@@ -225,12 +229,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900)))),
           ])),
         const SizedBox(height:18),
-        const Center(child:Text('MiddleSchools - Saki, Oyo State',
+        Center(child:InkWell(onTap:()=>setState(()=>signup=false),
+          child:const Text('Already have an account? Log in',
+            style:TextStyle(fontWeight:FontWeight.w900)))),
+        const SizedBox(height:10),
+        const Center(child:Text('MiddleSchools \u2022 Saki, Oyo State',
           style:TextStyle(color:MsColors.muted))),
       ],
       const SizedBox(height:30),
-      Row(children:[
-        for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
-          Expanded(child:Container(height:4,color:col))]),
-    ])));
+      const MsArcs(height:64),
+    ]))));
 }

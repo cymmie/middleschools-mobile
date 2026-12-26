@@ -96,22 +96,39 @@ String timeAgo(dynamic ms) {
 /// Home, School, Class, Chats, Profile. Tapping returns to the shell
 /// on that tab; Friends lives inside Profile.
 class MsBottomNav extends StatelessWidget {
-  final int selected;
-  const MsBottomNav({super.key, required this.selected});
-  @override Widget build(BuildContext c) => NavigationBar(
-    selectedIndex: selected,
-    onDestinationSelected: (v) {
-      shellTab.value = v;
-      Navigator.of(c).popUntil((r) => r.isFirst);
-    },
-    destinations: const [
-      NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
-      NavigationDestination(icon: Icon(Icons.school_outlined), selectedIcon: Icon(Icons.school), label: 'School'),
-      NavigationDestination(icon: Icon(Icons.groups_outlined), selectedIcon: Icon(Icons.groups), label: 'Class'),
-      NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: 'Chats'),
-      NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
-    ],
-  );
+  final int selected; final ValueChanged<int>? onTap;
+  const MsBottomNav({super.key, required this.selected, this.onTap});
+  @override Widget build(BuildContext c) {
+    const items=[(Icons.home_outlined,Icons.home,'Home'),
+      (Icons.school_outlined,Icons.school,'School'),
+      (Icons.menu_book_outlined,Icons.menu_book,'Class'),
+      (Icons.chat_bubble_outline,Icons.chat_bubble,'Chats'),
+      (Icons.person_outline,Icons.person,'Profile')];
+    final dark=Theme.of(c).brightness==Brightness.dark;
+    return Container(
+      decoration:BoxDecoration(color:dark?const Color(0xFF111111):Colors.white,
+        border:Border(top:BorderSide(color:dark?const Color(0xFF2A2A2A):MsColors.line))),
+      child:SafeArea(top:false,child:SizedBox(height:62,child:Row(children:[
+        for(var i=0;i<items.length;i++) Expanded(child:InkWell(
+          onTap:(){
+            if(onTap!=null){onTap!(i);return;}
+            shellTab.value=i;
+            Navigator.of(c).popUntil((r)=>r.isFirst);
+          },
+          child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+            Icon(selected==i?items[i].$2:items[i].$1,size:23,
+              color:selected==i?(dark?Colors.white:MsColors.black):const Color(0xFF555555)),
+            const SizedBox(height:3),
+            Text(items[i].$3,style:TextStyle(fontSize:11,
+              fontWeight:selected==i?FontWeight.w900:FontWeight.w600,
+              color:selected==i?(dark?Colors.white:MsColors.black):MsColors.muted)),
+            const SizedBox(height:3),
+            Container(width:5,height:5,decoration:BoxDecoration(
+              color:selected==i?MsColors.yellow:Colors.transparent,
+              shape:BoxShape.circle)),
+          ]))),
+      ]))));
+  }
 }
 
 /// Approved section header: exact logo, MiddleSchools, optional action.
@@ -122,5 +139,14 @@ class MsSectionHeader extends StatelessWidget {
     const MsLogo(),
     const Spacer(),
     if (action != null) action!,
+  ]);
+}
+
+class MsBellButton extends StatelessWidget {
+  final VoidCallback? onTap; const MsBellButton({super.key,this.onTap});
+  @override Widget build(BuildContext c)=>Stack(children:[
+    IconButton(icon:const Icon(Icons.notifications_none),onPressed:onTap),
+    Positioned(right:10,top:10,child:Container(width:8,height:8,
+      decoration:const BoxDecoration(color:MsColors.red,shape:BoxShape.circle))),
   ]);
 }

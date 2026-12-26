@@ -4,6 +4,7 @@ import '../../host/api_client.dart';
 import '../../host/offline.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../notifications/notifications_screen.dart';
 
 /// Create post / story / poll with real media upload to R2 via
 /// backend. Polls are stored as Poll posts; votes are comments
@@ -126,7 +127,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           Container(width:52,height:52,
             decoration:BoxDecoration(color:tint.withValues(alpha:0.18),
               borderRadius:BorderRadius.circular(14)),
-            child:Icon(icon,size:28,color:MsColors.black)),
+            child:Icon(icon,size:28,color:tint==MsColors.yellow?const Color(0xFFB8860B):tint)),
           const SizedBox(width:12),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
@@ -143,12 +144,12 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,20),children:[
       MsSectionHeader(action:Row(mainAxisSize:MainAxisSize.min,children:[
         IconButton(icon:const Icon(Icons.notifications_none,size:28),
-          onPressed:()=>Navigator.pop(c)),
+          onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const NotificationsScreen()))),
         IconButton(icon:const Icon(Icons.menu,size:28),onPressed:()=>Navigator.pop(c)),
       ])),
       const Divider(height:24),
       Row(children:[
-        const Expanded(child:Text('Create Post',
+        Expanded(child:Text(mode=='story'?'Create Story':mode=='poll'?'Create Poll':'Create Post',
           style:TextStyle(fontSize:36,fontWeight:FontWeight.w900))),
         InkWell(onTap:()=>Navigator.maybePop(c),customBorder:const CircleBorder(),
           child:Container(width:46,height:46,
@@ -177,18 +178,12 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                   DropdownMenuItem(value:'class',child:Text('My class')),
                 ],
                 onChanged:(v)=>setState((){scope=v??'home';postType=defaultType(scope);mode='post';}))),
-            Text('${me['school'] ?? ''} - ${me['class_level'] ?? me['classLevel'] ?? ''}',
+            Text([me['school'],me['class_level'] ?? me['classLevel']].where((e)=>e!=null&&'$e'.isNotEmpty).join(' \u2022 '),
               style:const TextStyle(color:MsColors.muted)),
           ]),
         ])),
       ]),
       const SizedBox(height:18),
-      SegmentedButton<String>(segments:const [
-        ButtonSegment(value:'post',label:Text('Post'),icon:Icon(Icons.post_add_outlined)),
-        ButtonSegment(value:'story',label:Text('Story'),icon:Icon(Icons.auto_stories_outlined)),
-        ButtonSegment(value:'poll',label:Text('Poll'),icon:Icon(Icons.poll_outlined)),
-      ],selected:{mode},onSelectionChanged:(v)=>setState(()=>mode=v.first)),
-      const SizedBox(height:16),
       Container(padding:const EdgeInsets.all(18),
         decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(20),
           border:Border.all(color:MsColors.line)),
@@ -276,25 +271,23 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           })),
       ]),
       const SizedBox(height:12),
-      Row(children:[
-        Expanded(child:actionCard(Icons.help_outline,MsColors.yellow,
-          'Ask','Ask a question to class',(){
-            setState((){mode='post';scope='class';postType='Question';
-              if(ctl.text.trim().isEmpty) ctl.text='Quick question: ';});
-          })),
-        const SizedBox(width:12),
-        Expanded(child:actionCard(Icons.person_add_outlined,MsColors.red,
-          'Tag Friend','Tag with @ mention',tagFriend)),
-      ]),
+      actionCard(Icons.help_outline,MsColors.yellow,
+        'Ask','Ask a question to class',(){
+          setState((){mode='post';postType='Question';
+            if(ctl.text.trim().isEmpty) ctl.text='Quick question: ';});
+        }),
+      const SizedBox(height:12),
+      actionCard(Icons.person_add_outlined,MsColors.red,
+        'Tag Friend','Tag with @ mention',tagFriend),
       const SizedBox(height:16),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
         for(final t in tags) Padding(padding:const EdgeInsets.only(right:8),
           child:ChoiceChip(
             avatar:Icon(Icons.circle,size:11,color:t.$2),
             label:Text(t.$1,style:TextStyle(fontWeight:FontWeight.w800,
-              color:postType==t.$1?Colors.white:MsColors.black)),
-            selected:postType==t.$1,showCheckmark:false,
-            selectedColor:MsColors.black,backgroundColor:Colors.white,
+              color:(postType==t.$1||(t.$1=='General'&&postType=='School Life'))?Colors.white:MsColors.black)),
+            selected:postType==t.$1||(t.$1=='General'&&postType=='School Life'),showCheckmark:false,
+            selectedColor:MsColors.black,backgroundColor:t.$2.withValues(alpha:0.16),
             side:const BorderSide(color:MsColors.line),
             shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),
             onSelected:(_)=>setState((){

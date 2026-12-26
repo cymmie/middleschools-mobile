@@ -182,7 +182,7 @@ class _CallScreenState extends State<CallScreen> {
       Text(elapsed,style:const TextStyle(color:Colors.white,fontSize:20)),
       const Spacer(),
       Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-        _pill(Icons.hd_outlined,widget.kind=='video'?'HD Video':'Voice call'),
+        _pill(Icons.hd_outlined,widget.kind=='video'?'HD Video':'Voice clear'),
         const SizedBox(width:10),
         _pill(Icons.graphic_eq,'Voice clear'),
       ]),
@@ -197,7 +197,7 @@ class _CallScreenState extends State<CallScreen> {
           control(speaker?Icons.volume_up:Icons.volume_off,'Speaker',()=>toggle('speaker')),
           control(videoOn?Icons.videocam:Icons.videocam_off,'Video',()=>toggle('video')),
           control(muted?Icons.mic_off:Icons.mic,'Mute',()=>toggle('mute')),
-          control(Icons.flip_camera_ios_outlined,'Flip',()=>toggle('flip')),
+          control(Icons.cameraswitch_outlined,'Flip',()=>toggle('flip')),
           control(Icons.call_end,'End',()=>end(false),end:true),
         ]),
     ]))));

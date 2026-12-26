@@ -41,7 +41,8 @@ class _SearchScreenState extends State<SearchScreen> {
       style:const TextStyle(fontSize:18,fontWeight:FontWeight.w900))),
       const Text('See all',style:TextStyle(color:MsColors.muted,fontSize:12))]));
   @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:const MsLogo(),actions:[
+    bottomNavigationBar:const MsBottomNav(selected:0),
+    appBar:AppBar(automaticallyImplyLeading:false,title:const MsLogo(),actions:[
       IconButton(icon:const Icon(Icons.notifications_none),
         onPressed:()=>snack(c,'Notifications'))]),
     body:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
@@ -92,8 +93,12 @@ class _SearchScreenState extends State<SearchScreen> {
                 try{await ApiClient.instance.postJson('/api/friends/request',{'userId':u['id']});
                   if(c.mounted) snack(c,'Request sent'); run(query);
                 }catch(e){if(c.mounted) snack(c,'$e');}
-              },child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                Text('Follow'),SizedBox(width:5),Icon(Icons.add,size:16)]))
+              },child:Row(mainAxisSize:MainAxisSize.min,children:[
+                Text('${u['name']}'=='MiddleSchools'?'Follow'
+                  :'${u['name']}'=='Promote'?'Promote'
+                  :'${u['name']}'=='MiddleSchools Premium'?'Get Verified'
+                  :'Add Friend'),
+                const SizedBox(width:5),const Icon(Icons.add,size:16)]))
             else OutlinedButton(onPressed:null,child:Text(
               status=='friends'?'Friends':status=='requested'?'Requested':status)),
           ]));

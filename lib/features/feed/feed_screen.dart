@@ -137,7 +137,7 @@ class _FeedScreenState extends State<FeedScreen> {
             if(rep!=null) Padding(padding:const EdgeInsets.only(top:4),
               child:Text('Class rep: ${rep['name'] ?? ''}',style:const TextStyle(color:MsColors.muted))),
           ])),
-          FilledButton(onPressed:load,child:const Text('View Class >')),
+          FilledButton(onPressed:load,child:const Text('View Class')),
         ]),
         const SizedBox(height:14),
         Row(children:[const Icon(Icons.people_outline,size:19),const SizedBox(width:6),
@@ -166,17 +166,17 @@ class _FeedScreenState extends State<FeedScreen> {
         const SizedBox(height:12),
         if(school) Wrap(spacing:8,runSpacing:8,children:[
           typeChip('Announcement',Icons.campaign_outlined,const Color(0xFFFFF0B8),'Announcement','Announcement: '),
-          typeChip('Big news',Icons.bolt_outlined,const Color(0xFFE9DFF7),'Achievement','Big news! '),
-          typeChip('School news',Icons.newspaper_outlined,const Color(0xFFDCEEFF),'School News','School news: '),
+          typeChip('Big news',Icons.bolt_outlined,const Color(0xFFFFE0DE),'Achievement','Big news! '),
+          typeChip('School news',Icons.newspaper_outlined,const Color(0xFFFFF0B8),'School News','School news: '),
           typeChip('Upcoming event',Icons.event_outlined,const Color(0xFFFFE0DE),'Event','Upcoming event: '),
           typeChip('School activity',Icons.groups_outlined,const Color(0xFFDDF3E4),'Activity','School activity: '),
         ]) else Row(children:[
           for(final t in [
             ('Announcement',Icons.campaign_outlined,const Color(0xFFFFF0B8),'Class Announcement','Class announcement: '),
             ('Assignment',Icons.assignment_outlined,const Color(0xFFFFE0DE),'Assignment','Assignment: '),
-            ('Lesson update',Icons.menu_book_outlined,const Color(0xFFDCEEFF),'Lesson Update','Lesson update: '),
+            ('Lesson update',Icons.menu_book_outlined,const Color(0xFFFFF0B8),'Lesson Update','Lesson update: '),
             ('Study material',Icons.layers_outlined,const Color(0xFFDDF3E4),'Study Material','Study material: '),
-            ('Quick question',Icons.help_outline,const Color(0xFFE9DFF7),'Question','Quick question: '),
+            ('Quick question',Icons.help_outline,const Color(0xFFFFE0DE),'Question','Quick question: '),
           ]) Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:3),
             child:InkWell(onTap:()=>openCreate(type:t.$4,text:t.$5),
               child:Container(padding:const EdgeInsets.symmetric(vertical:12,horizontal:2),
@@ -290,14 +290,14 @@ class _FeedScreenState extends State<FeedScreen> {
                   const SizedBox(height:14),
                   FilledButton(onPressed:load,style:FilledButton.styleFrom(
                     minimumSize:const Size(double.infinity,48)),
-                    child:const Text('View Assignment  ->')),
+                    child:const Text('View Assignment')),
                 ]))));
           }),
           scopedComposer(me),
           const SizedBox(height:16),
           Row(children:[const Expanded(child:Text('Class Posts',
             style:TextStyle(fontSize:20,fontWeight:FontWeight.w900))),
-            TextButton(onPressed:load,child:const Text('See All >'))]),
+            TextButton(onPressed:load,child:const Text('See All'))]),
         ],
         const SizedBox(height:14),
         if (posts.isEmpty) LoadState(loading:false,onRetry:load,empty:true,
@@ -342,7 +342,7 @@ class _SponsoredCardState extends State<SponsoredCard> {
           const Text('Back-to-School\nEssentials',style:TextStyle(
             fontSize:21,height:1.1,fontWeight:FontWeight.w900)),
           const SizedBox(height:8),
-          const Text('Notebooks, pens, bags\n& more from NGN 500.',
+          const Text('Notebooks, pens, bags\n& more from \u20A6500.',
             style:TextStyle(color:MsColors.muted,fontSize:13,height:1.35)),
           const SizedBox(height:14),
           FilledButton(onPressed:() async {
@@ -355,21 +355,12 @@ class _SponsoredCardState extends State<SponsoredCard> {
               }
             },child:Row(mainAxisSize:MainAxisSize.min,children:[
               const Text('Learn More'),const SizedBox(width:6),
-              Icon(liked?Icons.favorite:Icons.arrow_forward,
-                size:16,color:liked?MsColors.red:Colors.white),
-              const SizedBox(width:5),Text('$likes'),
+              const Icon(Icons.arrow_forward,size:16,color:Colors.white),
             ])),
-          TextButton.icon(onPressed:() async {
-              try{final r=await ApiClient.instance.postJson('/api/ad/like');
-                setState((){likes=(r as Map)['likes']??likes;liked=r['liked']==true;});
-              }catch(e){if(c.mounted) snack(c,'$e');}
-            },icon:Icon(liked?Icons.favorite:Icons.favorite_border,
-              size:17,color:liked?MsColors.red:null),
-            label:Text(liked?'Liked':'Like')),
         ])),
         const SizedBox(width:12),
-        Container(width:132,height:132,decoration:const BoxDecoration(
-            color:MsColors.yellow,shape:BoxShape.circle),
+        Container(width:140,height:118,decoration:BoxDecoration(
+            color:MsColors.yellow,borderRadius:BorderRadius.circular(24)),
           alignment:Alignment.center,
           child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[
             Text('SCHOOL\nSUPPLIES',textAlign:TextAlign.center,

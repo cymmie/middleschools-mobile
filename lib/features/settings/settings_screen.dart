@@ -215,7 +215,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style:FilledButton.styleFrom(minimumSize:const Size.fromHeight(54),
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)))),
       const SizedBox(height:18),
-      const Center(child:Text('MiddleSchools\nVersion 0.3.12',textAlign:TextAlign.center,
+      const Center(child:Text('MiddleSchools\nVersion 0.3.14',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:12))),
     ]));
   }
@@ -385,7 +385,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))))),
         ])),
         const SizedBox(height:16),
-        const Center(child:Text('MiddleSchools v0.3.5 - Storage & Data',
+        const Center(child:Text('MiddleSchools v0.3.14 - Storage & Data',
           style:TextStyle(color:MsColors.muted,fontSize:12))),
       ]));
   }

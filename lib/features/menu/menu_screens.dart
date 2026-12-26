@@ -11,6 +11,7 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../post/post_card.dart';
+import '../notifications/notifications_screen.dart';
 
 class GenericListScreen extends StatefulWidget {
   final String title; final String path; final String listKey;
@@ -654,7 +655,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
           foregroundColor:MsColors.black,padding:const EdgeInsets.symmetric(vertical:18),
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(16))),
         onPressed:busy?null:buy,
-        child:Text(busy?'Opening...':'Promote now  ->',
+        child:Text(busy?'Opening...':'Promote now',
           style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
       const SizedBox(height:12),
       const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
@@ -805,11 +806,8 @@ class _EventsScreenState extends State<EventsScreen> {
     });
     return Scaffold(
       bottomNavigationBar:const MsBottomNav(selected:1),
-      floatingActionButton:FloatingActionButton(backgroundColor:MsColors.black,
-        foregroundColor:Colors.white,onPressed:create,
-        tooltip:'Create event',child:const Icon(Icons.add)),
       body:SafeArea(child:RefreshIndicator(onRefresh:load,
-        child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,84),children:[
+        child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,24),children:[
         Row(children:[
           ClipRRect(borderRadius:BorderRadius.circular(12),
             child:Image.asset('assets/icon/icon-512.png',width:52,height:52,fit:BoxFit.cover)),
@@ -817,12 +815,20 @@ class _EventsScreenState extends State<EventsScreen> {
           const Expanded(child:Text('School Events',
             style:TextStyle(fontSize:32,fontWeight:FontWeight.w900))),
           IconButton(icon:const Icon(Icons.notifications_none,size:29),
-            onPressed:()=>Navigator.pop(c)),
+            onPressed:()=>Navigator.push(c,MaterialPageRoute(
+              builder:(_)=>const NotificationsScreen()))),
         ]),
         const SizedBox(height:8),
         Row(children:[const Icon(Icons.location_on,size:19),const SizedBox(width:6),
           Text('Your school only - ${school.isEmpty?'Saki, Oyo State':school}',
             style:const TextStyle(color:MsColors.muted,fontSize:16))]),
+        const SizedBox(height:14),
+        Align(alignment:Alignment.centerLeft,child:FilledButton.icon(
+          onPressed:create,icon:const Icon(Icons.add,size:19),
+          label:const Text('Create event',style:TextStyle(fontWeight:FontWeight.w900)),
+          style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+            foregroundColor:Colors.white,
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(24))))),
         const SizedBox(height:16),
         Container(padding:const EdgeInsets.all(18),
           decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(22),
@@ -877,7 +883,7 @@ class _EventsScreenState extends State<EventsScreen> {
                 border:Border.all(color:MsColors.line)),
               child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Container(width:78,height:88,alignment:Alignment.center,
-                  decoration:BoxDecoration(color:col.withValues(alpha:0.28),
+                  decoration:BoxDecoration(color:col.withValues(alpha:0.5),
                     borderRadius:BorderRadius.circular(18)),
                   child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
                     Text(at==null?'--':'${at.day}'.padLeft(2,'0'),
@@ -896,7 +902,7 @@ class _EventsScreenState extends State<EventsScreen> {
                       style:const TextStyle(fontSize:15)))]),
                   const SizedBox(height:5),
                   Row(children:[const Icon(Icons.people_outline,size:18),const SizedBox(width:7),
-                    Text('by ${e['addedBy'] ?? ''}',
+                    Text('${e['interestedCount'] ?? e['interested_count'] ?? 0} interested',
                       style:const TextStyle(color:MsColors.muted))]),
                   const SizedBox(height:14),
                   Row(children:[
@@ -916,7 +922,7 @@ class _EventsScreenState extends State<EventsScreen> {
                           onPressed:()=>interested(e),
                           child:const Text('Interested',style:TextStyle(fontWeight:FontWeight.w900)))),
                     const SizedBox(width:10),
-                    Expanded(child:Container(
+                    Expanded(child:InkWell(onTap:()=>interested(e),borderRadius:BorderRadius.circular(24),child:Container(
                       padding:const EdgeInsets.symmetric(vertical:12),
                       decoration:BoxDecoration(
                         color:isInterested?const Color(0xFFFFF0C2):MsColors.grey,
@@ -928,7 +934,7 @@ class _EventsScreenState extends State<EventsScreen> {
                         Text(isInterested?'Reminder on':'Remind me',
                           style:TextStyle(fontWeight:FontWeight.w800,
                             color:isInterested?MsColors.black:MsColors.muted)),
-                      ]))),
+                      ])))),
                   ]),
                 ])),
               ]));

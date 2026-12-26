@@ -141,7 +141,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
                       Text('${row['points'] ?? 0}',
                         style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
                       const SizedBox(width:5),
-                      const Icon(Icons.trending_up,color:MsColors.green,size:19)]),
+                      if(rank<=3) const Icon(Icons.trending_up,color:MsColors.green,size:19)]),
                     const Text('pts',style:TextStyle(color:MsColors.muted,fontSize:12)),
                   ]),
                 ])),
