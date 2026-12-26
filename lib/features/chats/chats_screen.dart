@@ -169,14 +169,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
 /// restoring state and request peer-assisted recovery.
 class DmScreen extends StatefulWidget {
   final String userId; final String name; final String? publicKey;
-  final String? avatar; final bool online;
-  const DmScreen({super.key,required this.userId,required this.name,this.publicKey,this.avatar,this.online=false});
+  final String? avatar; final bool online; final String? initialText;
+  const DmScreen({super.key,required this.userId,required this.name,this.publicKey,this.avatar,this.online=false,this.initialText});
   @override State<DmScreen> createState()=>_DmScreenState();
 }
 class _DmScreenState extends State<DmScreen> {
   List<Map<String,dynamic>> messages=[]; bool loading=true; String? error;
   final ctl=TextEditingController(); bool sending=false; String? peerPub; bool peerTyping=false; bool peerOnline=false;
-  @override void initState(){super.initState();peerPub=widget.publicKey;peerOnline=widget.online;load();}
+  @override void initState(){super.initState();peerPub=widget.publicKey;peerOnline=widget.online;if(widget.initialText!=null)ctl.text=widget.initialText!;load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
     try{
@@ -634,7 +634,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.82),
                 decoration:BoxDecoration(color:m['own']==true?MsColors.black:MsColors.grey,
                   borderRadius:BorderRadius.circular(16)),
-                child:mediaBubble(c,'${m['text']}',m['own']==true))))])),
+                child:mediaBubble(c,'${m['text']}',m['own']==true))]))),
       if(busy) const LinearProgressIndicator(color:MsColors.yellow),
       SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
         attachButton(c,sendMedia),

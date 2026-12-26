@@ -4,6 +4,7 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../post/post_card.dart';
+import '../stories/stories_screen.dart';
 
 /// Real feed for home, school and class scopes from /api/posts.
 /// Stories on home from /api/stories. Advertisement Sponsored card
@@ -57,17 +58,10 @@ class _FeedScreenState extends State<FeedScreen> {
             itemBuilder:(_,i){
               final s=Map<String,dynamic>.from(stories[i] as Map);
               final a=Map<String,dynamic>.from((s['author'] as Map?) ?? {});
-              return GestureDetector(onTap:() async {
-                try{ await ApiClient.instance.postJson('/api/stories/${s['id']}/view'); }catch(_){}
-                if(c.mounted) showDialog(context:c,builder:(_)=>Dialog(child:Padding(
-                  padding:const EdgeInsets.all(16),child:Column(mainAxisSize:MainAxisSize.min,children:[
-                    Text('${a['name'] ?? 'Story'}',style:const TextStyle(fontWeight:FontWeight.w800,fontSize:18)),
-                    const SizedBox(height:10),
-                    if (ApiClient.instance.mediaUrl(s['image']).isNotEmpty)
-                      Image.network(ApiClient.instance.mediaUrl(s['image']),fit:BoxFit.cover),
-                    if ('${s['text'] ?? ''}'.isNotEmpty) Padding(padding:const EdgeInsets.only(top:10),
-                      child:SelectableText('${s['text']}')),
-                  ]))));
+              return GestureDetector(onTap:(){
+                Navigator.push(c,MaterialPageRoute(builder:(_)=>StoryViewerScreen(
+                  stories:stories.map((e)=>Map<String,dynamic>.from(e as Map)).toList(),
+                  initialIndex:i)));
               },child:Column(children:[
                 Container(padding:const EdgeInsets.all(3),
                   decoration:BoxDecoration(shape:BoxShape.circle,
