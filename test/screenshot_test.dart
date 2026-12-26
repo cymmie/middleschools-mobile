@@ -360,6 +360,12 @@ void main() {
   setUpAll(() async {
     HttpOverrides.global = _FakeHttpOverrides();
     SharedPreferences.setMockInitialValues({});
+    // Voice recorder platform channel has no test implementation;
+    // mock it in harness only so DmScreen composer renders.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+            const MethodChannel('com.llfbandit.record/messages'),
+            (call) async => null);
     final root = Platform.environment['FLUTTER_ROOT'] ?? '';
     Future<void> load(String family, String file) async {
       final f = File('$root/bin/cache/artifacts/material_fonts/$file');
