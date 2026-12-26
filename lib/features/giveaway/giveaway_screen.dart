@@ -27,37 +27,41 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
+  String _pts(dynamic v){final n=v is num?v.toInt():int.tryParse('$v')??0;
+    final s='$n';final b=StringBuffer();
+    for(var i=0;i<s.length;i++){if(i>0&&(s.length-i)%3==0)b.write(',');b.write(s[i]);}
+    return '$b';}
   Color rankColor(int rank)=>rank==1?MsColors.yellow:rank==2?MsColors.red
     :rank==3?MsColors.green:MsColors.black;
   @override Widget build(BuildContext c)=>Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:0),
     body:SafeArea(child:RefreshIndicator(onRefresh:load,
-      child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,20),children:[
+      child:ListView(padding:const EdgeInsets.fromLTRB(14,8,14,12),children:[
       MsSectionHeader(action:MsBellButton(onTap:()=>Navigator.push(c,
         MaterialPageRoute(builder:(_)=>const NotificationsScreen())))),
-      const SizedBox(height:18),
+      const SizedBox(height:9),
       Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Expanded(child:Text('Weekly Giveaway',
-          style:TextStyle(fontSize:37,fontWeight:FontWeight.w900,letterSpacing:-1,height:1.05))),
-        Padding(padding:const EdgeInsets.only(top:6),child:Row(
+        const Expanded(child:Text('Weekly Giveaway',maxLines:1,softWrap:false,
+          style:TextStyle(fontSize:33,fontWeight:FontWeight.w900,letterSpacing:-0.8,height:1.05))),
+        Padding(padding:const EdgeInsets.only(top:4),child:Row(
           mainAxisSize:MainAxisSize.min,children:[
-          Transform.rotate(angle:-0.6,child:Container(width:22,height:8,
+          Transform.rotate(angle:-0.6,child:Container(width:18,height:6,
             decoration:BoxDecoration(color:MsColors.red,borderRadius:BorderRadius.circular(4)))),
           const SizedBox(width:6),
           Column(mainAxisSize:MainAxisSize.min,children:[
-            Container(width:11,height:11,decoration:const BoxDecoration(
+            Container(width:9,height:9,decoration:const BoxDecoration(
               color:MsColors.yellow,shape:BoxShape.circle)),
-            const SizedBox(height:5),
-            const Icon(ExpoIcons.trending_up_rounded,color:MsColors.green,size:26),
+            const SizedBox(height:4),
+            const Icon(ExpoIcons.trending_up_rounded,color:MsColors.green,size:21),
           ]),
         ])),
       ]),
-      const SizedBox(height:8),
+      const SizedBox(height:4),
       const Text('Win cash every week just by being active\non MiddleSchools.',
-        style:TextStyle(fontSize:17,height:1.4,fontWeight:FontWeight.w600)),
-      const SizedBox(height:18),
+        style:TextStyle(fontSize:15,height:1.3,fontWeight:FontWeight.w600)),
+      const SizedBox(height:10),
       Container(clipBehavior:Clip.antiAlias,
-        decoration:BoxDecoration(borderRadius:BorderRadius.circular(26),
+        decoration:BoxDecoration(borderRadius:BorderRadius.circular(20),
           gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
             colors:[Color(0xFF1B1B1B),MsColors.black,Color(0xFF101A12)]),
           boxShadow:const[BoxShadow(color:Color(0x40000000),blurRadius:28,offset:Offset(0,14))]),
@@ -73,146 +77,151 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           Positioned(right:-52,bottom:-76,child:Container(width:190,height:190,
             decoration:BoxDecoration(shape:BoxShape.circle,
               border:Border.all(color:MsColors.green.withValues(alpha:0.75),width:9)))),
-          Padding(padding:const EdgeInsets.all(20),
+          Padding(padding:const EdgeInsets.all(13),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Image.asset('assets/art/giveaway-gift.png',width:88,height:88,fit:BoxFit.cover),
-            const SizedBox(width:16),
+            Image.asset('assets/art/giveaway-gift.png',width:66,height:66,fit:BoxFit.cover),
+            const SizedBox(width:12),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              const Text('Three winners.',style:TextStyle(color:Colors.white,
-                fontSize:29,fontWeight:FontWeight.w900,height:1.1)),
+              const Text('Three winners.',maxLines:1,softWrap:false,style:TextStyle(color:Colors.white,
+                fontSize:25,fontWeight:FontWeight.w900,height:1.1)),
               RichText(text:const TextSpan(children:[
                 TextSpan(text:'\u20a6200 ',style:TextStyle(color:MsColors.yellow,fontFamily:'Nunito',
-                  fontSize:29,fontWeight:FontWeight.w900)),
+                  fontSize:25,fontWeight:FontWeight.w900)),
                 TextSpan(text:'each.',style:TextStyle(color:Colors.white,fontFamily:'Nunito',
-                  fontSize:29,fontWeight:FontWeight.w900)),
+                  fontSize:25,fontWeight:FontWeight.w900)),
               ])),
-              const SizedBox(height:8),
-              const Text('Picked from the Top 20 every week.',
-                style:TextStyle(color:Colors.white70,fontSize:15)),
+              const SizedBox(height:5),
+              const Text('Picked from the Top 20 every week.',maxLines:1,softWrap:false,
+                style:TextStyle(color:Colors.white70,fontSize:12.5)),
             ])),
           ]),
-          const SizedBox(height:18),
-          Wrap(spacing:10,runSpacing:8,children:[
-            _pill(ExpoIcons.emoji_events_outlined,'3 Winners'),
-            _pill(ExpoIcons.payments_outlined,'\u20a6200 each'),
-            _pill(ExpoIcons.people_outline,'Top 20 only'),
+          const SizedBox(height:11),
+          Row(children:[
+            Expanded(child:_pill(ExpoIcons.emoji_events_outlined,'3 Winners')),
+            const SizedBox(width:7),
+            Expanded(child:_pill(ExpoIcons.payments_outlined,'\u20a6200 each')),
+            const SizedBox(width:7),
+            Expanded(child:_pill(ExpoIcons.people_outline,'Top 20 only')),
           ]),
         ])),
         ])),
-      const SizedBox(height:14),
-      Container(padding:const EdgeInsets.symmetric(horizontal:16,vertical:14),
+      const SizedBox(height:9),
+      Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:9),
         decoration:BoxDecoration(color:MsColors.yellow,
-          borderRadius:BorderRadius.circular(18),
-          boxShadow:const[BoxShadow(color:Color(0x33FFC531),blurRadius:18,offset:Offset(0,8))]),
+          borderRadius:BorderRadius.circular(15),
+          boxShadow:const[BoxShadow(color:Color(0x33FFC531),blurRadius:14,offset:Offset(0,6))]),
         child:Row(children:[
-          Image.asset('assets/art/giveaway-rocket.png',width:44,height:44,fit:BoxFit.contain),
-          const SizedBox(width:12),
-          const Expanded(child:Text('Starts at launch.',
-            style:TextStyle(fontSize:19,fontWeight:FontWeight.w900,color:MsColors.black))),
-          const Text('Be active from Day 1!',
-            style:TextStyle(fontWeight:FontWeight.w800,color:MsColors.black,fontSize:13.5)),
-          const SizedBox(width:8),
-          const CircleAvatar(radius:15,backgroundColor:MsColors.black,
-            child:Icon(ExpoIcons.arrow_forward,color:Colors.white,size:17)),
+          Image.asset('assets/art/giveaway-rocket.png',width:32,height:32,fit:BoxFit.contain),
+          const SizedBox(width:9),
+          const Expanded(child:Text('Starts at launch.',maxLines:1,softWrap:false,
+            style:TextStyle(fontSize:16,fontWeight:FontWeight.w900,color:MsColors.black))),
+          const Text('Be active from Day 1!',maxLines:1,softWrap:false,
+            style:TextStyle(fontWeight:FontWeight.w800,color:MsColors.black,fontSize:12)),
+          const SizedBox(width:6),
+          const CircleAvatar(radius:12,backgroundColor:MsColors.black,
+            child:Icon(ExpoIcons.arrow_forward,color:Colors.white,size:14)),
         ])),
-      const SizedBox(height:20),
+      const SizedBox(height:11),
       Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
         const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[
-            Text('Top 20',style:TextStyle(fontSize:26,fontWeight:FontWeight.w900)),
-            SizedBox(width:8),
-            Icon(ExpoIcons.emoji_events,color:MsColors.yellow,size:26)]),
-          Text('Leaderboard',style:TextStyle(fontSize:17)),
+            Text('Top 20',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900,height:1.1)),
+            SizedBox(width:6),
+            Icon(ExpoIcons.emoji_events,color:MsColors.yellow,size:21)]),
+          Text('Leaderboard',style:TextStyle(fontSize:13.5,height:1.15)),
         ])),
-        Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
-          decoration:BoxDecoration(borderRadius:BorderRadius.circular(14),
+        Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
+          decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),
             border:Border.all(color:MsColors.line)),
           child:const Row(mainAxisSize:MainAxisSize.min,children:[
             Icon(ExpoIcons.circle,size:9,color:MsColors.green),SizedBox(width:7),
-            Text('This week',style:TextStyle(fontWeight:FontWeight.w700)),
-            SizedBox(width:4),Icon(ExpoIcons.keyboard_arrow_down,size:18)])),
+            Text('This week',style:TextStyle(fontWeight:FontWeight.w700,fontSize:12.5)),
+            SizedBox(width:3),Icon(ExpoIcons.keyboard_arrow_down,size:16)])),
       ]),
-      const SizedBox(height:14),
+      const SizedBox(height:8),
       if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
-      else if(board.isEmpty) const Padding(padding:EdgeInsets.all(28),
+      else if(board.isEmpty) const Padding(padding:EdgeInsets.all(20),
         child:Text('Giveaway starts at launch. Be active from Day 1!',
-          textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted,fontSize:16)))
+          textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted,fontSize:14)))
       else MsCard(padding:EdgeInsets.zero,child:Column(children:[
           for(var i=0;i<board.length;i++) Builder(builder:(_){
             final row=Map<String,dynamic>.from(board[i] as Map);
             final rank=(row['rank'] as num?)?.toInt()??i+1;
             final name='${row['name'] ?? 'Student'}';
             final meta=[row['class_level']??row['classLevel'],row['school']]
-              .where((e)=>e!=null && '$e'.isNotEmpty && '$e'!='null').join(' - ');
+              .where((e)=>e!=null && '$e'.isNotEmpty && '$e'!='null').join(' \u2022 ');
             return Column(children:[
-              Padding(padding:const EdgeInsets.symmetric(horizontal:14,vertical:12),
+              Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4.5),
                 child:Row(children:[
-                  SizedBox(width:38,child:rank<=3
+                  SizedBox(width:30,child:rank<=3
                     ? Image.asset(rank==1?'assets/art/medal-gold.png'
                         :rank==2?'assets/art/medal-red.png':'assets/art/medal-green.png',
-                        width:34,height:44,fit:BoxFit.contain)
+                        width:24,height:31,fit:BoxFit.contain)
                     : Text('$rank',textAlign:TextAlign.center,
-                        style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
-                  const SizedBox(width:8),
-                  MsAvatar(name:name,imageUrl:'${row['avatar'] ?? ''}',radius:24),
-                  const SizedBox(width:12),
+                        style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900))),
+                  const SizedBox(width:6),
+                  MsAvatar(name:name,imageUrl:'${row['avatar'] ?? ''}',radius:15.5),
+                  const SizedBox(width:9),
                   Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text(name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900),
-                      overflow:TextOverflow.ellipsis),
+                    Text(name,style:const TextStyle(fontSize:14.5,fontWeight:FontWeight.w900,height:1.15),
+                      overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false),
                     if(meta.isNotEmpty) Text(meta,
-                      style:const TextStyle(color:MsColors.muted,fontSize:13),
-                      overflow:TextOverflow.ellipsis),
+                      style:const TextStyle(color:MsColors.muted,fontSize:11,height:1.15),
+                      overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false),
                   ])),
                   Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
                     Row(mainAxisSize:MainAxisSize.min,children:[
-                      Text('${row['points'] ?? 0}',
-                        style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
-                      const SizedBox(width:5),
-                      if(rank<=3) const Icon(ExpoIcons.trending_up,color:MsColors.green,size:19)]),
-                    const Text('pts',style:TextStyle(color:MsColors.muted,fontSize:12)),
+                      Text(_pts(row['points']),
+                        style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900,height:1.15)),
+                      const SizedBox(width:4),
+                      if(rank<=3) const Icon(ExpoIcons.trending_up,color:MsColors.green,size:16)]),
+                    const Text('pts',style:TextStyle(color:MsColors.muted,fontSize:10.5,height:1.1)),
                   ]),
                 ])),
-              if(i<board.length-1) const Divider(height:1,indent:14,endIndent:14),
+              if(i<board.length-1) const Divider(height:1,indent:12,endIndent:12),
             ]);
           }),
         ])),
-      if(data['myPoints']!=null) Padding(padding:const EdgeInsets.only(top:14),
+      if(data['myPoints']!=null) Padding(padding:const EdgeInsets.only(top:9),
         child:Text('Your points: ${data['myPoints']}'
           '${data['myRank']!=null?' - Rank ${data['myRank']}':''}'
           '${data['inDraw']==true?' - You are in the Top 20 draw.':''}',
           style:const TextStyle(fontWeight:FontWeight.w800))),
-      const SizedBox(height:16),
-      Container(padding:const EdgeInsets.all(16),
-        decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
+      const SizedBox(height:9),
+      Container(padding:const EdgeInsets.all(10),
+        decoration:BoxDecoration(borderRadius:BorderRadius.circular(15),
           gradient:const LinearGradient(colors:[Color(0xFFFFF6DC),Color(0xFFEAF8EE)]),
           border:Border.all(color:const Color(0xFFDCE8C8))),
         child:Row(children:[
-          const Icon(ExpoIcons.bolt_rounded,size:32,color:MsColors.black),
-          const SizedBox(width:12),
+          const Icon(ExpoIcons.bolt_rounded,size:23,color:MsColors.black),
+          const SizedBox(width:8),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('Stay active to enter the Top 20.',
-              style:TextStyle(fontSize:17,fontWeight:FontWeight.w900,color:MsColors.black)),
-            SizedBox(height:3),
-            Text('Post, comment, like & help classmates to earn points.',
-              style:TextStyle(color:MsColors.muted)),
+            Text('Stay active to enter the Top 20.',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+              style:TextStyle(fontSize:13.5,fontWeight:FontWeight.w900,color:MsColors.black,height:1.15)),
+            SizedBox(height:2),
+            Text('Post, comment, like & help classmates to earn points.',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+              style:TextStyle(color:MsColors.muted,fontSize:10.5,height:1.2)),
           ])),
-          Row(mainAxisSize:MainAxisSize.min,children:[
-            for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
-              Container(width:34,height:34,margin:const EdgeInsets.only(left:2),
-                decoration:BoxDecoration(color:col,shape:BoxShape.circle,
-                  border:Border.all(color:Colors.white,width:2.5)),
-                child:col==MsColors.green
-                  ? const Icon(ExpoIcons.bar_chart_rounded,color:Colors.white,size:19)
-                  : null),
-          ]),
+          SizedBox(width:57,height:27,child:Stack(children:[
+            for(var i=0;i<3;i++) Positioned(left:i*15.0,child:
+              Container(width:27,height:27,
+                decoration:BoxDecoration(color:[MsColors.yellow,MsColors.red,MsColors.green][i],shape:BoxShape.circle,
+                  border:Border.all(color:Colors.white,width:2)),
+                child:i==2
+                  ? const Icon(ExpoIcons.bar_chart_rounded,color:Colors.white,size:15)
+                  : null)),
+          ])),
         ])),
     ]))));
   Widget _pill(IconData icon,String label)=>Container(
-    padding:const EdgeInsets.symmetric(horizontal:13,vertical:8),
-    decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),
+    padding:const EdgeInsets.symmetric(horizontal:6,vertical:6),
+    decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),
       border:Border.all(color:Colors.white54)),
-    child:Row(mainAxisSize:MainAxisSize.min,children:[
-      Icon(icon,color:Colors.white,size:18),const SizedBox(width:7),
-      Text(label,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w700))]));
+    child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+      Icon(icon,color:Colors.white,size:15),const SizedBox(width:5),
+      Flexible(child:FittedBox(fit:BoxFit.scaleDown,
+        child:Text(label,maxLines:1,softWrap:false,
+          style:const TextStyle(color:Colors.white,fontSize:12.5,
+            fontWeight:FontWeight.w700))))]));
 }

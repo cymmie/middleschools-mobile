@@ -38,9 +38,16 @@ class _SearchScreenState extends State<SearchScreen> {
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
-  Widget heading(String t)=>Padding(padding:const EdgeInsets.fromLTRB(2,22,0,11),
-    child:Text(t,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900,
-      letterSpacing:-0.3)));
+  Widget heading(String t,[int? seeAllTab])=>Padding(
+    padding:const EdgeInsets.fromLTRB(2,14,0,8),
+    child:Row(children:[
+      Expanded(child:Text(t,style:const TextStyle(fontSize:16.5,
+        fontWeight:FontWeight.w900,letterSpacing:-0.3))),
+      if(seeAllTab!=null) InkWell(onTap:()=>setState(()=>tab=seeAllTab),
+        child:const Padding(padding:EdgeInsets.symmetric(vertical:2),
+          child:Text('See all',style:TextStyle(color:MsColors.muted,
+            fontSize:12,fontWeight:FontWeight.w700)))),
+    ]));
   (IconData,Color) clubIcon(String name){
     final n=name.toLowerCase();
     if(n.contains('science')) return (ExpoIcons.science_outlined,MsColors.green);
@@ -57,42 +64,42 @@ class _SearchScreenState extends State<SearchScreen> {
   @override Widget build(BuildContext c)=>Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:0),
     appBar:AppBar(automaticallyImplyLeading:false,title:const MsLogo(),actions:[
-      Padding(padding:const EdgeInsets.only(right:14),
+      Padding(padding:const EdgeInsets.only(right:12),
         child:MsBellButton(onTap:()=>Navigator.push(c,MaterialPageRoute(
           builder:(_)=>const NotificationsScreen()))))]),
-    body:ListView(padding:const EdgeInsets.fromLTRB(16,10,16,24),children:[
-      Container(decoration:msCardDecoration(c,radius:18),
+    body:ListView(padding:const EdgeInsets.fromLTRB(14,8,14,16),children:[
+      Container(decoration:msCardDecoration(c,radius:15),
         child:TextField(onChanged:run,textInputAction:TextInputAction.search,
           decoration:InputDecoration(hintText:'Search students, schools, clubs',
-            prefixIcon:const Icon(ExpoIcons.search_rounded,size:24),
+            prefixIcon:const Icon(ExpoIcons.search_rounded,size:21),
             suffixIcon:InkWell(onTap:()=>setState(()=>tab=(tab+1)%4),
-              child:Container(margin:const EdgeInsets.all(7),width:42,
+              child:Container(margin:const EdgeInsets.all(5),width:34,
                 decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
-                  borderRadius:BorderRadius.circular(11)),
-                child:const Icon(ExpoIcons.tune_rounded,size:20,color:MsColors.black))),
+                  borderRadius:BorderRadius.circular(9)),
+                child:const Icon(ExpoIcons.tune_rounded,size:18,color:MsColors.black))),
             filled:false,border:InputBorder.none,
             enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
-            contentPadding:const EdgeInsets.symmetric(vertical:17)))),
-      const SizedBox(height:14),
+            contentPadding:const EdgeInsets.symmetric(vertical:11)))),
+      const SizedBox(height:10),
       Row(children:[for(var i=0;i<4;i++) Expanded(child:InkWell(
         onTap:()=>setState(()=>tab=i),
         child:Column(children:[
           Text(['All','People','Schools','Clubs'][i],
             style:TextStyle(fontWeight:tab==i?FontWeight.w900:FontWeight.w600,
-              color:tab==i?MsColors.black:MsColors.muted)),
-          const SizedBox(height:7),
-          Container(height:3,width:42,color:tab==i?MsColors.yellow:Colors.transparent),
+              color:tab==i?MsColors.black:MsColors.muted,fontSize:13.5)),
+          const SizedBox(height:5),
+          Container(height:2.5,width:36,color:tab==i?MsColors.yellow:Colors.transparent),
         ])))]),
       const Divider(height:1),
-      if(loading) const Padding(padding:EdgeInsets.all(28),
+      if(loading) const Padding(padding:EdgeInsets.all(20),
         child:Center(child:CircularProgressIndicator(color:MsColors.black))),
       if(error!=null) LoadState(loading:false,error:error,onRetry:()=>run(query)),
       if(tab==0||tab==1) ...[
-        heading('People'),
+        heading('People',1),
         if(students.isEmpty&&!loading) const Text('No people found.',
           style:TextStyle(color:MsColors.muted)),
         if(students.isNotEmpty) MsCard(padding:const EdgeInsets.symmetric(
-            horizontal:15,vertical:6),child:Column(children:[
+            horizontal:12,vertical:4),child:Column(children:[
           for(var i=0;i<students.length;i++) Builder(builder:(_){
             final u=Map<String,dynamic>.from(students[i] as Map);
             final status='${u['friendStatus'] ?? 'none'}';
@@ -100,24 +107,24 @@ class _SearchScreenState extends State<SearchScreen> {
             final official=['MiddleSchools','Promote','MiddleSchools Premium']
               .contains(name);
             return Column(children:[
-              Padding(padding:const EdgeInsets.symmetric(vertical:11),
+              Padding(padding:const EdgeInsets.symmetric(vertical:8),
                 child:Row(children:[
-                MsAvatar(name:name,imageUrl:'${u['avatar'] ?? ''}',radius:26,
+                MsAvatar(name:name,imageUrl:'${u['avatar'] ?? ''}',radius:23,
                   online:u['online']==true),
-                const SizedBox(width:12),
+                const SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  VerifiedName(name:name,size:15.5,
+                  VerifiedName(name:name,size:14.5,
                     badge:hasVerifiedBadge(u),pink:isPinkBadge(name)),
-                  const SizedBox(height:3),
+                  const SizedBox(height:1),
                   if('${u['school'] ?? ''}'.isNotEmpty) Row(children:[
-                    const Icon(ExpoIcons.school_outlined,size:14,color:MsColors.muted),
+                    const Icon(ExpoIcons.school_outlined,size:12,color:MsColors.muted),
                     const SizedBox(width:4),
-                    Expanded(child:Text('${u['school']}',overflow:TextOverflow.ellipsis,
-                      style:const TextStyle(color:MsColors.muted,fontSize:12.5))),
+                    Expanded(child:Text('${u['school']}',overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false,
+                      style:const TextStyle(color:MsColors.muted,fontSize:11.5))),
                   ]),
                 ])),
                 const SizedBox(width:8),
-                if(status=='none') SizedBox(height:40,child:official
+                if(status=='none') SizedBox(height:34,child:official
                   ? FilledButton(onPressed:() async {
                       if(name=='MiddleSchools Premium'){
                         Navigator.push(c,MaterialPageRoute(
@@ -129,88 +136,88 @@ class _SearchScreenState extends State<SearchScreen> {
                       }catch(e){if(c.mounted) snack(c,'$e');}
                     },style:FilledButton.styleFrom(backgroundColor:MsColors.black,
                       foregroundColor:Colors.white,
-                      padding:const EdgeInsets.symmetric(horizontal:15),
-                      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(21))),
+                      padding:const EdgeInsets.symmetric(horizontal:11),
+                      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
                     child:Row(mainAxisSize:MainAxisSize.min,children:[
-                      Text(actionLabel(name),
-                        style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)),
-                      const SizedBox(width:5),const Icon(ExpoIcons.add_rounded,size:16)]))
+                      Text(actionLabel(name),maxLines:1,softWrap:false,
+                        style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12.5)),
+                      const SizedBox(width:4),const Icon(ExpoIcons.add_rounded,size:15)]))
                   : OutlinedButton(onPressed:() async {
                       try{await ApiClient.instance.postJson(
                           '/api/friends/request',{'userId':u['id']});
                         if(c.mounted) snack(c,'Request sent'); run(query);
                       }catch(e){if(c.mounted) snack(c,'$e');}
                     },style:OutlinedButton.styleFrom(side:const BorderSide(color:MsColors.line),
-                      padding:const EdgeInsets.symmetric(horizontal:14),
-                      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(21))),
+                      padding:const EdgeInsets.symmetric(horizontal:11),
+                      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
                     child:const Row(mainAxisSize:MainAxisSize.min,children:[
-                      Text('Add Friend',
-                        style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)),
-                      SizedBox(width:5),Icon(ExpoIcons.add_rounded,size:16)])))
-                else Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:10),
+                      Text('Add Friend',maxLines:1,softWrap:false,
+                        style:TextStyle(fontWeight:FontWeight.w900,fontSize:12.5)),
+                      SizedBox(width:4),Icon(ExpoIcons.add_rounded,size:15)])))
+                else Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:8),
                   decoration:BoxDecoration(color:MsColors.grey,
-                    borderRadius:BorderRadius.circular(21)),
+                    borderRadius:BorderRadius.circular(18)),
                   child:Text(status=='friends'?'Friends'
                       :status=='requested'?'Requested':status,
                     style:const TextStyle(fontWeight:FontWeight.w800,
-                      color:MsColors.muted,fontSize:13))),
+                      color:MsColors.muted,fontSize:12))),
               ])),
               if(i<students.length-1)
-                const Divider(height:1,indent:64,color:MsColors.line),
+                const Divider(height:1,indent:56,color:MsColors.line),
             ]);
           }),
         ])),
       ],
       if(tab==0||tab==2) ...[
-        heading('Schools'),
+        heading('Schools',2),
         if(schools.isEmpty&&!loading) const Text('No schools found.',
           style:TextStyle(color:MsColors.muted)),
         for(final raw in schools) Builder(builder:(_){
           final sch=raw is Map?Map<String,dynamic>.from(raw):{'name':'$raw'};
-          return Padding(padding:const EdgeInsets.only(bottom:11),
-            child:MsCard(padding:const EdgeInsets.all(14),child:Row(children:[
-              Container(width:50,height:50,
+          return Padding(padding:const EdgeInsets.only(bottom:8),
+            child:MsCard(padding:const EdgeInsets.all(11),child:Row(children:[
+              Container(width:42,height:42,
                 decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
-                  borderRadius:BorderRadius.circular(14)),
-                child:const Icon(ExpoIcons.school_outlined,size:27,color:MsColors.black)),
-              const SizedBox(width:13),
+                  borderRadius:BorderRadius.circular(12)),
+                child:const Icon(ExpoIcons.school_outlined,size:23,color:MsColors.black)),
+              const SizedBox(width:10),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text('${sch['name'] ?? ''}',
-                  style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15.5)),
-                const SizedBox(height:2),
-                Text('${sch['sub'] ?? sch['location'] ?? 'Saki, Oyo State'}',
-                  style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
+                Text('${sch['name'] ?? ''}',overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false,
+                  style:const TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
+                const SizedBox(height:1),
+                Text('${sch['sub'] ?? sch['location'] ?? 'Saki, Oyo State'}',overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false,
+                  style:const TextStyle(color:MsColors.muted,fontSize:11.5)),
               ])),
               const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
             ])));
         }),
       ],
       if(tab==0||tab==3) ...[
-        heading('Clubs'),
+        heading('Clubs',3),
         if(clubs.isEmpty&&!loading) const Text('No clubs found.',
           style:TextStyle(color:MsColors.muted)),
         for(var i=0;i<clubs.length;i++) Builder(builder:(_){
           final club=Map<String,dynamic>.from(clubs[i] as Map);
           final ic=clubIcon('${club['name'] ?? ''}');
           final members=club['memberCount'] ?? club['members'];
-          return Padding(padding:const EdgeInsets.only(bottom:11),
+          return Padding(padding:const EdgeInsets.only(bottom:8),
             child:InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
                 builder:(_)=>const ClubsScreen())),
-              borderRadius:BorderRadius.circular(20),
-              child:MsCard(padding:const EdgeInsets.all(14),child:Row(children:[
-                Container(width:50,height:50,
+              borderRadius:BorderRadius.circular(16),
+              child:MsCard(padding:const EdgeInsets.all(11),child:Row(children:[
+                Container(width:42,height:42,
                   decoration:BoxDecoration(color:ic.$2.withValues(alpha:0.18),
-                    borderRadius:BorderRadius.circular(14)),
-                  child:Icon(ic.$1,size:27,color:MsColors.black)),
-                const SizedBox(width:13),
+                    borderRadius:BorderRadius.circular(12)),
+                  child:Icon(ic.$1,size:23,color:MsColors.black)),
+                const SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text('${club['name'] ?? 'Club'}',
-                    style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15.5)),
-                  const SizedBox(height:2),
+                  Text('${club['name'] ?? 'Club'}',overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false,
+                    style:const TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
+                  const SizedBox(height:1),
                   Text(members==null?'${club['description'] ?? 'School club'}'
                       :'$members members',
-                    style:const TextStyle(color:MsColors.muted,fontSize:12.5),
-                    overflow:TextOverflow.ellipsis),
+                    style:const TextStyle(color:MsColors.muted,fontSize:11.5),
+                    overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false),
                 ])),
                 const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
               ]))));
@@ -220,7 +227,7 @@ class _SearchScreenState extends State<SearchScreen> {
         heading('Posts'),
         for(final raw in posts) ...[
           PostCard(post:Map<String,dynamic>.from(raw as Map)),
-          const SizedBox(height:14)],
+          const SizedBox(height:10)],
       ],
     ]));
 }

@@ -28,16 +28,16 @@ Future<PickedMedia?> pickChatMedia(BuildContext c) async {
   final choice=await showModalBottomSheet<String>(context:c,showDragHandle:true,
     backgroundColor:Colors.transparent,
     builder:(sheet)=>SafeArea(child:Container(
-      margin:const EdgeInsets.fromLTRB(14,0,14,14),
-      padding:const EdgeInsets.fromLTRB(18,6,18,18),
-      decoration:msCardDecoration(sheet,radius:26),
+      margin:const EdgeInsets.fromLTRB(12,0,12,12),
+      padding:const EdgeInsets.fromLTRB(16,4,16,14),
+      decoration:msCardDecoration(sheet,radius:22),
       child:Column(mainAxisSize:MainAxisSize.min,
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Text('Attach',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+        const Text('Attach',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
         const SizedBox(height:4),
         const Text('Picture, video or file. It travels inside the encrypted message.',
-          style:TextStyle(color:MsColors.muted,fontSize:13)),
-        const SizedBox(height:16),
+          style:TextStyle(color:MsColors.muted,fontSize:12)),
+        const SizedBox(height:12),
         Row(children:[
           for(final o in [
             (ExpoIcons.photo_outlined,'Picture','picture',const Color(0xFFDFF5E6),MsColors.green),
@@ -46,14 +46,14 @@ Future<PickedMedia?> pickChatMedia(BuildContext c) async {
             (ExpoIcons.camera_alt_outlined,'Camera','camera',const Color(0xFFFFEAD1),Color(0xFFD97706)),
           ]) Expanded(child:InkWell(
             onTap:()=>Navigator.pop(sheet,o.$3),
-            borderRadius:BorderRadius.circular(18),
-            child:Padding(padding:const EdgeInsets.symmetric(vertical:6),
+            borderRadius:BorderRadius.circular(16),
+            child:Padding(padding:const EdgeInsets.symmetric(vertical:4),
               child:Column(children:[
-                Container(width:54,height:54,
-                  decoration:BoxDecoration(color:o.$4,borderRadius:BorderRadius.circular(18)),
-                  child:Icon(o.$1,size:27,color:o.$5)),
-                const SizedBox(height:8),
-                Text(o.$2,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13)),
+                Container(width:46,height:46,
+                  decoration:BoxDecoration(color:o.$4,borderRadius:BorderRadius.circular(16)),
+                  child:Icon(o.$1,size:23,color:o.$5)),
+                const SizedBox(height:6),
+                Text(o.$2,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
               ])))),
         ]),
       ]))));
@@ -81,7 +81,7 @@ String mediaMarker(Map<String,dynamic> up,PickedMedia m){
 }
 Widget mediaBubble(BuildContext c,String plain,bool own){
   if(!plain.startsWith('MS_MEDIA:')) return SelectableText(plain,
-    style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:15.5,height:1.38,fontWeight:FontWeight.w600));
+    style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:14,height:1.35,fontWeight:FontWeight.w600));
   try{
     final m=Map<String,dynamic>.from(jsonDecode(plain.substring(9)) as Map);
     final url=ApiClient.instance.mediaUrl(m['url']);
@@ -89,19 +89,19 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
     if(kind=='image'&&url.isNotEmpty){
       return InkWell(onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication),
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          ClipRRect(borderRadius:BorderRadius.circular(14),
-            child:Image.network(url,width:262,height:168,fit:BoxFit.cover,
-              errorBuilder:(_,__,___)=>const SizedBox(width:262,height:168,
-                child:Icon(ExpoIcons.broken_image_outlined,size:40)))),
-          const SizedBox(height:7),
+          ClipRRect(borderRadius:BorderRadius.circular(12),
+            child:Image.network(url,width:232,height:148,fit:BoxFit.cover,
+              errorBuilder:(_,__,___)=>const SizedBox(width:232,height:148,
+                child:Icon(ExpoIcons.broken_image_outlined,size:34)))),
+          const SizedBox(height:5),
           Text('${m['name'] ?? 'Picture'}',
-            style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:14)),
+            style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:13)),
         ]));
     }
     if(kind=='audio'&&url.isNotEmpty) return VoiceBubble(url:url,own:own);
     return ListTile(contentPadding:EdgeInsets.zero,dense:true,
       leading:Icon(kind=='video'?ExpoIcons.play_circle_outline:ExpoIcons.insert_drive_file_outlined,
-        color:own?Colors.white:MsColors.black,size:34),
+        color:own?Colors.white:MsColors.black,size:28),
       title:Text('${m['name'] ?? kind}',style:TextStyle(color:own?Colors.white:MsColors.black)),
       subtitle:Text(kind=='video'?'Video - tap to play':'File - tap to open',
         style:TextStyle(color:own?Colors.white60:MsColors.muted)),
@@ -109,7 +109,10 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
   }catch(_){ return SelectableText(plain,style:TextStyle(color:own?Colors.white:MsColors.black)); }
 }
 Widget attachButton(BuildContext c,Future<void> Function() onTap)=>IconButton(
-  icon:const Icon(ExpoIcons.attach_file,size:23),tooltip:'Attach picture, video or file',
+  icon:const Icon(ExpoIcons.attach_file,size:21),tooltip:'Attach picture, video or file',
+  visualDensity:VisualDensity.compact,
+  constraints:const BoxConstraints(minWidth:36,minHeight:36),
+  padding:EdgeInsets.zero,
   onPressed:()=>onTap());
 
 /// Approved conversation composer: white pill card, attach and mic
@@ -118,25 +121,26 @@ Widget chatComposer(BuildContext c,TextEditingController ctl,String hint,
   Future<void> Function() onSend,Future<void> Function() onAttach,
   Future<void> Function(PickedMedia) onVoice,{bool sending=false}) =>
   SafeArea(top:false,child:Padding(
-    padding:const EdgeInsets.fromLTRB(12,6,12,10),
+    padding:const EdgeInsets.fromLTRB(10,4,10,8),
     child:Row(children:[
-      Expanded(child:Container(decoration:msCardDecoration(c,radius:28),
+      Expanded(child:Container(decoration:msCardDecoration(c,radius:24),
         child:Row(children:[
           Expanded(child:TextField(controller:ctl,
             textInputAction:TextInputAction.send,
+            style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600),
             decoration:InputDecoration(hintText:hint,filled:false,
               border:InputBorder.none,enabledBorder:InputBorder.none,
               focusedBorder:InputBorder.none,
-              contentPadding:const EdgeInsets.fromLTRB(18,14,4,14)),
+              contentPadding:const EdgeInsets.fromLTRB(16,10,4,10)),
             onSubmitted:(_)=>onSend())),
           attachButton(c,onAttach),
           VoiceRecorderButton(onRecorded:onVoice),
         ]))),
-      const SizedBox(width:9),
-      Container(width:50,height:50,
+      const SizedBox(width:7),
+      Container(width:44,height:44,
         decoration:BoxDecoration(color:MsColors.black,shape:BoxShape.circle,
           boxShadow:const [BoxShadow(color:Color(0x33000000),blurRadius:14,offset:Offset(0,6))]),
-        child:IconButton(icon:const Icon(ExpoIcons.send_rounded,color:Colors.white,size:21),
+        child:IconButton(icon:const Icon(ExpoIcons.send_rounded,color:Colors.white,size:19),
           tooltip:'Send',onPressed:sending?null:()=>onSend())),
     ])));
 
@@ -184,7 +188,10 @@ class _VoiceRecorderButtonState extends State<VoiceRecorderButton> {
     if(recording) Text('${seconds~/60}:${(seconds%60).toString().padLeft(2,'0')}',
       style:const TextStyle(color:MsColors.red,fontWeight:FontWeight.w800)),
     IconButton(icon:Icon(recording?ExpoIcons.stop_circle:ExpoIcons.mic_none,
-      color:recording?MsColors.red:null),
+      color:recording?MsColors.red:null,size:21),
+      visualDensity:VisualDensity.compact,
+      constraints:const BoxConstraints(minWidth:36,minHeight:36),
+      padding:EdgeInsets.zero,
       tooltip:recording?'Stop and send voice note':'Record voice note',
       onPressed:toggle),
   ]);
@@ -213,15 +220,15 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     final fg=widget.own?Colors.white:MsColors.black;
     return Row(mainAxisSize:MainAxisSize.min,children:[
       InkWell(onTap:toggle,customBorder:const CircleBorder(),child:Container(
-        width:48,height:48,
+        width:40,height:40,
         decoration:BoxDecoration(shape:BoxShape.circle,
           color:widget.own?MsColors.yellow:MsColors.black),
         child:Icon(playing?ExpoIcons.pause:ExpoIcons.play_arrow,
           color:widget.own?MsColors.black:Colors.white))),
-      const SizedBox(width:10),
+      const SizedBox(width:8),
       Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('Voice note',style:TextStyle(color:fg,fontWeight:FontWeight.w800)),
-        Row(children:[for(var i=0;i<14;i++) Container(
+        Row(children:[for(var i=0;i<12;i++) Container(
           width:3,height:6.0+(i%4)*4,margin:const EdgeInsets.only(right:2,top:4),
           decoration:BoxDecoration(color:fg.withValues(alpha:0.55),
             borderRadius:BorderRadius.circular(2)))]),
@@ -278,24 +285,24 @@ class _ChatsScreenState extends State<ChatsScreen> {
       final unread=((m['unread'] ?? m['unreadCount'] ?? 0) as num).toInt();
       final preview='${m['lastMessage'] ?? m['preview'] ?? m['lastText'] ?? (group?'${m['memberCount'] ?? ''} members':'${m['school'] ?? ''}')}';
       final dark=Theme.of(rowContext).brightness==Brightness.dark;
-      return Padding(padding:const EdgeInsets.symmetric(vertical:10),
+      return Padding(padding:const EdgeInsets.symmetric(vertical:7),
       child:Row(children:[
         if(group && '${m['avatar'] ?? m['icon'] ?? ''}'.isEmpty)
-          Container(width:56,height:56,
+          Container(width:48,height:48,
             decoration:BoxDecoration(shape:BoxShape.circle,
               border:Border.all(color:MsColors.line,width:1.5),
               boxShadow:dark?const[]:const[BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
             child:ClipOval(child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover)))
         else MsAvatar(name:'${m['name']}',
           imageUrl:'${m['avatar'] ?? m['icon'] ?? ''}',
-          radius:28,online:!group && m['online']==true),
-        const SizedBox(width:13),
+          radius:24,online:!group && m['online']==true),
+        const SizedBox(width:11),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          VerifiedName(name:'${m['name']}',size:16.5,
+          VerifiedName(name:'${m['name']}',size:15,
             badge:hasVerifiedBadge(m),pink:isPinkBadge('${m['name']}')),
-          const SizedBox(height:3),
+          const SizedBox(height:2),
           Text(preview,
-            style:TextStyle(fontSize:13.5,height:1.3,
+            style:TextStyle(fontSize:12.5,height:1.3,
               color:unread>0?(dark?Colors.white:MsColors.black):MsColors.muted,
               fontWeight:unread>0?FontWeight.w800:FontWeight.w600),
             maxLines:1,overflow:TextOverflow.ellipsis),
@@ -303,18 +310,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
         const SizedBox(width:8),
         Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
           Text(chatTime(m['lastAt'] ?? m['last_at']),
-            style:TextStyle(fontSize:11.5,fontWeight:FontWeight.w700,
+            style:TextStyle(fontSize:11,fontWeight:FontWeight.w700,
               color:unread>0?MsColors.red:MsColors.muted)),
-          const SizedBox(height:6),
+          const SizedBox(height:4),
           if(unread>0)
-            Container(constraints:const BoxConstraints(minWidth:22),
-              padding:const EdgeInsets.symmetric(horizontal:6,vertical:2),
+            Container(constraints:const BoxConstraints(minWidth:20),
+              padding:const EdgeInsets.symmetric(horizontal:5,vertical:1),
               decoration:BoxDecoration(color:MsColors.red,
                 borderRadius:BorderRadius.circular(11),
                 boxShadow:const[BoxShadow(color:Color(0x33FF4D4D),blurRadius:8,offset:Offset(0,3))]),
               child:Text(unread>99?'99+':'$unread',textAlign:TextAlign.center,
-                style:const TextStyle(color:Colors.white,fontSize:11,fontWeight:FontWeight.w900)))
-          else const SizedBox(height:18),
+                style:const TextStyle(color:Colors.white,fontSize:10.5,fontWeight:FontWeight.w900)))
+          else const SizedBox(height:16),
         ]),
       ]));
     }));
@@ -323,7 +330,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     bool match(dynamic raw){final m=Map<String,dynamic>.from(raw as Map);
       return query.isEmpty||'${m['name']}'.toLowerCase().contains(query.toLowerCase());}
     final dark=Theme.of(c).brightness==Brightness.dark;
-    Widget divider()=>Padding(padding:const EdgeInsets.only(left:69),
+    Widget divider()=>Padding(padding:const EdgeInsets.only(left:59),
       child:Divider(height:1,color:dark?const Color(0xFF262626):MsColors.line));
     List<Widget> rows(Iterable<dynamic> raw,bool group){
       final list=raw.toList(); final out=<Widget>[];
@@ -334,87 +341,88 @@ class _ChatsScreenState extends State<ChatsScreen> {
       return out;
     }
     return Scaffold(
-      floatingActionButton:Container(width:60,height:60,
+      floatingActionButton:Container(width:54,height:54,
         decoration:const BoxDecoration(color:MsColors.black,shape:BoxShape.circle,
           boxShadow:[BoxShadow(color:Color(0x40000000),blurRadius:18,offset:Offset(0,8))]),
         child:IconButton(tooltip:'New chat',
-          icon:const Icon(ExpoIcons.edit_outlined,color:Colors.white,size:26),
+          icon:const Icon(ExpoIcons.edit_outlined,color:Colors.white,size:23),
           onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>const FriendsScreen())))),
       body:RefreshIndicator(onRefresh:load,child:ListView(
-        padding:const EdgeInsets.fromLTRB(16,8,16,96),children:[
+        padding:const EdgeInsets.fromLTRB(14,6,14,84),children:[
         Container(decoration:msCardDecoration(c,radius:14,
             color:dark?const Color(0xFF1E1E1E):const Color(0xFFF6F3EC)),
           child:TextField(onChanged:(v)=>setState(()=>query=v),
+            style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600),
             textInputAction:TextInputAction.search,
             decoration:InputDecoration(hintText:'Search chats',
-              prefixIcon:const Icon(ExpoIcons.search_rounded,color:MsColors.muted),
+              prefixIcon:const Icon(ExpoIcons.search_rounded,color:MsColors.muted,size:20),
               suffixIcon:query.isEmpty?null:IconButton(
                 icon:const Icon(ExpoIcons.close_rounded,size:19,color:MsColors.muted),
                 tooltip:'Clear search',
                 onPressed:()=>setState(()=>query='')),
               filled:false,border:InputBorder.none,
               enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
-              contentPadding:const EdgeInsets.symmetric(vertical:15)))),
-        const SizedBox(height:16),
+              contentPadding:const EdgeInsets.symmetric(vertical:11)))),
+        const SizedBox(height:12),
         InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
             builder:(_)=>const AssistantScreen())),
-          borderRadius:BorderRadius.circular(20),
-          child:Container(padding:const EdgeInsets.all(14),
-            decoration:msCardDecoration(c,radius:20,
+          borderRadius:BorderRadius.circular(16),
+          child:Container(padding:const EdgeInsets.all(11),
+            decoration:msCardDecoration(c,radius:16,
               color:dark?const Color(0xFF171717):Colors.white),
             child:Row(children:[
               Stack(clipBehavior:Clip.none,children:[
-                Container(width:54,height:54,
-                  decoration:BoxDecoration(borderRadius:BorderRadius.circular(15),
+                Container(width:46,height:46,
+                  decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),
                     boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))]),
-                  child:ClipRRect(borderRadius:BorderRadius.circular(15),
+                  child:ClipRRect(borderRadius:BorderRadius.circular(13),
                     child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
-                Positioned(right:-3,bottom:-3,child:Container(width:13,height:13,
+                Positioned(right:-3,bottom:-3,child:Container(width:11,height:11,
                   decoration:BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle,
                     border:Border.all(color:Colors.white,width:2)))),
               ]),
-              const SizedBox(width:13),
+              const SizedBox(width:11),
               const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text('MiddleSchools Assistant',
-                  style:TextStyle(fontWeight:FontWeight.w900,fontSize:16.5,letterSpacing:-0.2)),
-                SizedBox(height:3),
+                Text('Assistant',
+                  style:TextStyle(fontWeight:FontWeight.w900,fontSize:15.5,letterSpacing:-0.2)),
+                SizedBox(height:2),
                 Text('Ask me about your schoolwork ...',
-                  style:TextStyle(color:MsColors.muted,fontSize:13.5,fontWeight:FontWeight.w600),
+                  style:TextStyle(color:MsColors.muted,fontSize:12.5,fontWeight:FontWeight.w600),
                   maxLines:1,overflow:TextOverflow.ellipsis),
               ])),
               const Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
                 // Approved pin: small black pushpin + Pinned, no pill.
                 Row(mainAxisSize:MainAxisSize.min,children:[
-                  Icon(ExpoIcons.push_pin,size:15,color:MsColors.black),
+                  Icon(ExpoIcons.push_pin,size:13,color:MsColors.black),
                   SizedBox(width:4),
                   Text('Pinned',style:TextStyle(
-                    fontSize:12.5,fontWeight:FontWeight.w800))]),
-                SizedBox(height:10),
-                const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted,size:20),
+                    fontSize:11.5,fontWeight:FontWeight.w800))]),
+                SizedBox(height:7),
+                const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted,size:18),
               ]),
             ]))),
-        const SizedBox(height:8),
+        const SizedBox(height:6),
         if(dm.where(match).isEmpty&&groups.where(match).isEmpty)
-          Padding(padding:const EdgeInsets.all(28),child:MsCard(
-            padding:const EdgeInsets.all(22),
+          Padding(padding:const EdgeInsets.all(18),child:MsCard(
+            padding:const EdgeInsets.all(16),
             child:Column(children:[
-              Container(width:56,height:56,
+              Container(width:44,height:44,
                 decoration:const BoxDecoration(color:Color(0xFFFFF0C2),shape:BoxShape.circle),
-                child:const Icon(ExpoIcons.chat_bubble_outline_rounded,size:27)),
-              const SizedBox(height:12),
+                child:const Icon(ExpoIcons.chat_bubble_outline_rounded,size:22)),
+              const SizedBox(height:9),
               Text(query.isEmpty?'No chats yet':'No chats match your search',
-                style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
-              const SizedBox(height:5),
+                style:const TextStyle(fontSize:15.5,fontWeight:FontWeight.w900)),
+              const SizedBox(height:4),
               Text(query.isEmpty
                   ?'Add friends from Profile, then message them here.'
                   :'Try a different name.',
                 textAlign:TextAlign.center,
-                style:const TextStyle(color:MsColors.muted,height:1.4)),
+                style:const TextStyle(color:MsColors.muted,height:1.35,fontSize:12.5)),
             ]))),
         ...rows(dm.where(match),false),
         if(groups.where(match).isNotEmpty) ...[
-          const Padding(padding:EdgeInsets.fromLTRB(2,20,0,2),
-            child:Text('Groups',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900,letterSpacing:-0.2))),
+          const Padding(padding:EdgeInsets.fromLTRB(2,14,0,2),
+            child:Text('Groups',style:TextStyle(fontSize:15.5,fontWeight:FontWeight.w900,letterSpacing:-0.2))),
           ...rows(groups.where(match),true),
         ],
       ])));
@@ -539,60 +547,69 @@ class _DmScreenState extends State<DmScreen> {
     final first=widget.name.trim().split(' ').first;
     return Scaffold(
     backgroundColor:const Color(0xFFF4F0E8),
-    appBar:PreferredSize(preferredSize:const Size.fromHeight(112),
+    appBar:PreferredSize(preferredSize:const Size.fromHeight(98),
       child:SafeArea(bottom:false,child:Container(
         decoration:const BoxDecoration(color:Colors.white,
           boxShadow:[BoxShadow(color:Color(0x0D000000),blurRadius:16,offset:Offset(0,6))]),
         child:DefaultTextStyle(style:const TextStyle(color:MsColors.black,fontFamily:'Nunito'),
         child:Column(children:[
-          Padding(padding:const EdgeInsets.fromLTRB(18,8,18,6),
+          Padding(padding:const EdgeInsets.fromLTRB(16,5,16,4),
             child:Align(alignment:Alignment.centerLeft,child:MsLogo())),
           const Divider(height:1,color:MsColors.line),
           Expanded(child:Row(children:[
-            IconButton(icon:const Icon(ExpoIcons.arrow_back),tooltip:'Back',
+            IconButton(icon:const Icon(ExpoIcons.arrow_back,size:20),tooltip:'Back',
+              visualDensity:VisualDensity.compact,
+              constraints:const BoxConstraints(minWidth:36,minHeight:36),
+              padding:EdgeInsets.zero,
               onPressed:()=>Navigator.maybePop(c)),
-            MsAvatar(name:widget.name,imageUrl:widget.avatar,radius:21,online:peerOnline),
+            MsAvatar(name:widget.name,imageUrl:widget.avatar,radius:19,online:peerOnline),
             const SizedBox(width:10),
             Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
               crossAxisAlignment:CrossAxisAlignment.start,children:[
-                VerifiedName(name:widget.name,size:17,
+                VerifiedName(name:widget.name,size:15.5,
                   badge:isPinkBadge(widget.name)||widget.name=='Ogunyinka Mercy',
                   pink:isPinkBadge(widget.name)),
                 Row(children:[
-                  Container(width:8,height:8,decoration:BoxDecoration(
+                  Container(width:7,height:7,decoration:BoxDecoration(
                     color:peerOnline?MsColors.green:MsColors.muted,shape:BoxShape.circle)),
                   const SizedBox(width:5),
                   Text(peerOnline?'online - encrypted':'encrypted',
-                    style:const TextStyle(color:MsColors.muted,fontSize:12)),
+                    style:const TextStyle(color:MsColors.muted,fontSize:11.5)),
                 ]),
               ])),
-            MsIconButton(icon:ExpoIcons.call_outlined,
-              onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
+            IconButton(icon:const Icon(ExpoIcons.call_outlined,size:21),
+              visualDensity:VisualDensity.compact,
+              constraints:const BoxConstraints(minWidth:36,minHeight:36),
+              padding:EdgeInsets.zero,
+              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
                 peerName:widget.name,peerId:widget.userId,kind:'voice')))),
-            const SizedBox(width:8),
-            MsIconButton(icon:ExpoIcons.videocam_outlined,
-              onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
+            const SizedBox(width:4),
+            IconButton(icon:const Icon(ExpoIcons.videocam_outlined,size:21),
+              visualDensity:VisualDensity.compact,
+              constraints:const BoxConstraints(minWidth:36,minHeight:36),
+              padding:EdgeInsets.zero,
+              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
                 peerName:widget.name,peerId:widget.userId,kind:'video')))),
-            const SizedBox(width:12),
+            const SizedBox(width:8),
           ])),
         ]))))),
     body:Column(children:[
-      const SizedBox(height:10),
-      Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:7),
+      const SizedBox(height:7),
+      Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:5),
         decoration:msCardDecoration(c,radius:999),
         child:const Row(mainAxisSize:MainAxisSize.min,children:[
-          Icon(ExpoIcons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
+          Icon(ExpoIcons.lock,size:12,color:MsColors.muted),SizedBox(width:5),
           Text('Messages are end-to-end encrypted',
-            style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w600)),
+            style:TextStyle(color:MsColors.muted,fontSize:11.5,fontWeight:FontWeight.w600)),
         ])),
-      const SizedBox(height:8),
+      const SizedBox(height:6),
       Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
         decoration:BoxDecoration(color:const Color(0xFFE9E4D8),borderRadius:BorderRadius.circular(8)),
         child:Text(dayLabel(),style:const TextStyle(color:MsColors.muted,fontSize:11,fontWeight:FontWeight.w700))),
       Expanded(child: loading||error!=null||messages.isEmpty
         ? LoadState(loading:loading,error:error,onRetry:load,empty:messages.isEmpty,emptyText:'No messages yet. Say hello.')
         : RefreshIndicator(onRefresh:load,child:ListView(
-            padding:const EdgeInsets.fromLTRB(14,12,14,8),children:[
+            padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
             for(final m in messages) Builder(builder:(_){
               final own=m['fromMe']==true;
               final plain=m['plain'] as String?;
@@ -604,15 +621,15 @@ class _DmScreenState extends State<DmScreen> {
                     (ExpoIcons.copy,'Copy text',()=>copyText(c,plain)),
                     (ExpoIcons.select_all,'Select text',() async {}),
                   ]),
-                  child:Container(margin:const EdgeInsets.only(bottom:9),
-                    padding:EdgeInsets.fromLTRB(plain!=null&&plain.startsWith('MS_MEDIA:')?6:13,
-                      plain!=null&&plain.startsWith('MS_MEDIA:')?6:10,13,8),
-                    constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.80),
+                  child:Container(margin:const EdgeInsets.only(bottom:7),
+                    padding:EdgeInsets.fromLTRB(plain!=null&&plain.startsWith('MS_MEDIA:')?5:11,
+                      plain!=null&&plain.startsWith('MS_MEDIA:')?5:8,11,6),
+                    constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.78),
                     decoration:BoxDecoration(color:own?MsColors.black:Colors.white,
                       borderRadius:BorderRadius.only(
-                        topLeft:const Radius.circular(18),topRight:const Radius.circular(18),
-                        bottomLeft:Radius.circular(own?18:5),
-                        bottomRight:Radius.circular(own?5:18)),
+                        topLeft:const Radius.circular(16),topRight:const Radius.circular(16),
+                        bottomLeft:Radius.circular(own?16:5),
+                        bottomRight:Radius.circular(own?5:16)),
                       border:own?null:Border.all(color:MsColors.line),
                       boxShadow:const [BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
                     child:plain==null
@@ -628,7 +645,7 @@ class _DmScreenState extends State<DmScreen> {
                             Text(clock(m['createdAt']),
                               style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:10)),
                             if(own) ...[const SizedBox(width:3),
-                              Icon(ExpoIcons.done_all,size:15,
+                              Icon(ExpoIcons.done_all,size:14,
                                 color:read?MsColors.green:Colors.white60)],
                           ]),
                         ]))));
@@ -778,70 +795,76 @@ class _GroupScreenState extends State<GroupScreen> {
   }
   @override Widget build(BuildContext c)=>Scaffold(
     backgroundColor:const Color(0xFFF7F2E9),
-    appBar:PreferredSize(preferredSize:const Size.fromHeight(112),
+    appBar:PreferredSize(preferredSize:const Size.fromHeight(98),
       child:SafeArea(bottom:false,child:Container(
         decoration:const BoxDecoration(color:Colors.white,
           boxShadow:[BoxShadow(color:Color(0x0D000000),blurRadius:16,offset:Offset(0,6))]),
         child:DefaultTextStyle(style:const TextStyle(color:MsColors.black,fontFamily:'Nunito'),
         child:Column(children:[
-          const Padding(padding:EdgeInsets.fromLTRB(18,8,18,6),
+          const Padding(padding:EdgeInsets.fromLTRB(16,5,16,4),
             child:Align(alignment:Alignment.centerLeft,child:MsLogo())),
           const Divider(height:1,color:MsColors.line),
           Expanded(child:Row(children:[
-            IconButton(icon:const Icon(ExpoIcons.arrow_back),tooltip:'Back',
+            IconButton(icon:const Icon(ExpoIcons.arrow_back,size:20),tooltip:'Back',
+              visualDensity:VisualDensity.compact,
+              constraints:const BoxConstraints(minWidth:36,minHeight:36),
+              padding:EdgeInsets.zero,
               onPressed:()=>Navigator.maybePop(c)),
-            Container(width:42,height:42,
+            Container(width:38,height:38,
               decoration:BoxDecoration(shape:BoxShape.circle,
                 border:Border.all(color:MsColors.line,width:1.5)),
               child:ClipOval(child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
             const SizedBox(width:10),
             Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
               crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text(widget.name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900),
+                Text(widget.name,style:const TextStyle(fontSize:15.5,fontWeight:FontWeight.w900),
                   overflow:TextOverflow.ellipsis),
                 const Row(children:[
                   Icon(ExpoIcons.lock,size:12,color:MsColors.green),SizedBox(width:4),
                   Text('encrypted group',
-                    style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w700)),
+                    style:TextStyle(color:MsColors.muted,fontSize:11.5,fontWeight:FontWeight.w700)),
                 ]),
               ])),
-            MsIconButton(icon:ExpoIcons.call_outlined,
-              onTap:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
+            IconButton(icon:const Icon(ExpoIcons.call_outlined,size:21),
+              visualDensity:VisualDensity.compact,
+              constraints:const BoxConstraints(minWidth:36,minHeight:36),
+              padding:EdgeInsets.zero,
+              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
                 peerName:widget.name,groupId:widget.groupId,kind:'voice')))),
-            const SizedBox(width:12),
+            const SizedBox(width:8),
           ])),
         ]))))),
     body:Column(children:[
-      const SizedBox(height:10),
-      Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:7),
+      const SizedBox(height:7),
+      Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:5),
         decoration:msCardDecoration(c,radius:999),
         child:const Row(mainAxisSize:MainAxisSize.min,children:[
-          Icon(ExpoIcons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
+          Icon(ExpoIcons.lock,size:12,color:MsColors.muted),SizedBox(width:5),
           Text('Messages are end-to-end encrypted',
-            style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w700)),
+            style:TextStyle(color:MsColors.muted,fontSize:11.5,fontWeight:FontWeight.w700)),
         ])),
-      if(note!=null) Container(margin:const EdgeInsets.fromLTRB(16,10,16,0),
-        padding:const EdgeInsets.all(12),
+      if(note!=null) Container(margin:const EdgeInsets.fromLTRB(14,8,14,0),
+        padding:const EdgeInsets.all(10),
         decoration:msCardDecoration(c,radius:16,color:const Color(0xFFFFF3D6)),
         child:Row(children:[
           const Icon(ExpoIcons.schedule,size:18),const SizedBox(width:8),
-          Expanded(child:Text(note!,style:const TextStyle(fontSize:12.5,height:1.35,color:MsColors.black))),
+          Expanded(child:Text(note!,style:const TextStyle(fontSize:12,height:1.35,color:MsColors.black))),
         ])),
       Expanded(child: loading||error!=null||messages.isEmpty
         ? LoadState(loading:loading,error:error,onRetry:load,empty:messages.isEmpty,emptyText:'No group messages yet.')
         : RefreshIndicator(onRefresh:load,child:ListView(
-            padding:const EdgeInsets.fromLTRB(14,14,14,8),children:[
+            padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
             for(final m in messages) Builder(builder:(_){
               final own=m['fromMe']==true; final plain=m['plain'] as String?;
               return Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
-                child:Container(margin:const EdgeInsets.only(bottom:9),
-                  padding:const EdgeInsets.fromLTRB(13,10,13,8),
-                  constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.80),
+                child:Container(margin:const EdgeInsets.only(bottom:7),
+                  padding:const EdgeInsets.fromLTRB(11,8,11,6),
+                  constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.78),
                   decoration:BoxDecoration(color:own?MsColors.black:Colors.white,
                     borderRadius:BorderRadius.only(
-                      topLeft:const Radius.circular(18),topRight:const Radius.circular(18),
-                      bottomLeft:Radius.circular(own?18:5),
-                      bottomRight:Radius.circular(own?5:18)),
+                      topLeft:const Radius.circular(16),topRight:const Radius.circular(16),
+                      bottomLeft:Radius.circular(own?16:5),
+                      bottomRight:Radius.circular(own?5:16)),
                     border:own?null:Border.all(color:MsColors.line),
                     boxShadow:const[BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
                   child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
@@ -862,7 +885,7 @@ class _GroupScreenState extends State<GroupScreen> {
                       Text(clock(m['createdAt']),
                         style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:10)),
                       if(own) ...[const SizedBox(width:3),
-                        const Icon(ExpoIcons.done_all,size:15,color:Colors.white60)],
+                        const Icon(ExpoIcons.done_all,size:14,color:Colors.white60)],
                     ])),
                   ])));
             })]))),
@@ -945,22 +968,32 @@ class _AssistantScreenState extends State<AssistantScreen> {
     return Scaffold(
       bottomNavigationBar:const MsBottomNav(selected:3),
       body:SafeArea(child:Column(children:[
-        Padding(padding:const EdgeInsets.fromLTRB(8,10,8,8),child:Row(children:[
-          IconButton(icon:const Icon(ExpoIcons.arrow_back_ios_new,size:22),
+        Padding(padding:const EdgeInsets.fromLTRB(6,6,6,6),child:Row(children:[
+          IconButton(icon:const Icon(ExpoIcons.arrow_back_ios_new,size:20),
+            visualDensity:VisualDensity.compact,
+            constraints:const BoxConstraints(minWidth:36,minHeight:36),
+            padding:EdgeInsets.zero,
             onPressed:()=>Navigator.pop(c)),
-          ClipRRect(borderRadius:BorderRadius.circular(12),
-            child:Image.asset('assets/icon/icon-512.png',width:44,height:44,fit:BoxFit.cover)),
-          const SizedBox(width:10),
+          ClipRRect(borderRadius:BorderRadius.circular(10),
+            child:Image.asset('assets/icon/icon-512.png',width:38,height:38,fit:BoxFit.cover)),
+          const SizedBox(width:8),
           const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('MiddleSchools Assistant',maxLines:1,overflow:TextOverflow.ellipsis,
-              style:TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
-            Row(children:[Icon(ExpoIcons.circle,size:9,color:MsColors.green),SizedBox(width:6),
+            // Scale-down fit: the full approved title always shows
+            // at 390 wide, never ellipsised.
+            FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+              child:Text('MiddleSchools Assistant',maxLines:1,softWrap:false,
+                style:TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,
+                  letterSpacing:-0.2))),
+            Row(children:[Icon(ExpoIcons.circle,size:7,color:MsColors.green),SizedBox(width:5),
               Expanded(child:Text('Schoolwork help - private to you',
                 maxLines:1,overflow:TextOverflow.ellipsis,
-                style:TextStyle(color:MsColors.muted,fontSize:14)))]),
+                style:TextStyle(color:MsColors.muted,fontSize:12)))]),
           ])),
-          MsIconButton(icon:ExpoIcons.more_vert,
-            onTap:()=>showActionSheet(c,[
+          IconButton(icon:const Icon(ExpoIcons.more_vert,size:20),
+            visualDensity:VisualDensity.compact,
+            constraints:const BoxConstraints(minWidth:36,minHeight:36),
+            padding:EdgeInsets.zero,
+            onPressed:()=>showActionSheet(c,[
               (ExpoIcons.delete_outline,'Clear local cache',() async {
                 final prefs=await SharedPreferences.getInstance();
                 await prefs.remove(cacheKey);
@@ -971,143 +1004,149 @@ class _AssistantScreenState extends State<AssistantScreen> {
         ])),
         const Divider(height:1),
         Expanded(child:msgs.isEmpty
-          ? Center(child:Padding(padding:const EdgeInsets.all(24),child:MsCard(
-              padding:const EdgeInsets.all(24),
+          ? Align(alignment:Alignment.topCenter,
+              child:Padding(padding:const EdgeInsets.fromLTRB(16,18,16,0),
+              child:MsCard(
+              padding:const EdgeInsets.symmetric(horizontal:16,vertical:16),
               child:Column(mainAxisSize:MainAxisSize.min,children:[
-                Container(width:64,height:64,
-                  decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
-                    boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:14,offset:Offset(0,6))]),
-                  child:ClipRRect(borderRadius:BorderRadius.circular(18),
+                Container(width:44,height:44,
+                  decoration:BoxDecoration(borderRadius:BorderRadius.circular(13),
+                    boxShadow:const[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))]),
+                  child:ClipRRect(borderRadius:BorderRadius.circular(13),
                     child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover))),
-                const SizedBox(height:14),
+                const SizedBox(height:10),
                 const Text('Ask a schoolwork question',
-                  style:TextStyle(fontSize:18,fontWeight:FontWeight.w900)),
-                const SizedBox(height:6),
+                  style:TextStyle(fontSize:15.5,fontWeight:FontWeight.w900)),
+                const SizedBox(height:4),
                 const Text('MiddleSchools Assistant explains step by step, private to you.',
                   textAlign:TextAlign.center,
-                  style:TextStyle(color:MsColors.muted,height:1.4)),
+                  style:TextStyle(color:MsColors.muted,height:1.35,fontSize:12.5)),
               ]))))
-          : ListView(padding:const EdgeInsets.fromLTRB(16,12,16,8),children:[
+          : ListView(padding:const EdgeInsets.fromLTRB(14,10,14,6),children:[
               Center(child:Container(
-                padding:const EdgeInsets.symmetric(horizontal:16,vertical:6),
-                decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(16)),
-                child:const Text('Today',style:TextStyle(color:MsColors.muted,fontWeight:FontWeight.w700)))),
-              const SizedBox(height:14),
+                padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
+                decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(14)),
+                child:const Text('Today',style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w700)))),
+              const SizedBox(height:10),
               for(final m in msgs) ...[
                 if(m['own']==true)
                   Align(alignment:Alignment.centerRight,child:Column(
                     crossAxisAlignment:CrossAxisAlignment.end,children:[
                     Container(
-                      padding:const EdgeInsets.all(16),
-                      constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.82),
+                      padding:const EdgeInsets.all(12),
+                      constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.80),
                       decoration:const BoxDecoration(color:MsColors.black,
                         borderRadius:BorderRadius.only(
-                          topLeft:Radius.circular(20),topRight:Radius.circular(20),
-                          bottomLeft:Radius.circular(20),bottomRight:Radius.circular(5)),
+                          topLeft:Radius.circular(17),topRight:Radius.circular(17),
+                          bottomLeft:Radius.circular(17),bottomRight:Radius.circular(5)),
                         boxShadow:[BoxShadow(color:Color(0x26000000),blurRadius:12,offset:Offset(0,5))]),
                       child:mediaBubble(c,'${m['text']}',true)),
-                    const SizedBox(height:4),
+                    const SizedBox(height:3),
                     Row(mainAxisSize:MainAxisSize.min,children:[
-                      Text(clock(m['at']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
-                      const SizedBox(width:4),
-                      const Icon(ExpoIcons.done_all,size:16,color:MsColors.green)]),
+                      Text(clock(m['at']),style:const TextStyle(color:MsColors.muted,fontSize:11)),
+                      const SizedBox(width:3),
+                      const Icon(ExpoIcons.done_all,size:14,color:MsColors.green)]),
                   ]))
                 else
                   Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    ClipRRect(borderRadius:BorderRadius.circular(10),
-                      child:Image.asset('assets/icon/icon-512.png',width:48,height:48,fit:BoxFit.cover)),
-                    const SizedBox(width:10),
+                    ClipRRect(borderRadius:BorderRadius.circular(9),
+                      child:Image.asset('assets/icon/icon-512.png',width:38,height:38,fit:BoxFit.cover)),
+                    const SizedBox(width:8),
                     Expanded(child:Container(
-                      decoration:msCardDecoration(c,radius:18),
-                      child:ClipRRect(borderRadius:BorderRadius.circular(18),
+                      decoration:msCardDecoration(c,radius:16),
+                      child:ClipRRect(borderRadius:BorderRadius.circular(16),
                         child:IntrinsicHeight(child:Row(
                           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                          Container(width:4,color:MsColors.green),
-                          Expanded(child:Padding(padding:const EdgeInsets.all(16),
+                          Container(width:3,color:MsColors.green),
+                          Expanded(child:Padding(padding:const EdgeInsets.all(12),
                             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                         const Text('MiddleSchools Assistant',
-                          style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
-                        const SizedBox(height:8),
+                          style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
+                        const SizedBox(height:6),
                         mediaBubble(c,'${m['text']}',false),
-                        const SizedBox(height:10),
+                        const SizedBox(height:8),
                         Row(children:[
                           InkWell(onTap:()=>copyText(c,'${m['text']}'),
-                            child:const Icon(ExpoIcons.copy_outlined,size:20,color:MsColors.muted)),
-                          const SizedBox(width:18),
+                            child:const Icon(ExpoIcons.copy_outlined,size:18,color:MsColors.muted)),
+                          const SizedBox(width:14),
                           InkWell(onTap:(){
                               setState(()=>m['feedback']=m['feedback']=='up'?null:'up');
                               saveCache();
                             },
                             child:Icon(m['feedback']=='up'
                                 ?ExpoIcons.thumb_up:ExpoIcons.thumb_up_outlined,
-                              size:20,color:m['feedback']=='up'
+                              size:18,color:m['feedback']=='up'
                                 ?MsColors.green:MsColors.muted)),
-                          const SizedBox(width:18),
+                          const SizedBox(width:14),
                           InkWell(onTap:(){
                               setState(()=>m['feedback']=m['feedback']=='down'?null:'down');
                               saveCache();
                             },
                             child:Icon(m['feedback']=='down'
                                 ?ExpoIcons.thumb_down:ExpoIcons.thumb_down_outlined,
-                              size:20,color:m['feedback']=='down'
+                              size:18,color:m['feedback']=='down'
                                 ?MsColors.red:MsColors.muted)),
                           const Spacer(),
-                          Text(clock(m['at']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
+                          Text(clock(m['at']),style:const TextStyle(color:MsColors.muted,fontSize:11)),
                         ]),
                             ]))),
                         ]))))),
                   ]),
-                const SizedBox(height:14),
+                const SizedBox(height:10),
               ],
             ])),
         if(busy) const LinearProgressIndicator(color:MsColors.yellow),
-        Padding(padding:const EdgeInsets.fromLTRB(16,8,16,0),
-          child:Wrap(spacing:10,runSpacing:10,children:[
+        Padding(padding:const EdgeInsets.fromLTRB(14,6,14,0),
+          child:Wrap(spacing:8,runSpacing:8,children:[
             for(final chip in [
               (ExpoIcons.calculate_outlined,'Help with Maths','Help me with this Maths question step by step: '),
               (ExpoIcons.menu_book_outlined,'Explain a topic','Explain this topic for my class: '),
               (ExpoIcons.help_outline,'Quiz me','Quiz me on this subject, one question at a time: '),
               (ExpoIcons.description_outlined,'Summarise my notes','Summarise these notes for revision: '),
             ])
-              InkWell(borderRadius:BorderRadius.circular(999),
+              InkWell(borderRadius:BorderRadius.circular(14),
                 onTap:busy?null:(){
                   ctl.text=chip.$3;
                   ctl.selection=TextSelection.collapsed(offset:ctl.text.length);
                 },
                 child:Container(
-                  padding:const EdgeInsets.symmetric(horizontal:16,vertical:12),
-                  decoration:msCardDecoration(c,radius:999),
+                  padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
+                  decoration:msCardDecoration(c,radius:14),
                   child:Row(mainAxisSize:MainAxisSize.min,children:[
-                    Icon(chip.$1,size:20),const SizedBox(width:8),
-                    Text(chip.$2,style:const TextStyle(fontWeight:FontWeight.w800)),
+                    Icon(chip.$1,size:17),const SizedBox(width:6),
+                    Text(chip.$2,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13)),
                   ]))),
           ])),
-        Container(margin:const EdgeInsets.fromLTRB(16,12,16,0),
-          padding:const EdgeInsets.all(14),
-          decoration:msCardDecoration(c,radius:16,color:const Color(0xFFFFF6DC)),
+        Container(margin:const EdgeInsets.fromLTRB(14,8,14,0),
+          padding:const EdgeInsets.all(11),
+          decoration:msCardDecoration(c,radius:13,color:const Color(0xFFFFF6DC)),
           child:const Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Icon(ExpoIcons.shield_outlined,size:24),SizedBox(width:10),
+            Icon(ExpoIcons.shield_outlined,size:20),SizedBox(width:8),
             Expanded(child:Text(
               'Note: This chat is saved in local cache on your phone only. For schoolwork only.',
-              style:TextStyle(height:1.4,fontSize:15,color:MsColors.black)))])),
-        SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,12),
+              style:TextStyle(height:1.35,fontSize:12.5,color:MsColors.black)))])),
+        SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(14,8,14,10),
           child:Row(children:[
-          Expanded(child:Container(decoration:msCardDecoration(c,radius:28),
+          Expanded(child:Container(decoration:msCardDecoration(c,radius:24),
             child:TextField(controller:ctl,
+              style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600),
               textInputAction:TextInputAction.send,
               decoration:InputDecoration(hintText:'Ask about your schoolwork...',
                 filled:false,border:InputBorder.none,
                 enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
-                contentPadding:const EdgeInsets.fromLTRB(18,15,4,15),
-                suffixIcon:IconButton(icon:const Icon(ExpoIcons.attach_file),
+                contentPadding:const EdgeInsets.fromLTRB(16,11,4,11),
+                suffixIcon:IconButton(icon:const Icon(ExpoIcons.attach_file,size:21),
+                  visualDensity:VisualDensity.compact,
+                  constraints:const BoxConstraints(minWidth:36,minHeight:36),
+                  padding:EdgeInsets.zero,
                   tooltip:'Attach picture, video or file',onPressed:busy?null:sendMedia)),
               onSubmitted:(_)=>send()))),
-          const SizedBox(width:10),
+          const SizedBox(width:8),
           InkWell(onTap:busy?null:send,customBorder:const CircleBorder(),
-            child:Container(width:56,height:56,
+            child:Container(width:46,height:46,
               decoration:const BoxDecoration(color:MsColors.yellow,shape:BoxShape.circle,
                 boxShadow:[BoxShadow(color:Color(0x40FFC531),blurRadius:16,offset:Offset(0,7))]),
-              child:const Icon(ExpoIcons.send_rounded,size:26,color:MsColors.black))),
+              child:const Icon(ExpoIcons.send_rounded,size:21,color:MsColors.black))),
         ]))),
       ])),
     );

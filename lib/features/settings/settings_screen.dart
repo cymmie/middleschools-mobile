@@ -38,7 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }catch(_){}
     if(mounted) setState((){cacheBytes=total;loadingCache=false;});
   }
-  String fmt(int b)=> b<1024?'$b B':b<1024*1024?'${(b/1024).toStringAsFixed(1)} KB':'${(b/1024/1024).toStringAsFixed(2)} MB';
+  String fmt(int b)=> b<1024?'$b B':b<1024*1024?'${(b/1024).toStringAsFixed(1)} KB':b<1024*1024*1024?'${(b/1024/1024).toStringAsFixed(1)} MB':'${(b/1024/1024/1024).toStringAsFixed(2)} GB';
   Future<void> freeStorage() async {
     final dir=await cacheDir();
     if(await dir.exists()) await dir.delete(recursive:true);
@@ -100,66 +100,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget row(IconData icon,String title,String sub,VoidCallback? onTap,
       {Color? color,Widget? trailing,bool danger=false})=>InkWell(
     onTap:onTap,
-    child:Padding(padding:const EdgeInsets.symmetric(horizontal:15,vertical:13),
+    child:Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
       child:Row(children:[
-        Container(width:44,height:44,decoration:BoxDecoration(
+        Container(width:34,height:34,decoration:BoxDecoration(
           color:(color??MsColors.yellow).withValues(alpha:0.24),
-          borderRadius:BorderRadius.circular(13)),
-          child:Icon(icon,color:danger?MsColors.red:MsColors.black,size:22)),
-        const SizedBox(width:14),
+          borderRadius:BorderRadius.circular(10)),
+          child:Icon(icon,color:danger?MsColors.red:MsColors.black,size:19)),
+        const SizedBox(width:10),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(title,style:TextStyle(fontWeight:FontWeight.w900,fontSize:15.5,
+          Text(title,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+            style:TextStyle(fontWeight:FontWeight.w900,fontSize:14,height:1.15,
             color:danger?MsColors.red:null)),
-          const SizedBox(height:2),
-          Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
+          Text(sub,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+            style:const TextStyle(color:MsColors.muted,fontSize:11.5,height:1.15)),
         ])),
-        const SizedBox(width:8),
-        trailing??const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
+        const SizedBox(width:6),
+        trailing??const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted,size:20),
       ])));
-  Widget divider()=>const Divider(height:1,indent:73,endIndent:15,color:MsColors.line);
-  Widget gap()=>const SizedBox(height:12);
+  Widget divider()=>const Divider(height:1,indent:56,endIndent:12,color:MsColors.line);
+  Widget gap()=>const SizedBox(height:9);
   @override Widget build(BuildContext c){
     final me=ApiClient.instance.user??{};
     final premium=me['premium']==true||me['verified']==true;
     return Scaffold(
     appBar:AppBar(
-      leading:IconButton(icon:const Icon(ExpoIcons.arrow_back_ios_new,size:20),
+      leading:IconButton(icon:const Icon(ExpoIcons.arrow_back_ios_new,size:18),
         onPressed:()=>Navigator.maybePop(c)),
       title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Text('Settings',style:TextStyle(fontWeight:FontWeight.w900,fontSize:26)),
-        Container(width:42,height:3,color:MsColors.yellow),
+        const Text('Settings',style:TextStyle(fontWeight:FontWeight.w900,fontSize:22,height:1.1)),
+        Container(width:36,height:2.5,color:MsColors.yellow),
       ]),
-      actions:[Padding(padding:const EdgeInsets.only(right:14),
+      actions:[Padding(padding:const EdgeInsets.only(right:12),
         child:MsIconButton(icon:ExpoIcons.settings_outlined,
           onTap:()=>snack(c,'Settings')))]),
-    body:ListView(padding:const EdgeInsets.fromLTRB(16,10,16,24),children:[
+    body:ListView(padding:const EdgeInsets.fromLTRB(14,8,14,16),children:[
       MsCard(padding:EdgeInsets.zero,child:ListTile(
-        contentPadding:const EdgeInsets.symmetric(horizontal:15,vertical:8),
+        dense:true,visualDensity:VisualDensity.compact,
+        contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
         leading:MsAvatar(name:ApiClient.instance.myName,
-          imageUrl:'${me['avatar'] ?? ''}',radius:27),
+          imageUrl:'${me['avatar'] ?? ''}',radius:23),
         title:Row(children:[Flexible(child:Text(ApiClient.instance.myName,
-          style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17),
+          style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15),
           overflow:TextOverflow.ellipsis)),
           if(hasVerifiedBadge(me)) ...[const SizedBox(width:5),
-            Icon(ExpoIcons.verified,size:17,
+            Icon(ExpoIcons.verified,size:15,
               color:isPinkBadge(ApiClient.instance.myName)
                 ?MsColors.pink:const Color(0xFF1D9BF0))]]),
         subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('${me['school'] ?? 'Student'} - ${me['class_level'] ?? me['classLevel'] ?? ''}',
-            style:const TextStyle(color:MsColors.muted,fontSize:12)),
-          const SizedBox(height:4),
-          Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
+            style:const TextStyle(color:MsColors.muted,fontSize:11),overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false),
+          const SizedBox(height:3),
+          Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),
             decoration:BoxDecoration(color:const Color(0xFFFFF3C4),
               borderRadius:BorderRadius.circular(8)),
             child:Row(mainAxisSize:MainAxisSize.min,children:[
-              const Icon(ExpoIcons.workspace_premium_rounded,size:14,color:MsColors.black),
+              const Icon(ExpoIcons.workspace_premium_rounded,size:12,color:MsColors.black),
               const SizedBox(width:4),
               Text(premium?'Premium Plan':'Free Plan',
-                style:const TextStyle(fontSize:11,fontWeight:FontWeight.w900,
+                style:const TextStyle(fontSize:10.5,fontWeight:FontWeight.w900,
                   color:MsColors.black))])),
         ]),
-        trailing:const CircleAvatar(backgroundColor:MsColors.black,radius:17,
-          child:Icon(ExpoIcons.chevron_right,color:Colors.white,size:19)),
+        trailing:const CircleAvatar(backgroundColor:MsColors.black,radius:15,
+          child:Icon(ExpoIcons.chevron_right,color:Colors.white,size:17)),
         onTap:()=>Navigator.maybePop(c))),
       gap(),
       MsCard(padding:EdgeInsets.zero,child:Column(children:[
@@ -185,9 +187,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       divider(),
       row(ExpoIcons.notifications_none,'Notifications','Messages, updates & reminders',null,
         color:MsColors.green,
-        trailing:Switch(value:settings.notifications,activeThumbColor:Colors.white,
+        trailing:Transform.scale(scale:0.85,child:Switch(value:settings.notifications,activeThumbColor:Colors.white,
           activeTrackColor:MsColors.green,inactiveTrackColor:const Color(0xFFE3E3E0),
-          inactiveThumbColor:Colors.white,onChanged:(v) async {settings.notifications=v;await settings.save();setState((){});})),
+          inactiveThumbColor:Colors.white,onChanged:(v) async {settings.notifications=v;await settings.save();setState((){});}))),
       divider(),
       row(ExpoIcons.storage_outlined,'Storage and Data',
         '${loadingCache?'Measuring':fmt(cacheBytes)} used - Manage cache',(){
@@ -200,10 +202,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       divider(),
       row(ExpoIcons.download_outlined,'Media Auto Download','Photos, videos & documents',null,
         color:MsColors.green,
-        trailing:Switch(value:settings.autoDownload!='never',
+        trailing:Transform.scale(scale:0.85,child:Switch(value:settings.autoDownload!='never',
           activeThumbColor:Colors.white,activeTrackColor:MsColors.green,inactiveTrackColor:const Color(0xFFE3E3E0),
           inactiveThumbColor:Colors.white,onChanged:(v) async {settings.autoDownload=v?'wifi':'never';
-            await settings.save();setState((){});})),
+            await settings.save();setState((){});}))),
       divider(),
       row(ExpoIcons.shield_outlined,'Safety Centre','Report, block & safety tools',(){
         Navigator.push(c,MaterialPageRoute(builder:(_)=>const SafetyScreen()));
@@ -219,30 +221,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
         else if(c.mounted) snack(c,'Call +2348022686075');
       },trailing:Row(mainAxisSize:MainAxisSize.min,children:[
         const Icon(ExpoIcons.chevron_right,color:MsColors.muted),const SizedBox(width:6),
-        Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
-          decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(12)),
-          child:const Text('24/7',style:TextStyle(fontWeight:FontWeight.w900,fontSize:11))),
+        Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
+          decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(10)),
+          child:const Text('24/7',style:TextStyle(fontWeight:FontWeight.w900,fontSize:10.5))),
       ])),
       ])),
       gap(),
-      Container(decoration:msCardDecoration(c,radius:20,
+      Container(decoration:msCardDecoration(c,radius:16,
           color:const Color(0xFFFFF1F1)).copyWith(
           border:Border.all(color:const Color(0xFFFFC9C9))),
         child:row(ExpoIcons.delete_outline,'Delete Account','Permanently remove your account',
         deleteAccount,color:MsColors.red,danger:true)),
-      const SizedBox(height:16),
-      SizedBox(height:56,child:FilledButton(onPressed:() async {
+      const SizedBox(height:11),
+      SizedBox(height:46,child:FilledButton(onPressed:() async {
           await ApiClient.instance.logout(); widget.onSignedOut();
         },style:FilledButton.styleFrom(backgroundColor:MsColors.black,
-          foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:18),
-          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15))),
+          foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:15),
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(13))),
         child:const Row(children:[
-          Icon(ExpoIcons.logout_rounded,size:21),Spacer(),
-          Text('Logout',style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
-          Spacer(),Icon(ExpoIcons.arrow_forward_rounded,size:21)]))),
-      const SizedBox(height:18),
+          Icon(ExpoIcons.logout_rounded,size:19),Spacer(),
+          Text('Logout',style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
+          Spacer(),Icon(ExpoIcons.arrow_forward_rounded,size:19)]))),
+      const SizedBox(height:12),
       const Center(child:Text('MiddleSchools\nVersion 0.3.14',textAlign:TextAlign.center,
-        style:TextStyle(color:MsColors.muted,fontSize:12))),
+        style:TextStyle(color:MsColors.muted,fontSize:11))),
     ]));
   }
 }
@@ -257,8 +259,17 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
   final settings=AppSettings.instance;
   Map<String,int> cats={'Media':0,'Chats':0,'Documents':0,'Voice Notes':0,'Other':0};
   @override void initState(){super.initState();scan();}
+  // Real per-category bytes measured on this phone. Each file is
+  // counted once, in one category; anything uncategorised (and the
+  // measured cache the scan cannot see, e.g. preferences) is Other.
+  // The legend therefore shows the true breakdown, never the total
+  // repeated on every row.
+  String fmtBytes(int b)=> b<1024?'$b B'
+    :b<1024*1024?'${(b/1024).toStringAsFixed(1)} KB'
+    :b<1024*1024*1024?'${(b/1024/1024).toStringAsFixed(1)} MB'
+    :'${(b/1024/1024/1024).toStringAsFixed(2)} GB';
   Future<void> scan() async {
-    final next={'Media':0,'Chats':0,'Documents':0,'Voice Notes':0,'Other':widget.cacheBytes};
+    final next={'Media':0,'Chats':0,'Documents':0,'Voice Notes':0,'Other':0};
     try{
       for(final dir in [await getApplicationDocumentsDirectory(),await getTemporaryDirectory()]){
         if(!await dir.exists()) continue;
@@ -269,119 +280,125 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
           else if(n.contains('backup')||n.endsWith('.json')) next['Chats']=next['Chats']!+len;
           else if(RegExp(r'\.(pdf|doc|docx|txt)$').hasMatch(n)) next['Documents']=next['Documents']!+len;
           else if(RegExp(r'\.(mp3|m4a|ogg|wav)$').hasMatch(n)) next['Voice Notes']=next['Voice Notes']!+len;
+          else next['Other']=next['Other']!+len;
         }
       }
     }catch(_){}
+    final scanned=next.values.fold(0,(a,b)=>a+b);
+    if(scanned<widget.cacheBytes) next['Other']=next['Other']!+(widget.cacheBytes-scanned);
     if(mounted) setState(()=>cats=next);
   }
   int get total=>cats.values.fold(0,(a,b)=>a+b);
   Widget toggle(IconData icon,String title,String sub,bool value,
       ValueChanged<bool> onChanged,{Color? color})=>Padding(
-    padding:const EdgeInsets.symmetric(horizontal:15,vertical:12),
+    padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
     child:Row(children:[
-      Container(width:44,height:44,decoration:BoxDecoration(
+      Container(width:36,height:36,decoration:BoxDecoration(
         color:(color??MsColors.yellow).withValues(alpha:0.24),
-        borderRadius:BorderRadius.circular(13)),
-        child:Icon(icon,color:MsColors.black,size:22)),
-      const SizedBox(width:14),
+        borderRadius:BorderRadius.circular(11)),
+        child:Icon(icon,color:MsColors.black,size:20)),
+      const SizedBox(width:10),
       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(title,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15)),
-        const SizedBox(height:2),
-        Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
+        Text(title,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13.5,height:1.15)),
+        Text(sub,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(color:MsColors.muted,fontSize:11.5,height:1.15)),
       ])),
-      Switch(value:value,activeThumbColor:Colors.white,
+      Transform.scale(scale:0.85,child:Switch(value:value,activeThumbColor:Colors.white,
         activeTrackColor:MsColors.green,
         inactiveTrackColor:const Color(0xFFE3E3E0),
-        inactiveThumbColor:Colors.white,onChanged:onChanged),
+        inactiveThumbColor:Colors.white,onChanged:onChanged)),
     ]));
-  Widget divider()=>const Divider(height:1,indent:73,endIndent:15,color:MsColors.line);
+  Widget divider()=>const Divider(height:1,indent:58,endIndent:12,color:MsColors.line);
   @override Widget build(BuildContext c){
     final colors=[MsColors.yellow,MsColors.red,MsColors.green,MsColors.black,Colors.grey];
     return Scaffold(
-      appBar:AppBar(toolbarHeight:76,
+      appBar:AppBar(toolbarHeight:68,
         leading:IconButton(icon:const Icon(ExpoIcons.arrow_back_rounded),
           onPressed:()=>Navigator.maybePop(c)),
         title:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           const MsLogo(),
-          const SizedBox(height:5),
+          const SizedBox(height:3),
           const Text('Storage and Data',
-            style:TextStyle(fontWeight:FontWeight.w900,fontSize:23,letterSpacing:-0.5)),
+            style:TextStyle(fontWeight:FontWeight.w900,fontSize:20,letterSpacing:-0.5,height:1.1)),
           const Text('Manage storage, downloads & data usage',
-            style:TextStyle(color:MsColors.muted,fontSize:12)),
+            style:TextStyle(color:MsColors.muted,fontSize:11,height:1.15)),
         ]),
         actions:[PopupMenuButton<String>(itemBuilder:(_)=>[
           const PopupMenuItem(value:'clear',child:Text('Clear cache'))],
           onSelected:(_) async {await widget.onClear();await scan();})]),
-      body:ListView(padding:const EdgeInsets.fromLTRB(16,8,16,24),children:[
-        MsCard(padding:const EdgeInsets.all(18),child:Column(children:[
+      body:ListView(padding:const EdgeInsets.fromLTRB(14,6,14,16),children:[
+        MsCard(padding:const EdgeInsets.all(13),child:Column(children:[
           Row(children:[
-            SizedBox(width:142,height:142,child:Stack(alignment:Alignment.center,children:[
-              CustomPaint(size:const Size(142,142),
+            SizedBox(width:104,height:104,child:Stack(alignment:Alignment.center,children:[
+              CustomPaint(size:const Size(104,104),
                 painter:_DonutPainter(cats.values.toList(),colors)),
               Column(mainAxisSize:MainAxisSize.min,children:[
-                Text(widget.fmt(total),style:const TextStyle(
-                  fontSize:24,fontWeight:FontWeight.w900)),
-                const Text('used by MiddleSchools',
-                  style:TextStyle(color:MsColors.muted,fontSize:11)),
+                Text(fmtBytes(total),style:const TextStyle(
+                  fontSize:19,fontWeight:FontWeight.w900,height:1.1)),
+                const Text('used by MiddleSchools',textAlign:TextAlign.center,
+                  style:TextStyle(color:MsColors.muted,fontSize:10,height:1.15)),
               ]),
             ])),
-            const SizedBox(width:18),
+            const SizedBox(width:14),
             Expanded(child:Column(children:[
               for(var i=0;i<cats.length;i++) Padding(
-                padding:const EdgeInsets.symmetric(vertical:5),
+                padding:const EdgeInsets.symmetric(vertical:3.5),
                 child:Row(children:[
-                  Container(width:9,height:9,decoration:BoxDecoration(
+                  Container(width:8,height:8,decoration:BoxDecoration(
                     color:colors[i],shape:BoxShape.circle)),
-                  const SizedBox(width:8),
-                  Expanded(child:Text(cats.keys.elementAt(i))),
-                  Text(widget.fmt(cats.values.elementAt(i)),
-                    style:const TextStyle(fontWeight:FontWeight.w700)),
+                  const SizedBox(width:7),
+                  Expanded(child:Text(cats.keys.elementAt(i),maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+                    style:const TextStyle(fontSize:12.5))),
+                  Text(total==0?fmtBytes(cats.values.elementAt(i))
+                      :'${fmtBytes(cats.values.elementAt(i))}  ${(cats.values.elementAt(i)*100/total).round()}%',
+                    style:const TextStyle(fontWeight:FontWeight.w700,fontSize:12.5)),
                 ])),
             ])),
           ]),
-          const SizedBox(height:16),
-          ClipRRect(borderRadius:BorderRadius.circular(6),
+          const SizedBox(height:11),
+          ClipRRect(borderRadius:BorderRadius.circular(5),
             child:Row(children:[for(var i=0;i<cats.length;i++)
               Expanded(flex:total==0?1:(cats.values.elementAt(i)*100~/total)+1,
-                child:Container(height:9,color:colors[i]))])),
+                child:Container(height:7,color:colors[i]))])),
         ])),
-        const SizedBox(height:12),
+        const SizedBox(height:9),
         MsCard(padding:EdgeInsets.zero,child:Column(children:[
-        ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:15,vertical:5),
-          leading:Container(width:44,height:44,decoration:BoxDecoration(
-            color:const Color(0xFFFFE1E1),borderRadius:BorderRadius.circular(13)),
-            child:const Icon(ExpoIcons.cleaning_services_outlined,color:MsColors.red)),
-          title:const Text('Free Up Storage',style:TextStyle(fontWeight:FontWeight.w800)),
-          subtitle:const Text('Review large files and chats to free space',
-            style:TextStyle(color:MsColors.muted,fontSize:12)),
+        ListTile(dense:true,visualDensity:VisualDensity.compact,contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
+          leading:Container(width:36,height:36,decoration:BoxDecoration(
+            color:const Color(0xFFFFE1E1),borderRadius:BorderRadius.circular(11)),
+            child:const Icon(ExpoIcons.cleaning_services_outlined,color:MsColors.red,size:20)),
+          title:const Text('Free Up Storage',style:TextStyle(fontWeight:FontWeight.w800,fontSize:13.5)),
+          subtitle:const Text('Review large files and chats to free space',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+            style:TextStyle(color:MsColors.muted,fontSize:11.5)),
           trailing:Row(mainAxisSize:MainAxisSize.min,children:[
-            Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
+            Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:3),
               decoration:BoxDecoration(color:const Color(0xFFFFF3C4),
-                borderRadius:BorderRadius.circular(8)),
-              child:Text(widget.fmt(widget.cacheBytes),
-                style:const TextStyle(fontWeight:FontWeight.w800,fontSize:11))),
-            const Icon(ExpoIcons.chevron_right,color:MsColors.muted)]),
+                borderRadius:BorderRadius.circular(7)),
+              child:Text(fmtBytes(widget.cacheBytes),
+                style:const TextStyle(fontWeight:FontWeight.w800,fontSize:10.5))),
+            const Icon(ExpoIcons.chevron_right,color:MsColors.muted,size:20)]),
           onTap:() async {await widget.onClear();await scan();}),
         divider(),
-        ListTile(contentPadding:const EdgeInsets.symmetric(horizontal:15,vertical:5),
-          leading:Container(width:44,height:44,decoration:BoxDecoration(
-            color:MsColors.black,borderRadius:BorderRadius.circular(13)),
-            child:const Icon(ExpoIcons.cloud_upload_outlined,color:Colors.white)),
-          title:const Text('Chats Backup',style:TextStyle(fontWeight:FontWeight.w800)),
-          subtitle:const Text('Export chat backup to this phone',
-            style:TextStyle(color:MsColors.muted,fontSize:12)),
-          trailing:const Icon(ExpoIcons.chevron_right,color:MsColors.muted),
+        ListTile(dense:true,visualDensity:VisualDensity.compact,contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
+          leading:Container(width:36,height:36,decoration:BoxDecoration(
+            color:MsColors.black,borderRadius:BorderRadius.circular(11)),
+            child:const Icon(ExpoIcons.cloud_upload_outlined,color:Colors.white,size:20)),
+          title:const Text('Chats Backup',style:TextStyle(fontWeight:FontWeight.w800,fontSize:13.5)),
+          subtitle:const Text('Export chat backup to this phone',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+            style:TextStyle(color:MsColors.muted,fontSize:11.5)),
+          trailing:const Icon(ExpoIcons.chevron_right,color:MsColors.muted,size:20),
           onTap:widget.onBackup),
         ])),
-        const SizedBox(height:18),
+        const SizedBox(height:12),
         Row(children:[const Expanded(child:Text('Media Auto Download',
-          style:TextStyle(fontWeight:FontWeight.w900,fontSize:16))),
-          Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
+          style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5))),
+          Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
             decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(9)),
             child:Text(settings.autoDownload=='wifi'?'When on Wi-Fi'
               :settings.autoDownload=='mobile'?'Wi-Fi & data':'Never',
-              style:const TextStyle(fontSize:11,color:MsColors.muted)))]),
-        const SizedBox(height:10),
+              style:const TextStyle(fontSize:10.5,color:MsColors.muted)))]),
+        const SizedBox(height:7),
         MsCard(padding:EdgeInsets.zero,child:Column(children:[
         toggle(ExpoIcons.wifi,'On Wi-Fi','Auto-download on Wi-Fi',
           settings.autoDownload=='wifi'||settings.autoDownload=='mobile',
@@ -397,7 +414,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
           (v) async {settings.autoDownload=v?'never':'wifi';await settings.save();setState((){});},
           color:Colors.grey),
         ])),
-        const SizedBox(height:14),
+        const SizedBox(height:10),
         MsCard(padding:EdgeInsets.zero,child:Column(children:[
         toggle(ExpoIcons.photo_outlined,'Save to Gallery','Save received media to device gallery',
           settings.saveToGallery,
@@ -413,25 +430,26 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
           (v) async {settings.videoAutoplayMobileData=v;await settings.save();setState((){});},
           color:MsColors.red),
         ])),
-        const SizedBox(height:14),
+        const SizedBox(height:10),
         MsCard(padding:EdgeInsets.zero,child:Column(children:[
-          ListTile(leading:const Icon(ExpoIcons.layers_outlined),
-            title:const Text('Cache Size',style:TextStyle(fontWeight:FontWeight.w800)),
-            subtitle:const Text('Temporary files from MiddleSchools',
-              style:TextStyle(color:MsColors.muted,fontSize:12)),
-            trailing:Text(widget.fmt(widget.cacheBytes),
-              style:const TextStyle(fontWeight:FontWeight.w800))),
-          Padding(padding:const EdgeInsets.fromLTRB(14,0,14,14),
+          ListTile(dense:true,visualDensity:VisualDensity.compact,contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
+            leading:const Icon(ExpoIcons.layers_outlined,size:21),
+            title:const Text('Cache Size',style:TextStyle(fontWeight:FontWeight.w800,fontSize:13.5)),
+            subtitle:const Text('Temporary files from MiddleSchools',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+              style:TextStyle(color:MsColors.muted,fontSize:11.5)),
+            trailing:Text(fmtBytes(widget.cacheBytes),
+              style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13))),
+          Padding(padding:const EdgeInsets.fromLTRB(12,0,12,11),
             child:FilledButton.icon(onPressed:() async {
                 await widget.onClear();await scan();},
               icon:const Icon(ExpoIcons.delete_outline),label:const Text('Clear Cache'),
               style:FilledButton.styleFrom(backgroundColor:const Color(0xFFFFE1E1),
-                foregroundColor:MsColors.red,minimumSize:const Size.fromHeight(48),
+                foregroundColor:MsColors.red,minimumSize:const Size.fromHeight(40),
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))))),
         ])),
-        const SizedBox(height:16),
+        const SizedBox(height:11),
         const Center(child:Text('MiddleSchools v0.3.14 - Storage & Data',
-          style:TextStyle(color:MsColors.muted,fontSize:12))),
+          style:TextStyle(color:MsColors.muted,fontSize:11))),
       ]));
   }
 }
@@ -443,14 +461,14 @@ class _DonutPainter extends CustomPainter {
     var start=-1.57;
     final rect=Offset.zero&size;
     if(total==0){
-      canvas.drawArc(rect.deflate(13),0,6.283,false,Paint()
-        ..color=Colors.grey.shade300..style=PaintingStyle.stroke..strokeWidth=24);
+      canvas.drawArc(rect.deflate(10),0,6.283,false,Paint()
+        ..color=Colors.grey.shade300..style=PaintingStyle.stroke..strokeWidth=19);
       return;
     }
     for(var i=0;i<values.length;i++){
       final sweep=values[i]/total*6.283;
-      if(sweep>0) canvas.drawArc(rect.deflate(13),start,sweep,false,Paint()
-        ..color=colors[i]..style=PaintingStyle.stroke..strokeWidth=24);
+      if(sweep>0) canvas.drawArc(rect.deflate(10),start,sweep,false,Paint()
+        ..color=colors[i]..style=PaintingStyle.stroke..strokeWidth=19);
       start+=sweep;
     }
   }
@@ -460,19 +478,19 @@ class SafetyScreen extends StatelessWidget {
   const SafetyScreen({super.key});
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(title:const Text('Safety Centre',style:TextStyle(fontWeight:FontWeight.w800))),
-    body:ListView(padding:const EdgeInsets.all(16),children:[
-      MsCard(padding:const EdgeInsets.all(18),child:Column(
+    body:ListView(padding:const EdgeInsets.all(14),children:[
+      MsCard(padding:const EdgeInsets.all(14),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Container(width:52,height:52,decoration:BoxDecoration(
+        Container(width:42,height:42,decoration:BoxDecoration(
           color:MsColors.green.withValues(alpha:0.20),
-          borderRadius:BorderRadius.circular(15)),
-          child:const Icon(ExpoIcons.shield_outlined,size:28,color:MsColors.black)),
-        const SizedBox(height:14),
+          borderRadius:BorderRadius.circular(12)),
+          child:const Icon(ExpoIcons.shield_outlined,size:23,color:MsColors.black)),
+        const SizedBox(height:10),
         const Text(
         'MiddleSchools is for secondary school students. No nudity anywhere. No bullying, harassment, exam malpractice or unsafe content.\n\n'
         'Use long press on a post, comment or chat to report or block. Reports go to the admins, Zenas and the official MiddleSchools account.\n\n'
         'Never share your password. Admins will never ask for it. If anything makes you unsafe, tell a teacher or parent and call MiddleSchools customer support on +2348022686075.',
-        style:TextStyle(height:1.5,fontSize:15)),
+        style:TextStyle(height:1.45,fontSize:13.5)),
       ])),
     ]));
 }
@@ -480,19 +498,19 @@ class CommunityStandardsScreen extends StatelessWidget {
   const CommunityStandardsScreen({super.key});
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(title:const Text('Community Standards',style:TextStyle(fontWeight:FontWeight.w800))),
-    body:ListView(padding:const EdgeInsets.all(16),children:[
-      MsCard(padding:const EdgeInsets.all(18),child:Column(
+    body:ListView(padding:const EdgeInsets.all(14),children:[
+      MsCard(padding:const EdgeInsets.all(14),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Container(width:52,height:52,decoration:BoxDecoration(
+        Container(width:42,height:42,decoration:BoxDecoration(
           color:MsColors.yellow.withValues(alpha:0.28),
-          borderRadius:BorderRadius.circular(15)),
-          child:const Icon(ExpoIcons.groups_outlined,size:28,color:MsColors.black)),
-        const SizedBox(height:14),
+          borderRadius:BorderRadius.circular(12)),
+          child:const Icon(ExpoIcons.groups_outlined,size:23,color:MsColors.black)),
+        const SizedBox(height:10),
         const Text(
         'Be kind and respectful. No nudity, sexual content, bullying, hate, violence, gambling, drugs, scams or exam malpractice expo.\n\n'
         'Posts, stories, comments and messages that break these standards can be removed. Accounts can be banned.\n\n'
         'Advertisements appear inside the Sponsored card in the feed, never as a popup. School-safe advertising only.',
-        style:TextStyle(height:1.5,fontSize:15)),
+        style:TextStyle(height:1.45,fontSize:13.5)),
       ])),
     ]));
 }

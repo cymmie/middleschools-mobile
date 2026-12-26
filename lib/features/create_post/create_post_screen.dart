@@ -57,8 +57,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       builder:(c)=>SafeArea(child:Container(
         margin:const EdgeInsets.fromLTRB(14,0,14,14),
         decoration:msCardDecoration(c,radius:26),
-        child:ListView(shrinkWrap:true,padding:const EdgeInsets.all(18),children:[
-          const Text('Tag a friend',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+        child:ListView(shrinkWrap:true,padding:const EdgeInsets.all(14),children:[
+          const Text('Tag a friend',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
           const SizedBox(height:6),
           const Text('Tagged friends get a notification, like in the web app.',
             style:TextStyle(color:MsColors.muted)),
@@ -89,12 +89,12 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       showDragHandle:true,backgroundColor:Colors.transparent,
       builder:(sheet)=>SafeArea(child:Container(
         margin:const EdgeInsets.fromLTRB(14,0,14,14),
-        padding:const EdgeInsets.fromLTRB(18,6,18,18),
+        padding:const EdgeInsets.fromLTRB(14,4,14,14),
         decoration:msCardDecoration(sheet,radius:26),
         child:Column(mainAxisSize:MainAxisSize.min,
           crossAxisAlignment:CrossAxisAlignment.start,children:[
           const Text('Add photo or video',
-            style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+            style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
           const SizedBox(height:16),
           Row(children:[
             for(final o in [
@@ -105,9 +105,9 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
               borderRadius:BorderRadius.circular(18),
               child:Padding(padding:const EdgeInsets.symmetric(vertical:6),
                 child:Column(children:[
-                  Container(width:56,height:56,
+                  Container(width:48,height:48,
                     decoration:BoxDecoration(color:o.$4,borderRadius:BorderRadius.circular(18)),
-                    child:Icon(o.$1,size:28,color:o.$5)),
+                    child:Icon(o.$1,size:24,color:o.$5)),
                   const SizedBox(height:8),
                   Text(o.$2,style:const TextStyle(fontWeight:FontWeight.w800)),
                 ])))),
@@ -156,25 +156,30 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   }
   Widget actionCard(IconData icon,Color tint,String title,String sub,VoidCallback onTap,
       {bool selected=false,Widget? trailing})=>
-    InkWell(onTap:onTap,borderRadius:BorderRadius.circular(20),
-      child:Container(padding:const EdgeInsets.all(14),
+    InkWell(onTap:onTap,borderRadius:BorderRadius.circular(16),
+      child:Container(padding:const EdgeInsets.all(11),
         decoration:selected
           ? BoxDecoration(color:const Color(0xFFFFF3D6),
-              borderRadius:BorderRadius.circular(20),
+              borderRadius:BorderRadius.circular(16),
               border:Border.all(color:MsColors.black,width:1.6),
               boxShadow:const[BoxShadow(color:Color(0x14000000),blurRadius:16,offset:Offset(0,7))])
-          : msCardDecoration(context,radius:20),
+          : msCardDecoration(context,radius:16),
         child:Row(children:[
-          Container(width:52,height:52,
+          Container(width:42,height:42,
             decoration:BoxDecoration(color:tint.withValues(alpha:0.18),
-              borderRadius:BorderRadius.circular(14)),
-            child:Icon(icon,size:28,color:tint==MsColors.yellow?const Color(0xFFB8860B):tint)),
-          const SizedBox(width:12),
+              borderRadius:BorderRadius.circular(12)),
+            child:Icon(icon,size:23,color:tint==MsColors.yellow?const Color(0xFFB8860B):tint)),
+          const SizedBox(width:9),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(title,style:TextStyle(fontSize:17,fontWeight:FontWeight.w900,color:selected?MsColors.black:null)),
-            Text(sub,style:const TextStyle(color:MsColors.muted,fontSize:13)),
+            FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+              child:Text(title,maxLines:1,softWrap:false,
+                style:TextStyle(fontSize:15,letterSpacing:-0.3,
+                  fontWeight:FontWeight.w900,
+                  color:selected?MsColors.black:null))),
+            Text(sub,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+              style:const TextStyle(color:MsColors.muted,fontSize:11.5)),
           ])),
-          trailing ?? const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
+          trailing ?? const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted,size:20),
         ])));
   @override Widget build(BuildContext c){
     final me=ApiClient.instance.user??{};
@@ -182,41 +187,41 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       ('Homework',MsColors.yellow),('Event',MsColors.red),('Reminder',MsColors.green)];
     return Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:0),
-    body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,20),children:[
+    body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(14,8,14,12),children:[
       MsSectionHeader(action:Row(mainAxisSize:MainAxisSize.min,children:[
         MsBellButton(onTap:()=>Navigator.push(c,MaterialPageRoute(
           builder:(_)=>const NotificationsScreen()))),
-        const SizedBox(width:10),
+        const SizedBox(width:8),
         MsIconButton(icon:ExpoIcons.menu_rounded,onTap:()=>Navigator.maybePop(c)),
       ])),
-      const Divider(height:24),
+      const Divider(height:16),
       Row(children:[
         Expanded(child:Text(mode=='story'?'Create Story':mode=='poll'?'Create Poll':'Create Post',
-          style:TextStyle(fontSize:36,fontWeight:FontWeight.w900,letterSpacing:-0.8))),
+          style:TextStyle(fontSize:30,fontWeight:FontWeight.w900,letterSpacing:-0.8,height:1.05))),
         InkWell(onTap:()=>Navigator.maybePop(c),customBorder:const CircleBorder(),
-          child:Container(width:46,height:46,
+          child:Container(width:38,height:38,
             decoration:const BoxDecoration(color:MsColors.grey,shape:BoxShape.circle),
-            child:const Icon(ExpoIcons.close,size:26))),
+            child:const Icon(ExpoIcons.close,size:22))),
       ]),
-      const SizedBox(height:8),
+      const SizedBox(height:6),
       Row(children:[for(final col in [MsColors.yellow,MsColors.red,MsColors.green,MsColors.black])
-        Container(width:44,height:4,margin:const EdgeInsets.only(right:6),
+        Container(width:36,height:3.5,margin:const EdgeInsets.only(right:5),
           decoration:BoxDecoration(color:col,borderRadius:BorderRadius.circular(2)))]),
-      const SizedBox(height:20),
+      const SizedBox(height:12),
       Row(children:[
         MsAvatar(name:ApiClient.instance.myName,
-          imageUrl:'${me['avatar'] ?? ''}',radius:31),
-        const SizedBox(width:14),
+          imageUrl:'${me['avatar'] ?? ''}',radius:26),
+        const SizedBox(width:11),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(ApiClient.instance.myName,
-            style:const TextStyle(fontSize:24,fontWeight:FontWeight.w900)),
-          const SizedBox(height:6),
-          Wrap(spacing:8,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
-            Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
+          Text(ApiClient.instance.myName,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
+            style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900,height:1.1)),
+          const SizedBox(height:4),
+          Wrap(spacing:7,runSpacing:3,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:3),
               decoration:msCardDecoration(c,radius:999,
                 color:const Color(0xFFF6F3EC)),
               child:DropdownButton<String>(value:scope,isDense:true,underline:const SizedBox(),
-                style:const TextStyle(color:MsColors.black,fontWeight:FontWeight.w800,fontFamily:'Nunito'),
+                style:const TextStyle(color:MsColors.black,fontSize:13,fontWeight:FontWeight.w800,fontFamily:'Nunito'),
                 items:const [
                   DropdownMenuItem(value:'home',child:Text('Students only')),
                   DropdownMenuItem(value:'school',child:Text('My school')),
@@ -224,63 +229,63 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
                 ],
                 onChanged:(v)=>setState((){scope=v??'home';postType=defaultType(scope);mode='post';}))),
             Text([me['school'],me['class_level'] ?? me['classLevel']].where((e)=>e!=null&&'$e'.isNotEmpty).join(' \u2022 '),
-              style:const TextStyle(color:MsColors.muted)),
+              style:const TextStyle(color:MsColors.muted,fontSize:12),overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false),
           ]),
         ])),
       ]),
-      const SizedBox(height:18),
-      MsCard(padding:const EdgeInsets.all(18),radius:22,
+      const SizedBox(height:12),
+      MsCard(padding:const EdgeInsets.all(14),radius:18,
         child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          TextField(controller:ctl,maxLines:mode=='poll'?3:5,
-            style:const TextStyle(fontSize:26,height:1.25),
+          TextField(controller:ctl,minLines:media==null?4:2,maxLines:mode=='poll'?3:5,
+            style:const TextStyle(fontSize:21,height:1.22),
             decoration:InputDecoration(
               hintText:mode=='poll'?'Ask a poll question':'Share something with students...',
-              hintStyle:const TextStyle(color:Color(0xFF8A8A8A),fontSize:25,
-                fontWeight:FontWeight.w600,height:1.25),
+              hintStyle:const TextStyle(color:Color(0xFF8A8A8A),fontSize:21,
+                fontWeight:FontWeight.w600,height:1.22),
               filled:false,border:InputBorder.none,
               enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
               contentPadding:EdgeInsets.zero)),
-          if(media!=null) Padding(padding:const EdgeInsets.only(top:14),
+          if(media!=null) Padding(padding:const EdgeInsets.only(top:10),
             child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Stack(children:[
                 ClipRRect(borderRadius:BorderRadius.circular(16),
                   child:mediaMime?.startsWith('video')==true
-                    ? Container(width:104,height:104,color:MsColors.black,
+                    ? Container(width:78,height:78,color:MsColors.black,
                         child:const Icon(ExpoIcons.play_circle_fill_rounded,
-                          color:Colors.white,size:42))
-                    : Image.file(File(media!.path),width:104,height:104,
+                          color:Colors.white,size:34))
+                    : Image.file(File(media!.path),width:78,height:78,
                         fit:BoxFit.cover,
-                        errorBuilder:(_,__,___)=>Container(width:104,height:104,
+                        errorBuilder:(_,__,___)=>Container(width:78,height:78,
                           color:MsColors.grey,
-                          child:const Icon(ExpoIcons.image_outlined,size:40)))),
+                          child:const Icon(ExpoIcons.image_outlined,size:32)))),
                 Positioned(right:6,top:6,child:InkWell(
                   onTap:()=>setState(()=>media=null),
                   customBorder:const CircleBorder(),
-                  child:Container(width:26,height:26,
+                  child:Container(width:22,height:22,
                     decoration:const BoxDecoration(color:MsColors.black,shape:BoxShape.circle),
-                    child:const Icon(ExpoIcons.close,color:Colors.white,size:16)))),
+                    child:const Icon(ExpoIcons.close,color:Colors.white,size:14)))),
               ]),
-              const SizedBox(width:12),
-              InkWell(onTap:pickMedia,borderRadius:BorderRadius.circular(16),
-                child:Container(width:104,height:104,
+              const SizedBox(width:9),
+              InkWell(onTap:pickMedia,borderRadius:BorderRadius.circular(14),
+                child:Container(width:78,height:78,
                   decoration:BoxDecoration(color:const Color(0xFFF6F3EC),
-                    borderRadius:BorderRadius.circular(16),
+                    borderRadius:BorderRadius.circular(14),
                     border:Border.all(color:MsColors.line,width:1.4)),
                   child:const Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-                    Icon(ExpoIcons.add_rounded,size:28,color:MsColors.muted),
-                    SizedBox(height:5),
-                    Text('Add more',style:TextStyle(color:MsColors.muted,
+                    Icon(ExpoIcons.add_rounded,size:24,color:MsColors.muted),
+                    SizedBox(height:3),
+                    Text('Add more',style:TextStyle(color:MsColors.muted,fontSize:12,
                       fontWeight:FontWeight.w700)),
                   ]))),
-              const SizedBox(width:12),
-              Expanded(child:Padding(padding:const EdgeInsets.only(top:6),
+              const SizedBox(width:9),
+              Expanded(child:Padding(padding:const EdgeInsets.only(top:4),
                 child:Text(media!.name,overflow:TextOverflow.ellipsis,maxLines:3,
-                  style:const TextStyle(color:MsColors.muted,fontSize:13)))),
+                  style:const TextStyle(color:MsColors.muted,fontSize:11.5)))),
             ])),
         ])),
       if(showMentions) Container(
-        margin:const EdgeInsets.only(top:10),
-        decoration:msCardDecoration(c,radius:18),
+        margin:const EdgeInsets.only(top:8),
+        decoration:msCardDecoration(c,radius:15),
         child:Column(children:[
           for(final raw in friends.where((e){
             final u=e as Map;
@@ -291,7 +296,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             final u=Map<String,dynamic>.from(raw as Map);
             return ListTile(dense:true,
               leading:MsAvatar(name:'${u['name'] ?? 'Student'}',
-                imageUrl:'${u['avatar'] ?? ''}',radius:18),
+                imageUrl:'${u['avatar'] ?? ''}',radius:16),
               title:Text('${u['name'] ?? 'Student'}',
                 style:const TextStyle(fontWeight:FontWeight.w800)),
               subtitle:Text(tagOf(u)),
@@ -299,98 +304,101 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
           }),
         ])),
       if(mode=='poll') ...[
-        const SizedBox(height:12),
+        const SizedBox(height:9),
         for(var i=0;i<options.length;i++) ...[
           TextField(controller:options[i],decoration:InputDecoration(labelText:'Option ${i+1}')),
-          const SizedBox(height:10)],
+          const SizedBox(height:8)],
         if(options.length<4) OutlinedButton.icon(
           onPressed:()=>setState(()=>options.add(TextEditingController())),
           icon:const Icon(ExpoIcons.add),label:const Text('Add option')),
       ],
-      const SizedBox(height:14),
-      InkWell(onTap:pickMedia,borderRadius:BorderRadius.circular(20),
-        child:Container(padding:const EdgeInsets.all(14),
-          decoration:msCardDecoration(c,radius:20,color:const Color(0xFFF1F8F1)),
+      const SizedBox(height:10),
+      InkWell(onTap:pickMedia,borderRadius:BorderRadius.circular(16),
+        child:Container(padding:const EdgeInsets.all(11),
+          decoration:msCardDecoration(c,radius:16,color:const Color(0xFFF1F8F1)),
           child:Row(children:[
-            Container(width:52,height:52,
+            Container(width:42,height:42,
               decoration:BoxDecoration(color:MsColors.green.withValues(alpha:0.18),
-                borderRadius:BorderRadius.circular(14)),
-              child:const Icon(ExpoIcons.image_outlined,size:28,color:MsColors.green)),
-            const SizedBox(width:12),
+                borderRadius:BorderRadius.circular(12)),
+              child:const Icon(ExpoIcons.image_outlined,size:23,color:MsColors.green)),
+            const SizedBox(width:9),
             const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('Photo',style:TextStyle(fontSize:18,fontWeight:FontWeight.w900,color:MsColors.black)),
-              Text('Select pictures and videos',style:TextStyle(color:MsColors.muted)),
+              Text('Photo',style:TextStyle(fontSize:15,fontWeight:FontWeight.w900,color:MsColors.black)),
+              Text('Select pictures and videos',maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,style:TextStyle(color:MsColors.muted,fontSize:11.5)),
             ])),
             Text(media==null?'Add':'1 selected',
-              style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w800)),
-            const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
+              style:const TextStyle(color:MsColors.muted,fontSize:12.5,fontWeight:FontWeight.w800)),
+            const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted,size:20),
           ]))),
-      const SizedBox(height:12),
+      const SizedBox(height:9),
       Row(children:[
         Expanded(child:actionCard(ExpoIcons.people_outline,MsColors.green,
           'Study Group','Create or link a group',(){
             setState((){mode='post';postType='Study Group';
               if(ctl.text.trim().isEmpty) ctl.text='Study group session - who is joining? ';});
           },selected:postType=='Study Group')),
-        const SizedBox(width:12),
+        const SizedBox(width:9),
         Expanded(child:actionCard(ExpoIcons.emoji_events_outlined,MsColors.yellow,
           'Achievement','Celebrate progress',(){
             setState((){mode='post';postType='Achievement';
               if(ctl.text.trim().isEmpty) ctl.text='Big news! ';});
           },selected:postType=='Achievement')),
       ]),
-      const SizedBox(height:12),
-      actionCard(ExpoIcons.help_outline,MsColors.yellow,
-        'Ask','Ask a question to class',(){
-          setState((){mode='post';postType='Question';
-            if(ctl.text.trim().isEmpty) ctl.text='Quick question: ';});
-        },selected:postType=='Question',
-        trailing:Row(mainAxisSize:MainAxisSize.min,children:[
-          Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
+      const SizedBox(height:9),
+      Row(children:[
+        Expanded(child:actionCard(ExpoIcons.help_outline,MsColors.yellow,
+          'Ask','Ask a question to class',(){
+            setState((){mode='post';postType='Question';
+              if(ctl.text.trim().isEmpty) ctl.text='Quick question: ';});
+          },selected:postType=='Question',
+          trailing:Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:4),
             decoration:BoxDecoration(color:MsColors.grey,
               borderRadius:BorderRadius.circular(999)),
-            child:const Text('Q&A',style:TextStyle(fontWeight:FontWeight.w900,color:MsColors.black))),
-          const SizedBox(width:4),
-          const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
-        ])),
-      const SizedBox(height:12),
-      actionCard(ExpoIcons.person_add_outlined,MsColors.red,
-        'Tag Friend','Tag with @ mention',tagFriend),
-      const SizedBox(height:16),
+            child:const Text('Q&A',style:TextStyle(fontSize:12,
+              fontWeight:FontWeight.w900,color:MsColors.black))))),
+        const SizedBox(width:9),
+        Expanded(child:actionCard(ExpoIcons.person_add_outlined,MsColors.red,
+          'Tag Friend','Tag with @ mention',tagFriend)),
+      ]),
+      const SizedBox(height:11),
       SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-        for(final t in tags) Padding(padding:const EdgeInsets.only(right:8),
+        for(final t in tags) Padding(padding:const EdgeInsets.only(right:6),
           child:ChoiceChip(
-            avatar:Icon(ExpoIcons.circle,size:11,color:t.$2),
-            label:Text(t.$1,style:TextStyle(fontWeight:FontWeight.w800,
+            visualDensity:VisualDensity.compact,
+            materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,
+            labelPadding:const EdgeInsets.symmetric(horizontal:2),
+            padding:const EdgeInsets.symmetric(horizontal:7,vertical:5),
+            avatar:Icon(ExpoIcons.circle,size:9,color:t.$2),
+            label:Text(t.$1,style:TextStyle(fontSize:12.5,fontWeight:FontWeight.w800,
               color:(postType==t.$1||(t.$1=='General'&&postType=='School Life'))?Colors.white:MsColors.black)),
             selected:postType==t.$1||(t.$1=='General'&&postType=='School Life'),showCheckmark:false,
             selectedColor:MsColors.black,backgroundColor:t.$2.withValues(alpha:0.16),
             side:const BorderSide(color:MsColors.line),
-            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11)),
             onSelected:(_)=>setState((){
               postType=t.$1=='General'?'School Life':t.$1;
               mode='post';
             }))),
       ])),
-      const SizedBox(height:16),
-      Row(children:[const Icon(ExpoIcons.people_outline,size:20),const SizedBox(width:8),
+      const SizedBox(height:10),
+      Row(children:[const Icon(ExpoIcons.people_outline,size:17),const SizedBox(width:6),
         Text(scope=='home'?'Visible to students in MiddleSchools'
           :scope=='school'?'Visible to students in your school'
           :'Visible to students in your class',
-          style:const TextStyle(fontSize:15))]),
-      const SizedBox(height:16),
-      Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
+          style:const TextStyle(fontSize:12.5),overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false)]),
+      const SizedBox(height:10),
+      Container(decoration:BoxDecoration(borderRadius:BorderRadius.circular(15),
           boxShadow:const[BoxShadow(color:Color(0x33000000),blurRadius:20,offset:Offset(0,10))]),
         child:SizedBox(width:double.infinity,child:FilledButton(
           style:FilledButton.styleFrom(backgroundColor:MsColors.black,
-            foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:19),
-            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
+            foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(vertical:14),
+            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(15))),
           onPressed:busy?null:post,
           child:Text(busy?'Posting...':'Post',
-            style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900))))),
-      const SizedBox(height:12),
+            style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900))))),
+      const SizedBox(height:8),
       const Center(child:Text('Be kind, clear and school-appropriate.',
-        style:TextStyle(color:MsColors.muted))),
+        style:TextStyle(color:MsColors.muted,fontSize:12))),
     ])));
   }
 }

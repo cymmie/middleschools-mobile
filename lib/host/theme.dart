@@ -30,35 +30,39 @@ ThemeData msTheme(Brightness b) {
   return ThemeData(useMaterial3:true, brightness:b, colorScheme:scheme,
     fontFamily:'Nunito',fontFamilyFallback:const ['Roboto','Noto Sans'],
     textTheme: TextTheme(
-      headlineLarge:TextStyle(fontSize:32,fontWeight:FontWeight.w900,letterSpacing:-0.8,height:1.08,color:dark?Colors.white:MsColors.black),
-      headlineMedium:TextStyle(fontSize:26,fontWeight:FontWeight.w900,letterSpacing:-0.6,height:1.12,color:dark?Colors.white:MsColors.black),
-      titleLarge:TextStyle(fontSize:21,fontWeight:FontWeight.w900,letterSpacing:-0.4,color:dark?Colors.white:MsColors.black),
-      titleMedium:TextStyle(fontSize:16,fontWeight:FontWeight.w800,letterSpacing:-0.2,color:dark?Colors.white:MsColors.black),
-      bodyLarge:TextStyle(fontSize:15.5,fontWeight:FontWeight.w600,height:1.42,color:dark?Colors.white:const Color(0xFF262626)),
-      bodyMedium:TextStyle(fontSize:14,fontWeight:FontWeight.w600,height:1.4,color:dark?const Color(0xFFE5E5E5):const Color(0xFF404040)),
-      bodySmall:TextStyle(fontSize:12.5,fontWeight:FontWeight.w700,height:1.35,color:MsColors.muted),
-      labelLarge:const TextStyle(fontSize:14.5,fontWeight:FontWeight.w900,letterSpacing:0.1),
+      headlineLarge:TextStyle(fontSize:29,fontWeight:FontWeight.w900,letterSpacing:-0.8,height:1.08,color:dark?Colors.white:MsColors.black),
+      headlineMedium:TextStyle(fontSize:23,fontWeight:FontWeight.w900,letterSpacing:-0.6,height:1.12,color:dark?Colors.white:MsColors.black),
+      titleLarge:TextStyle(fontSize:19,fontWeight:FontWeight.w900,letterSpacing:-0.4,color:dark?Colors.white:MsColors.black),
+      titleMedium:TextStyle(fontSize:15,fontWeight:FontWeight.w800,letterSpacing:-0.2,color:dark?Colors.white:MsColors.black),
+      bodyLarge:TextStyle(fontSize:14.5,fontWeight:FontWeight.w600,height:1.32,color:dark?Colors.white:const Color(0xFF262626)),
+      bodyMedium:TextStyle(fontSize:13.5,fontWeight:FontWeight.w600,height:1.3,color:dark?const Color(0xFFE5E5E5):const Color(0xFF404040)),
+      bodySmall:TextStyle(fontSize:11.5,fontWeight:FontWeight.w700,height:1.35,color:MsColors.muted),
+      labelLarge:const TextStyle(fontSize:13.5,fontWeight:FontWeight.w900,letterSpacing:0.1),
     ),
     scaffoldBackgroundColor: dark ? const Color(0xFF0B0B0B) : MsColors.cream,
-    appBarTheme: AppBarTheme(backgroundColor: dark ? const Color(0xFF0B0B0B) : MsColors.cream,
+    visualDensity: VisualDensity.compact,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    appBarTheme: AppBarTheme(toolbarHeight:52,backgroundColor: dark ? const Color(0xFF0B0B0B) : MsColors.cream,
       foregroundColor: dark ? Colors.white : MsColors.black, elevation:0, scrolledUnderElevation:0),
     cardTheme: CardThemeData(elevation:0, margin:EdgeInsets.zero,
       color: dark ? const Color(0xFF171717) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: dark ? const Color(0xFF2A2A2A) : MsColors.line))),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
       backgroundColor: dark ? Colors.white : MsColors.black,
       foregroundColor: dark ? Colors.black : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      padding: const EdgeInsets.symmetric(vertical:15,horizontal:20),
-      textStyle: const TextStyle(fontFamily:'Nunito',fontFamilyFallback:const ['Roboto','Noto Sans'],fontSize:15,fontWeight:FontWeight.w900))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+      padding: const EdgeInsets.symmetric(vertical:11,horizontal:16),
+      minimumSize: const Size(0,40),tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: const TextStyle(fontFamily:'Nunito',fontFamilyFallback:const ['Roboto','Noto Sans'],fontSize:13.5,fontWeight:FontWeight.w900))),
     inputDecorationTheme: InputDecorationTheme(filled:true,
       fillColor: dark ? const Color(0xFF1E1E1E) : Colors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal:16,vertical:16),
-      hintStyle: const TextStyle(color:Color(0xFF9A9A9A),fontWeight:FontWeight.w600,fontSize:14.5),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: dark?const Color(0xFF2A2A2A):MsColors.line)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color:MsColors.black,width:1.6)),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color:MsColors.line))),
+      contentPadding: const EdgeInsets.symmetric(horizontal:13,vertical:11),
+      isDense:true,
+      hintStyle: const TextStyle(color:Color(0xFF9A9A9A),fontWeight:FontWeight.w600,fontSize:13),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: BorderSide(color: dark?const Color(0xFF2A2A2A):MsColors.line)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color:MsColors.black,width:1.6)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: BorderSide(color:MsColors.line))),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: dark ? const Color(0xFF111111) : Colors.white,
       indicatorColor: Colors.transparent, labelTextStyle: WidgetStateProperty.resolveWith((s)=>TextStyle(fontWeight:s.contains(WidgetState.selected)?FontWeight.w800:FontWeight.w600,color:dark?MsColors.white:MsColors.black))),
@@ -110,28 +114,28 @@ class MsLogo extends StatelessWidget {
   @override Widget build(BuildContext c) {
     final dark=Theme.of(c).brightness==Brightness.dark;
     final mark=spiral
-      ? SizedBox(width:62,height:56,child:Stack(alignment:Alignment.center,
+      ? SizedBox(width:52,height:46,child:Stack(alignment:Alignment.center,
           children:[
             const Positioned.fill(child:CustomPaint(
               painter:_SpiralPainter())),
             ClipRRect(borderRadius:BorderRadius.circular(11),
               child:Image.asset('assets/icon/icon-512.png',
-                width:44,height:44,fit:BoxFit.cover)),
+                width:36,height:36,fit:BoxFit.cover)),
           ]))
       : ClipRRect(borderRadius:BorderRadius.circular(9),
           child:Image.asset('assets/icon/icon-512.png',
-            width:34,height:34,fit:BoxFit.cover));
+            width:30,height:30,fit:BoxFit.cover));
     if(compact) return mark;
     return Row(mainAxisSize:MainAxisSize.min,children:[
-      mark, SizedBox(width:spiral?7:8),
+      mark, SizedBox(width:spiral?6:7),
       Column(crossAxisAlignment:CrossAxisAlignment.start,
         mainAxisSize:MainAxisSize.min,children:[
         Text('MiddleSchools',style:TextStyle(
-          fontWeight:FontWeight.w900,fontSize:spiral?27:20,
+          fontWeight:FontWeight.w900,fontSize:spiral?23:18,
           letterSpacing:-0.7,height:1.05,
           color:dark?Colors.white:MsColors.black)),
         if(subtitle!=null) Text(subtitle!,style:const TextStyle(
-          color:MsColors.muted,fontSize:13.5,
+          color:MsColors.muted,fontSize:12,
           fontWeight:FontWeight.w600,height:1.2)),
       ]),
     ]);
@@ -186,20 +190,20 @@ class _MsArcsPainter extends CustomPainter {
 
 /// Approved premium card: white, hairline warm border, layered soft
 /// shadow, 20px radius. Basic flat Material cards are not approved.
-BoxDecoration msCardDecoration(BuildContext c,{double radius=20,Color? color}) {
+BoxDecoration msCardDecoration(BuildContext c,{double radius=16,Color? color}) {
   final dark=Theme.of(c).brightness==Brightness.dark;
   return BoxDecoration(
     color: color ?? (dark?const Color(0xFF171717):Colors.white),
     borderRadius: BorderRadius.circular(radius),
     border: Border.all(color: dark?const Color(0xFF2A2A2A):MsColors.line),
     boxShadow: dark?const[]:const[
-      BoxShadow(color:Color(0x0A000000),blurRadius:24,offset:Offset(0,10)),
+      BoxShadow(color:Color(0x0A000000),blurRadius:16,offset:Offset(0,6)),
       BoxShadow(color:Color(0x06000000),blurRadius:6,offset:Offset(0,2)),
     ]);
 }
 class MsCard extends StatelessWidget {
   final Widget child; final EdgeInsetsGeometry padding; final double radius;
-  const MsCard({super.key,required this.child,this.padding=const EdgeInsets.all(16),this.radius=20});
+  const MsCard({super.key,required this.child,this.padding=const EdgeInsets.all(12),this.radius=16});
   @override Widget build(BuildContext c)=>Container(
     decoration:msCardDecoration(c,radius:radius),padding:padding,child:child);
 }

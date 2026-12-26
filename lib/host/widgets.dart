@@ -20,22 +20,22 @@ class MsAvatar extends StatelessWidget {
           image:url.isEmpty?null:DecorationImage(image:NetworkImage(url),fit:BoxFit.cover)),
         alignment:Alignment.center,
         child:url.isEmpty?Text(initials,style:TextStyle(color:MsColors.black,
-          fontWeight:FontWeight.w900,fontSize:radius*0.72,letterSpacing:-0.5)):null),
-      if (online) Positioned(right:0,bottom:0,child:Container(width:13,height:13,
+          fontWeight:FontWeight.w900,fontSize:radius*0.62,letterSpacing:-0.5)):null),
+      if (online) Positioned(right:0,bottom:0,child:Container(width:11,height:11,
         decoration:BoxDecoration(color:MsColors.green,shape:BoxShape.circle,
-          border:Border.all(color:Colors.white,width:2.5)))),
+          border:Border.all(color:Colors.white,width:2)))),
     ]);
   }
 }
 /// Story ring exactly like approved: coloured ring, white gap, photo.
 class MsStoryRing extends StatelessWidget {
   final String name; final String? imageUrl; final Color ring; final double size;
-  const MsStoryRing({super.key,required this.name,this.imageUrl,this.ring=MsColors.yellow,this.size=62});
+  const MsStoryRing({super.key,required this.name,this.imageUrl,this.ring=MsColors.yellow,this.size=56});
   @override Widget build(BuildContext c)=>Container(width:size,height:size,
-    padding:const EdgeInsets.all(2.5),
+    padding:const EdgeInsets.all(2),
     decoration:BoxDecoration(shape:BoxShape.circle,
-      border:Border.all(color:ring,width:2.6)),
-    child:MsAvatar(name:name,imageUrl:imageUrl,radius:(size-10.2)/2));
+      border:Border.all(color:ring,width:2.4)),
+    child:MsAvatar(name:name,imageUrl:imageUrl,radius:(size-8.8)/2));
 }
 /// Verified badges exactly like PWA: pink only Zenas Ayansipe,
 /// MiddleSchools, MiddleSchools Premium, Promote, MiddleSchools
@@ -52,9 +52,9 @@ bool hasVerifiedBadge(Map u){
 }
 class VerifiedName extends StatelessWidget {
   final String name; final bool badge; final bool pink; final double size;
-  const VerifiedName({super.key, required this.name, this.badge=false, this.pink=false, this.size=16});
+  const VerifiedName({super.key, required this.name, this.badge=false, this.pink=false, this.size=14.5});
   @override Widget build(BuildContext c) => Row(mainAxisSize:MainAxisSize.min,children:[
-    Flexible(child:Text(name,overflow:TextOverflow.ellipsis,
+    Flexible(child:Text(name,overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false,
       style:TextStyle(fontWeight:FontWeight.w800,fontSize:size))),
     if (badge) ...[const SizedBox(width:4),
       Icon(ExpoIcons.verified,size:size,color:pink?MsColors.pink:const Color(0xFF1D9BF0))],
@@ -63,20 +63,20 @@ class VerifiedName extends StatelessWidget {
 class SectionTitle extends StatelessWidget {
   final String title;
   const SectionTitle({super.key, required this.title});
-  @override Widget build(BuildContext c) => Padding(padding:const EdgeInsets.only(top:18,bottom:10),
-    child:Text(title,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w800)));
+  @override Widget build(BuildContext c) => Padding(padding:const EdgeInsets.only(top:12,bottom:7),
+    child:Text(title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800)));
 }
 class LoadState extends StatelessWidget {
   final bool loading; final String? error; final VoidCallback onRetry; final String emptyText; final bool empty;
   const LoadState({super.key, required this.loading, this.error, required this.onRetry,
     this.empty=false, this.emptyText='Nothing here yet.'});
   @override Widget build(BuildContext c) {
-    if (loading) return const Padding(padding:EdgeInsets.all(40),child:Center(child:CircularProgressIndicator(color:MsColors.black)));
-    if (error != null) return Padding(padding:const EdgeInsets.all(24),child:Column(children:[
-      const Icon(ExpoIcons.cloud_off_outlined,size:40,color:MsColors.muted),const SizedBox(height:10),
+    if (loading) return const Padding(padding:EdgeInsets.all(28),child:Center(child:CircularProgressIndicator(color:MsColors.black)));
+    if (error != null) return Padding(padding:const EdgeInsets.all(18),child:Column(children:[
+      const Icon(ExpoIcons.cloud_off_outlined,size:32,color:MsColors.muted),const SizedBox(height:10),
       Text(error!,textAlign:TextAlign.center),const SizedBox(height:12),
       FilledButton(onPressed:onRetry,child:const Text('Try again'))]));
-    if (empty) return Padding(padding:const EdgeInsets.all(32),
+    if (empty) return Padding(padding:const EdgeInsets.all(22),
       child:Center(child:Text(emptyText,style:const TextStyle(color:MsColors.muted))));
     return const SizedBox.shrink();
   }
@@ -130,7 +130,7 @@ class MsBottomNav extends StatelessWidget {
       decoration:BoxDecoration(color:dark?const Color(0xFF111111):Colors.white,
         border:Border(top:BorderSide(color:dark?const Color(0xFF2A2A2A):MsColors.line)),
         boxShadow:dark?const[]:const[BoxShadow(color:Color(0x0D000000),blurRadius:20,offset:Offset(0,-6))]),
-      child:SafeArea(top:false,child:SizedBox(height:72,child:Row(children:[
+      child:SafeArea(top:false,child:SizedBox(height:58,child:Row(children:[
         for(var i=0;i<items.length;i++) Expanded(child:InkWell(
           onTap:(){
             if(onTap!=null){onTap!(i);return;}
@@ -138,24 +138,24 @@ class MsBottomNav extends StatelessWidget {
             Navigator.of(c).popUntil((r)=>r.isFirst);
           },
           child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-            Container(width:56,height:32,alignment:Alignment.center,
+            Container(width:48,height:26,alignment:Alignment.center,
               decoration:BoxDecoration(
                 color:selected==i?const Color(0xFFFFF0C2):Colors.transparent,
-                borderRadius:BorderRadius.circular(15)),
+                borderRadius:BorderRadius.circular(13)),
               child:Stack(clipBehavior:Clip.none,children:[
-                Icon(selected==i?items[i].$2:items[i].$1,size:26,
+                Icon(selected==i?items[i].$2:items[i].$1,size:22,
                   color:selected==i?ink:const Color(0xFF444444)),
                 if(i==3) Positioned(right:-3,top:-2,child:Container(
-                  width:8,height:8,decoration:BoxDecoration(
+                  width:7,height:7,decoration:BoxDecoration(
                     color:MsColors.red,shape:BoxShape.circle,
                     border:Border.all(color:Colors.white,width:1.4)))),
               ])),
-            const SizedBox(height:2),
-            Text(items[i].$3,style:TextStyle(fontSize:11.5,
+            const SizedBox(height:1),
+            Text(items[i].$3,style:TextStyle(fontSize:10.5,
               fontWeight:selected==i?FontWeight.w900:FontWeight.w600,
               color:selected==i?ink:MsColors.muted)),
-            const SizedBox(height:2),
-            Container(width:26,height:3,decoration:BoxDecoration(
+            const SizedBox(height:1),
+            Container(width:22,height:2.5,decoration:BoxDecoration(
               color:selected==i?MsColors.yellow:Colors.transparent,
               borderRadius:BorderRadius.circular(2))),
           ]))),
@@ -178,10 +178,10 @@ class MsSectionHeader extends StatelessWidget {
 class MsBellButton extends StatelessWidget {
   final VoidCallback? onTap; const MsBellButton({super.key,this.onTap});
   @override Widget build(BuildContext c)=>Stack(clipBehavior:Clip.none,children:[
-    Container(width:44,height:44,decoration:msCardDecoration(c,radius:22),
-      child:IconButton(padding:EdgeInsets.zero,iconSize:24,
+    Container(width:38,height:38,decoration:msCardDecoration(c,radius:19),
+      child:IconButton(padding:EdgeInsets.zero,iconSize:21,
         icon:const Icon(ExpoIcons.notifications_none),onPressed:onTap)),
-    Positioned(right:7,top:6,child:Container(width:9,height:9,
+    Positioned(right:6,top:5,child:Container(width:8,height:8,
       decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
         border:Border.all(color:Colors.white,width:1.5)))),
   ]);
@@ -189,7 +189,7 @@ class MsBellButton extends StatelessWidget {
 class MsIconButton extends StatelessWidget {
   final IconData icon; final VoidCallback? onTap;
   const MsIconButton({super.key,required this.icon,this.onTap});
-  @override Widget build(BuildContext c)=>Container(width:44,height:44,
-    decoration:msCardDecoration(c,radius:22),
-    child:IconButton(padding:EdgeInsets.zero,iconSize:22,icon:Icon(icon),onPressed:onTap));
+  @override Widget build(BuildContext c)=>Container(width:38,height:38,
+    decoration:msCardDecoration(c,radius:19),
+    child:IconButton(padding:EdgeInsets.zero,iconSize:20,icon:Icon(icon),onPressed:onTap));
 }

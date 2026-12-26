@@ -172,13 +172,20 @@ Map<String, dynamic> _fakePayload(String path) {
             'Nathan Adeyemi', mins: 95),
         note('school_event', 'Inter-house Sports Day is coming up',
             'MiddleSchools', read: true, mins: 60 * 26),
+        note('friend_request', 'Hannah Yusuf sent you a friend request',
+            'Hannah Yusuf', actionable: true, mins: 60 * 30),
+        note('like', 'Segz Bello liked your post', 'Segz Bello',
+            read: true, mins: 60 * 50),
+        note('comment', 'Funmi Adeleke commented on your post',
+            'Funmi Adeleke', read: true, mins: 60 * 70),
       ]};
     case '/api/giveaway':
       return {'myPoints': 45, 'myRank': 3, 'inDraw': true, 'board': [
-        for (var i = 0; i < 5; i++)
-          {'rank': i + 1, 'avatar': '', 'points': 60 - i * 7,
+        for (var i = 0; i < 8; i++)
+          {'rank': i + 1, 'avatar': '', 'points': 1240 - i * 70,
            'name': ['Nathan Adeyemi', 'Mercy Ogunyinka', 'Segz Bello',
-                    'Hannah Yusuf', 'Tobi Adebayo'][i],
+                    'Hannah Yusuf', 'Tobi Adebayo', 'Aisha Bello',
+                    'David Okafor', 'Funmi Adeleke'][i],
            'class_level': 'SS2', 'school': 'Saki Secondary School'},
       ]};
     case '/api/communities':
