@@ -47,6 +47,34 @@ jobs:
                   t=t.replace('android {','android {\n    lint { checkReleaseBuilds = false; abortOnError = false }',1)
               f.write_text(t)
           PYEOF
+      - name: Firebase config from GitHub Secrets
+        env: { GOOGLE_SERVICES_JSON: '${{ secrets.GOOGLE_SERVICES_JSON }}' }
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            python3 - <<'PYEOF'
+          import pathlib
+          s=pathlib.Path('android/settings.gradle.kts')
+          if s.exists():
+              x=s.read_text()
+              if 'com.google.gms.google-services' not in x:
+                  x=x.replace('id("com.android.application") version', 'id("com.google.gms.google-services") version "4.4.2" apply false\n    id("com.android.application") version',1)
+                  s.write_text(x)
+          for name in ['android/app/build.gradle.kts','android/app/build.gradle']:
+              f=pathlib.Path(name)
+              if not f.exists(): continue
+              x=f.read_text()
+              if 'google-services' not in x:
+                  if name.endswith('.kts'):
+                      x=x.replace('id("com.android.application")','id("com.android.application")\nid("com.google.gms.google-services")',1)
+                  else:
+                      x=x.replace("id 'com.android.application'","id 'com.android.application'\n    id 'com.google.gms.google-services'",1)
+                  f.write_text(x)
+          PYEOF
+            echo "google-services.json written from GitHub Secrets"
+          else
+            echo "GOOGLE_SERVICES_JSON secret not set; building without Firebase config"
+          fi
       - run: pip install pillow && python3 tool/generate_icon.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings

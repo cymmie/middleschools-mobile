@@ -59,18 +59,25 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
     final m=Map<String,dynamic>.from(jsonDecode(plain.substring(9)) as Map);
     final url=ApiClient.instance.mediaUrl(m['url']);
     final kind='${m['kind']}';
-    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      if(kind=='image'&&url.isNotEmpty) ClipRRect(borderRadius:BorderRadius.circular(12),
-        child:Image.network(url,width:220,fit:BoxFit.cover,
-          errorBuilder:(_,__,___)=>const Icon(Icons.broken_image_outlined))),
-      ListTile(contentPadding:EdgeInsets.zero,dense:true,
-        leading:Icon(kind=='video'?Icons.play_circle_outline
-          :kind=='image'?Icons.photo_outlined:Icons.insert_drive_file_outlined,
-          color:own?Colors.white:MsColors.black),
-        title:Text('${m['name'] ?? kind}',style:TextStyle(color:own?Colors.white:MsColors.black)),
-        subtitle:Text('Tap to open',style:TextStyle(color:own?Colors.white60:MsColors.muted)),
-        onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication)),
-    ]);
+    if(kind=='image'&&url.isNotEmpty){
+      return InkWell(onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication),
+        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          ClipRRect(borderRadius:BorderRadius.circular(10),
+            child:Image.network(url,width:262,height:168,fit:BoxFit.cover,
+              errorBuilder:(_,__,___)=>const SizedBox(width:262,height:168,
+                child:Icon(Icons.broken_image_outlined,size:40)))),
+          const SizedBox(height:7),
+          Text('${m['name'] ?? 'Picture'}',
+            style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:14)),
+        ]));
+    }
+    return ListTile(contentPadding:EdgeInsets.zero,dense:true,
+      leading:Icon(kind=='video'?Icons.play_circle_outline:Icons.insert_drive_file_outlined,
+        color:own?Colors.white:MsColors.black,size:34),
+      title:Text('${m['name'] ?? kind}',style:TextStyle(color:own?Colors.white:MsColors.black)),
+      subtitle:Text(kind=='video'?'Video - tap to play':'File - tap to open',
+        style:TextStyle(color:own?Colors.white60:MsColors.muted)),
+      onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication));
   }catch(_){ return SelectableText(plain,style:TextStyle(color:own?Colors.white:MsColors.black)); }
 }
 Widget attachButton(BuildContext c,Future<void> Function() onTap)=>IconButton(
@@ -122,7 +129,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             subtitle:Text('${m['school'] ?? ''} ${m['class_level'] ?? m['classLevel'] ?? ''}'),
             trailing:Text(timeAgo(m['lastAt']),style:const TextStyle(color:MsColors.muted,fontSize:12)),
             onTap:()=>Navigator.push(c,MaterialPageRoute(
-              builder:(_)=>DmScreen(userId:'${m['id']}',name:'${m['name']}'))),
+              builder:(_)=>DmScreen(userId:'${m['id']}',name:'${m['name']}',avatar:'${m['avatar'] ?? ''}',online:m['online']==true))),
             onLongPress:()=>showActionSheet(c,[
               (Icons.copy,'Copy name',()=>copyText(c,'${m['name']}')),
               (Icons.block,'Block',() async {
@@ -162,13 +169,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
 /// restoring state and request peer-assisted recovery.
 class DmScreen extends StatefulWidget {
   final String userId; final String name; final String? publicKey;
-  const DmScreen({super.key,required this.userId,required this.name,this.publicKey});
+  final String? avatar; final bool online;
+  const DmScreen({super.key,required this.userId,required this.name,this.publicKey,this.avatar,this.online=false});
   @override State<DmScreen> createState()=>_DmScreenState();
 }
 class _DmScreenState extends State<DmScreen> {
   List<Map<String,dynamic>> messages=[]; bool loading=true; String? error;
-  final ctl=TextEditingController(); bool sending=false; String? peerPub;
-  @override void initState(){super.initState();peerPub=widget.publicKey;load();}
+  final ctl=TextEditingController(); bool sending=false; String? peerPub; bool peerTyping=false; bool peerOnline=false;
+  @override void initState(){super.initState();peerPub=widget.publicKey;peerOnline=widget.online;load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
     try{
@@ -183,6 +191,8 @@ class _DmScreenState extends State<DmScreen> {
         }catch(_){}
       }
       final r=await ApiClient.instance.getJson('/api/messages/${widget.userId}') as Map;
+      peerTyping=r['typing']==true||r['peerTyping']==true||r['isTyping']==true;
+      if(r['online'] is bool) peerOnline=r['online'] as bool;
       final raw=((r['messages'] as List?)??[]);
       final out=<Map<String,dynamic>>[]; final needRecovery=<String>[];
       for(final e in raw){
@@ -248,60 +258,147 @@ class _DmScreenState extends State<DmScreen> {
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
   }
-  @override Widget build(BuildContext c)=>Scaffold(
-    appBar:AppBar(title:Text(widget.name,style:const TextStyle(fontWeight:FontWeight.w800)),
-      actions:[
-        IconButton(icon:const Icon(Icons.call_outlined),tooltip:'Voice call (Premium)',
-          onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
-            peerName:widget.name,peerId:widget.userId,kind:'voice')))),
-        IconButton(icon:const Icon(Icons.videocam_outlined),tooltip:'Video call (Premium)',
-          onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
-            peerName:widget.name,peerId:widget.userId,kind:'video')))),
-      ]),
+  String clock(dynamic ms){
+    final t=ms is num?ms.toInt():int.tryParse('${ms ?? ''}')??0;
+    if(t==0) return '';
+    final d=DateTime.fromMillisecondsSinceEpoch(t);
+    final h=d.hour%12==0?12:d.hour%12;
+    return '$h:${d.minute.toString().padLeft(2,'0')} ${d.hour<12?'am':'pm'}';
+  }
+  String dayLabel(){
+    if(messages.isEmpty) return 'Today';
+    final t=messages.last['createdAt'];
+    final ms=t is num?t.toInt():int.tryParse('${t ?? ''}')??0;
+    if(ms==0) return 'Today';
+    final d=DateTime.fromMillisecondsSinceEpoch(ms); final now=DateTime.now();
+    if(d.year==now.year&&d.month==now.month&&d.day==now.day) return 'Today';
+    return '${d.day}/${d.month}/${d.year}';
+  }
+  @override Widget build(BuildContext c){
+    final first=widget.name.trim().split(' ').first;
+    return Scaffold(
+    backgroundColor:const Color(0xFFF4F0E8),
+    appBar:PreferredSize(preferredSize:const Size.fromHeight(112),
+      child:SafeArea(bottom:false,child:Container(color:Colors.white,
+        child:Column(children:[
+          Padding(padding:const EdgeInsets.fromLTRB(18,8,18,6),
+            child:Align(alignment:Alignment.centerLeft,child:MsLogo())),
+          const Divider(height:1,color:MsColors.line),
+          Expanded(child:Row(children:[
+            IconButton(icon:const Icon(Icons.arrow_back),tooltip:'Back',
+              onPressed:()=>Navigator.maybePop(c)),
+            MsAvatar(name:widget.name,imageUrl:widget.avatar,radius:21,online:peerOnline),
+            const SizedBox(width:10),
+            Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
+              crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(widget.name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800),
+                  overflow:TextOverflow.ellipsis),
+                Row(children:[
+                  Container(width:8,height:8,decoration:BoxDecoration(
+                    color:peerOnline?MsColors.green:MsColors.muted,shape:BoxShape.circle)),
+                  const SizedBox(width:5),
+                  Text(peerOnline?'online - encrypted':'encrypted',
+                    style:const TextStyle(color:MsColors.muted,fontSize:12)),
+                ]),
+              ])),
+            IconButton(icon:const Icon(Icons.call_outlined),tooltip:'Voice call (Premium)',
+              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
+                peerName:widget.name,peerId:widget.userId,kind:'voice')))),
+            IconButton(icon:const Icon(Icons.videocam_outlined),tooltip:'Video call (Premium)',
+              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
+                peerName:widget.name,peerId:widget.userId,kind:'video')))),
+            const SizedBox(width:4),
+          ])),
+        ])))),
     body:Column(children:[
-      Container(width:double.infinity,padding:const EdgeInsets.all(10),color:MsColors.grey,
-        child:const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-          Icon(Icons.lock_outline,size:14,color:MsColors.muted),SizedBox(width:6),
-          Flexible(child:Text('End-to-end encrypted. Only you and this student can read these messages.',
-            style:TextStyle(color:MsColors.muted,fontSize:12),textAlign:TextAlign.center)),
+      const SizedBox(height:10),
+      Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
+        decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(8),
+          boxShadow:const [BoxShadow(color:Color(0x14000000),blurRadius:4,offset:Offset(0,1))]),
+        child:const Row(mainAxisSize:MainAxisSize.min,children:[
+          Icon(Icons.lock,size:13,color:MsColors.muted),SizedBox(width:6),
+          Text('Messages are end-to-end encrypted',
+            style:TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w600)),
         ])),
+      const SizedBox(height:8),
+      Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
+        decoration:BoxDecoration(color:const Color(0xFFE9E4D8),borderRadius:BorderRadius.circular(8)),
+        child:Text(dayLabel(),style:const TextStyle(color:MsColors.muted,fontSize:11,fontWeight:FontWeight.w700))),
       Expanded(child: loading||error!=null||messages.isEmpty
         ? LoadState(loading:loading,error:error,onRetry:load,empty:messages.isEmpty,emptyText:'No messages yet. Say hello.')
-        : RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
+        : RefreshIndicator(onRefresh:load,child:ListView(
+            padding:const EdgeInsets.fromLTRB(14,12,14,8),children:[
             for(final m in messages) Builder(builder:(_){
               final own=m['fromMe']==true;
               final plain=m['plain'] as String?;
+              final read='${m['status'] ?? ''}'.toLowerCase().contains('read')||
+                '${m['status'] ?? ''}'.toLowerCase().contains('seen')||m['read']==true;
               return Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
                 child:GestureDetector(
                   onLongPress:plain==null?null:()=>showActionSheet(c,[
                     (Icons.copy,'Copy text',()=>copyText(c,plain)),
                     (Icons.select_all,'Select text',() async {}),
                   ]),
-                  child:Container(margin:const EdgeInsets.only(bottom:10),
-                    padding:const EdgeInsets.all(12),
-                    constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.78),
-                    decoration:BoxDecoration(color:own?MsColors.black:MsColors.grey,
-                      borderRadius:BorderRadius.circular(16)),
+                  child:Container(margin:const EdgeInsets.only(bottom:9),
+                    padding:EdgeInsets.fromLTRB(plain!=null&&plain.startsWith('MS_MEDIA:')?6:12,
+                      plain!=null&&plain.startsWith('MS_MEDIA:')?6:9,12,7),
+                    constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.80),
+                    decoration:BoxDecoration(color:own?MsColors.black:Colors.white,
+                      borderRadius:BorderRadius.only(
+                        topLeft:const Radius.circular(14),topRight:const Radius.circular(14),
+                        bottomLeft:Radius.circular(own?14:4),
+                        bottomRight:Radius.circular(own?4:14)),
+                      boxShadow:const [BoxShadow(color:Color(0x12000000),blurRadius:3,offset:Offset(0,1))]),
                     child:plain==null
                       ? Row(mainAxisSize:MainAxisSize.min,children:[
                           Icon(Icons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
                           const SizedBox(width:6),
                           Flexible(child:Text('Message unavailable, restoring in a moment',
                             style:TextStyle(color:own?Colors.white:MsColors.black)))])
-                      : Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
-                          mediaBubble(c,plain,own),
-                          Text('${timeAgo(m['createdAt'])} ${own?(m['status']??''):''}',
-                            style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:11)),
+                      : Column(crossAxisAlignment:CrossAxisAlignment.end,mainAxisSize:MainAxisSize.min,children:[
+                          Align(alignment:Alignment.centerLeft,child:mediaBubble(c,plain,own)),
+                          const SizedBox(height:2),
+                          Row(mainAxisSize:MainAxisSize.min,children:[
+                            Text(clock(m['createdAt']),
+                              style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:10)),
+                            if(own) ...[const SizedBox(width:3),
+                              Icon(Icons.done_all,size:15,
+                                color:read?MsColors.green:Colors.white60)],
+                          ]),
                         ]))));
-            })]))),
-      SafeArea(child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
-        attachButton(c,sendMedia),
-        Expanded(child:TextField(controller:ctl,decoration:const InputDecoration(hintText:'Message'),
-          onSubmitted:(_)=>send())),
-        const SizedBox(width:8),
-        FilledButton(onPressed:sending?null:send,child:const Text('Send')),
+            }),
+            if(peerTyping) Align(alignment:Alignment.centerLeft,child:Column(
+              crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
+                  decoration:BoxDecoration(color:Colors.white,borderRadius:BorderRadius.circular(14)),
+                  child:const Text('...',style:TextStyle(fontWeight:FontWeight.w900,letterSpacing:2))),
+                const SizedBox(height:4),
+                Text('$first is typing...',style:const TextStyle(color:MsColors.muted,fontSize:12)),
+              ])),
+          ]))),
+      SafeArea(top:false,child:Container(color:const Color(0xFFF4F0E8),
+        padding:const EdgeInsets.fromLTRB(12,6,12,10),child:Row(children:[
+        Expanded(child:Container(decoration:BoxDecoration(color:Colors.white,
+            borderRadius:BorderRadius.circular(28),
+            boxShadow:const [BoxShadow(color:Color(0x14000000),blurRadius:5,offset:Offset(0,1))]),
+          child:Row(children:[
+            Expanded(child:TextField(controller:ctl,
+              decoration:InputDecoration(hintText:'Message $first...',
+                filled:false,border:InputBorder.none,
+                contentPadding:const EdgeInsets.fromLTRB(16,13,4,13)),
+              onSubmitted:(_)=>send())),
+            IconButton(icon:const Icon(Icons.attach_file),tooltip:'Attach picture, video or file',
+              onPressed:sendMedia),
+            IconButton(icon:const Icon(Icons.mic_none),tooltip:'Voice note',
+              onPressed:()=>snack(c,'Tap attach to send a voice file, picture or video.')),
+          ]))),
+        const SizedBox(width:9),
+        Material(color:MsColors.black,shape:const CircleBorder(),
+          child:IconButton(icon:const Icon(Icons.send,color:Colors.white,size:20),
+            tooltip:'Send',onPressed:sending?null:send)),
       ]))),
-    ]));
+    ]);
+  }
 }
 
 /// Real encrypted group: AES-GCM group key wrapped per member with
