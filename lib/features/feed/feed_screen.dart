@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -9,7 +10,9 @@ import '../create_post/create_post_screen.dart';
 
 /// Real feed for home, school and class scopes from /api/posts.
 /// Stories on home from /api/stories. Advertisement Sponsored card
-/// inside feed, never popup; ad like is the real /api/ad/like.
+/// inside feed, never popup. Adsterra Smart Link opens only when
+/// the student taps Learn More inside this same card; placement
+/// is unchanged and it never auto-opens or pops up.
 class FeedScreen extends StatefulWidget {
   final String scope; final String title;
   const FeedScreen({super.key, required this.scope, required this.title});
@@ -121,11 +124,11 @@ class SponsoredCard extends StatefulWidget {
   @override State<SponsoredCard> createState()=>_SponsoredCardState();
 }
 class _SponsoredCardState extends State<SponsoredCard> {
-  int likes=0; bool liked=false;
+  int likes=0; bool liked=false; String smartLink='';
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     try{ final r=await ApiClient.instance.getJson('/api/ad/like');
-      if(mounted) setState((){likes=(r as Map)['likes']??0;liked=r['liked']==true;}); }catch(_){}
+      if(mounted) setState((){likes=(r as Map)['likes']??0;liked=r['liked']==true;smartLink='${r['smartLink'] ?? r['smart_link'] ?? ''}';}); }catch(_){}
   }
   @override Widget build(BuildContext c)=>Card(child:Padding(
     padding:const EdgeInsets.all(14),child:Column(
@@ -148,15 +151,26 @@ class _SponsoredCardState extends State<SponsoredCard> {
             style:TextStyle(color:MsColors.muted,fontSize:13,height:1.35)),
           const SizedBox(height:14),
           FilledButton(onPressed:() async {
-              try{final r=await ApiClient.instance.postJson('/api/ad/like');
-                setState((){likes=(r as Map)['likes']??likes;liked=r['liked']==true;});
-              }catch(e){if(c.mounted) snack(c,'$e');}
+              // Smart Link only from this card tap, never popup/auto.
+              final uri=Uri.tryParse(smartLink);
+              if(uri!=null && uri.scheme=='https'){
+                await launchUrl(uri,mode:LaunchMode.externalApplication);
+              } else if(c.mounted) {
+                snack(c,'Advertisement link is opening soon.');
+              }
             },child:Row(mainAxisSize:MainAxisSize.min,children:[
               const Text('Learn More'),const SizedBox(width:6),
               Icon(liked?Icons.favorite:Icons.arrow_forward,
                 size:16,color:liked?MsColors.red:Colors.white),
               const SizedBox(width:5),Text('$likes'),
             ])),
+          TextButton.icon(onPressed:() async {
+              try{final r=await ApiClient.instance.postJson('/api/ad/like');
+                setState((){likes=(r as Map)['likes']??likes;liked=r['liked']==true;});
+              }catch(e){if(c.mounted) snack(c,'$e');}
+            },icon:Icon(liked?Icons.favorite:Icons.favorite_border,
+              size:17,color:liked?MsColors.red:null),
+            label:Text(liked?'Liked':'Like')),
         ])),
         const SizedBox(width:12),
         Container(width:132,height:132,decoration:const BoxDecoration(

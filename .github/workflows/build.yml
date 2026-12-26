@@ -28,11 +28,15 @@ jobs:
       - name: Enable core library desugaring
         run: |
           python3 - <<'PYEOF'
-          import pathlib
+          import pathlib,re
           for name in ['android/app/build.gradle.kts','android/app/build.gradle']:
               f=pathlib.Path(name)
               if not f.exists(): continue
               t=f.read_text()
+              t=re.sub(r'compileSdk\s*=\s*[^\n]+','compileSdk = 36',t)
+              t=re.sub(r'compileSdk\s+\d+','compileSdk 36',t)
+              if 'compileSdk' not in t:
+                  t=t.replace('android {','android {\n    compileSdk = 36',1)
               if 'isCoreLibraryDesugaringEnabled' not in t:
                   t=t.replace('compileOptions {','compileOptions {\n        isCoreLibraryDesugaringEnabled = true',1)
               if 'coreLibraryDesugaring' not in t:
