@@ -204,6 +204,10 @@ Map<String, dynamic> _fakePayload(String path) {
         'school': {'name': 'Saki Secondary School', 'memberCount': 640},
         'class': {'name': 'SS2 Science', 'memberCount': 42},
       };
+    case '/api/promoted':
+      return {'promoted':[{'id':'pr1','purpose':'visibility','post':{'id':'p1','text':'Debate practice today was intense!','author':{'id':'a2','name':'Nathan','avatar':''}}}]};
+    case '/api/class/timetable':
+      return {'timetable':[{'id':'t1','day':'Monday','period':'1','subject':'Mathematics','teacher':'Mr Adeyemi'},{'id':'t2','day':'Monday','period':'2','subject':'English Language','teacher':'Mrs Bello'}]};
     case '/api/me':
       return {'user': {...person('me', 'Nathan'),
           'school':'Holiness Foundation College, Saki','class_level':'SSS 2',
@@ -651,6 +655,8 @@ void main() {
       bottomNavigationBar: const MsBottomNav(selected: 3),
     ),
     'assistant': const AssistantScreen(),
+    'school': const Scaffold(body: FeedScreen(scope:'school',title:'School'),bottomNavigationBar: MsBottomNav(selected:1)),
+    'class': const Scaffold(body: FeedScreen(scope:'class',title:'Class'),bottomNavigationBar: MsBottomNav(selected:2)),
   }.entries) {
     testWidgets('${e.key} approved design', (tester) async {
       await shot(tester, e.key, e.value);
