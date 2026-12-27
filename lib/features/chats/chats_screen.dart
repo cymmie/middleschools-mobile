@@ -2,7 +2,7 @@ import 'dart:async';
 import '../../host/expo_icons.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' show min;
+import 'dart:math' show min, Random;
 import 'dart:typed_data' show Uint8List;
 import 'package:flutter/material.dart';
 import '../../host/api_client.dart';
@@ -34,8 +34,8 @@ import 'package:http/http.dart' as http;
 /// 'video'|'file',url,mediaKey,mime,...}. Voice adds duration (and
 /// PWA peaks). Reply is embedded reply:{name,text}; forwarded is a
 /// count. Since v0.3.17 new DM/group messages are sent PLAIN (not
-/// encrypted): POST body {plain:<payload JSON string>,
-/// plainText:<same>, encrypted:false} and media bytes upload plain
+/// encrypted): POST body {to?, plain:"<payload JSON>",
+/// payload:{...}, clientId:<uuid>} and media bytes upload plain
 /// via /api/upload kind=chat. No chat key, peer public key or group
 /// wrap is needed to send, so a new message is instant. The
 /// end-to-end encrypted label stays on screen as directed. OLD
@@ -85,14 +85,35 @@ String mediaPayload({required String kind,required String mediaKey,
   if(caption!=null&&caption.trim().isNotEmpty)'caption':caption.trim(),
   if(_replyJson(reply)!=null)'reply':_replyJson(reply),
   if(forwarded>0)'forwarded':forwarded});
-/// Canonical plain send bodies (v0.3.17). The payload JSON string
-/// travels readable so the backend can monitor/safeguard students;
-/// encrypted:false marks the row plain. plainText is an alias for
-/// backends that read that name; plain is canonical.
-Map<String,dynamic> plainDmBody(String to,String payload)=>{'to':to,
-  'plain':payload,'plainText':payload,'encrypted':false};
-Map<String,dynamic> plainGroupBody(String payload)=>{'plain':payload,
+/// Fresh clientId UUID (v4) per send, as the deployed backend
+/// protocol requires. Forwarding generates a new one per friend.
+String newClientId(){
+  final r=Random.secure();
+  final b=List<int>.generate(16,(_)=>r.nextInt(256));
+  b[6]=(b[6]&0x0f)|0x40; b[8]=(b[8]&0x3f)|0x80;
+  String h(int i,int n)=>b.sublist(i,i+n)
+    .map((e)=>e.toRadixString(16).padLeft(2,'0')).join();
+  return '${h(0,4)}-${h(4,2)}-${h(6,2)}-${h(8,2)}-${h(10,6)}';
+}
+/// Canonical plain send bodies, exact deployed backend protocol:
+/// DM {to, plain:"<payload JSON>", payload:{...}, clientId:<uuid>},
+/// group the same minus to. plainText/encrypted are extra aliases
+/// the backend ignores; plain + payload + clientId are canonical.
+Map<String,dynamic> plainDmBody(String to,String payload,
+    {String? clientId})=>{'to':to,'plain':payload,
+  'payload':_payloadObject(payload),'clientId':clientId??newClientId(),
   'plainText':payload,'encrypted':false};
+Map<String,dynamic> plainGroupBody(String payload,
+    {String? clientId})=>{'plain':payload,
+  'payload':_payloadObject(payload),'clientId':clientId??newClientId(),
+  'plainText':payload,'encrypted':false};
+Map<String,dynamic> _payloadObject(String payload){
+  try{
+    final o=jsonDecode(payload);
+    if(o is Map) return Map<String,dynamic>.from(o);
+  }catch(_){}
+  return {'kind':'text','text':payload};
+}
 /// Plain payload carried by a server message row, or null when the
 /// row is an OLD encrypted message (ciphertext+iv) that must go
 /// through archived-key decrypt. Accepts every plain shape the
@@ -323,42 +344,24 @@ String mediaMarker(Map<String,dynamic> up,PickedMedia m,{String caption=''}){
   return 'MS_MEDIA:${jsonEncode({'url':url,'kind':m.kind,'mime':m.mime,
     if(caption.trim().isNotEmpty)'caption':caption.trim()})}';
 }
-/// Upload picked media PLAIN (v0.3.17): image/video/voice go
-/// through /api/upload kind=chat (returns key+url, readable bytes
-/// in R2 so safeguarding can review them). Generic files are not
-/// accepted by /api/upload yet, so their plain bytes go raw to the
-/// legacy raw-upload endpoint, which stores them readable under
-/// the returned key; the payload carries url=/media/<key> and no
-/// iv either way. Returns the plain payload JSON string to send.
+/// Upload picked media PLAIN (v0.3.17): every kind (image, video,
+/// voice, file) goes through POST /api/upload multipart file with
+/// kind=chat, which returns {key,url}; bytes stay readable in R2
+/// so safeguarding can review them. Payload carries mediaKey,
+/// url=/media/<key>, mime, duration, caption, name, reply,
+/// forwarded, and no iv. Returns the plain payload JSON string.
 Future<String> uploadPlainChatMedia(PickedMedia m,
     {String caption='',ReplyQuote? reply,int forwarded=0}) async {
-  final bytes=await File(m.path).readAsBytes();
-  if(bytes.length>5900000)
+  final bytes=await File(m.path).length();
+  if(bytes>5900000)
     throw Exception('That file is too big to send in chat (about 6MB max).');
   final kind=m.kind=='image'?'image':m.kind=='audio'?'audio'
     :m.kind=='video'?'video':'file';
-  String mediaKey=''; String url='';
-  if(kind=='file'){
-    final res=await http.post(
-      Uri.parse('${ApiClient.base}/api/upload-encrypted'),
-      headers:{'Content-Type':'application/octet-stream',
-        if(ApiClient.instance.signedIn)'Cookie':ApiClient.instance.cookie!},
-      body:bytes).timeout(const Duration(seconds:60));
-    dynamic data;
-    try{ data=jsonDecode(res.body); }catch(_){ data={}; }
-    if(res.statusCode<200||res.statusCode>=300)
-      throw Exception(data is Map&&data['error']!=null
-        ? '${data['error']}' : 'Upload failed (${res.statusCode}).');
-    mediaKey='${(data as Map)['key'] ?? ''}';
-    if(mediaKey.isEmpty) throw Exception('Upload failed.');
-    url='/media/$mediaKey';
-  }else{
-    final up=await ApiClient.instance.uploadMedia(m.path,'chat',m.mime);
-    mediaKey='${up['key'] ?? ''}';
-    url='${up['url'] ?? ''}';
-    if(url.isEmpty&&mediaKey.isNotEmpty) url='/media/$mediaKey';
-    if(url.isEmpty) throw Exception('Upload failed.');
-  }
+  final up=await ApiClient.instance.uploadMedia(m.path,'chat',m.mime);
+  final mediaKey='${up['key'] ?? ''}';
+  var url='${up['url'] ?? ''}';
+  if(url.isEmpty&&mediaKey.isNotEmpty) url='/media/$mediaKey';
+  if(url.isEmpty) throw Exception('Upload failed.');
   return mediaPayload(kind:kind,mediaKey:mediaKey,url:url,mime:m.mime,
     duration:m.duration,name:kind=='file'?m.name:null,
     caption:caption,reply:reply,forwarded:forwarded);
@@ -1802,7 +1805,8 @@ class _DmScreenState extends State<DmScreen> {
         if(m['plain']==null&&isOldEncrypted(m)) todo.add(m);
       }
       _pendingTemps.removeWhere((t)=>out.any((m)=>
-        m['fromMe']==true&&m['plain']==t['plain']));
+        (t['clientId']!=null&&m['clientId']==t['clientId'])||
+        (m['fromMe']==true&&m['plain']==t['plain'])));
       out.addAll(_pendingTemps);
       final grew=out.length>messages.length;
       messages=out;
@@ -1860,24 +1864,26 @@ class _DmScreenState extends State<DmScreen> {
     _syncing=false;
     if(mounted) setState(()=>loading=false);
   }
-  void _optimistic(String payload){
+  String _optimistic(String payload){
+    final clientId=newClientId();
     final temp=<String,dynamic>{
-      'id':'tmp-${DateTime.now().microsecondsSinceEpoch}',
+      'id':'tmp-$clientId','clientId':clientId,
       'fromMe':true,'plain':payload,'encrypted':false,
       'createdAt':DateTime.now().millisecondsSinceEpoch,
       'status':'sent'};
     _pendingTemps.add(temp);
     setState(()=>messages=[...messages,temp]);
     scroll.jumpToBottom();
+    return clientId;
   }
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty||sending) return;
     final reply=replyTo;
     final payload=textPayload(text,reply:reply);
     setState((){sending=true;replyTo=null;});
-    ctl.clear(); _optimistic(payload);
+    ctl.clear(); final clientId=_optimistic(payload);
     try{
-      final body=plainDmBody(widget.userId,payload);
+      final body=plainDmBody(widget.userId,payload,clientId:clientId);
       try{ await ApiClient.instance.postJson('/api/messages',body); }
       catch(e){ await Outbox.enqueue('/api/messages',body);
         if(mounted) snack(context,'Offline. Message queued and will send when connection returns.'); }
@@ -1889,10 +1895,10 @@ class _DmScreenState extends State<DmScreen> {
     final reply=replyTo;
     if(reply!=null) setState(()=>replyTo=null);
     final payload=stickerPayload(sticker,reply:reply);
-    _optimistic(payload);
+    final clientId=_optimistic(payload);
     try{
       await ApiClient.instance.postJson('/api/messages',
-        plainDmBody(widget.userId,payload));
+        plainDmBody(widget.userId,payload,clientId:clientId));
       await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
@@ -1919,9 +1925,9 @@ class _DmScreenState extends State<DmScreen> {
     try{
       final payload=await uploadPlainChatMedia(m,
         caption:caption,reply:reply);
-      _optimistic(payload);
+      final clientId=_optimistic(payload);
       await ApiClient.instance.postJson('/api/messages',
-        plainDmBody(widget.userId,payload));
+        plainDmBody(widget.userId,payload,clientId:clientId));
       await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
@@ -2313,7 +2319,8 @@ class _GroupScreenState extends State<GroupScreen> {
             _groupSecrets.isNotEmpty) todo.add(m);
       }
       _pendingTemps.removeWhere((t)=>out.any((m)=>
-        m['fromMe']==true&&m['plain']==t['plain']));
+        (t['clientId']!=null&&m['clientId']==t['clientId'])||
+        (m['fromMe']==true&&m['plain']==t['plain'])));
       out.addAll(_pendingTemps);
       final grew=out.length>messages.length;
       messages=out;
@@ -2344,9 +2351,10 @@ class _GroupScreenState extends State<GroupScreen> {
     _syncing=false;
     if(mounted) setState(()=>loading=false);
   }
-  void _optimistic(String payload){
+  String _optimistic(String payload){
+    final clientId=newClientId();
     final temp=<String,dynamic>{
-      'id':'tmp-${DateTime.now().microsecondsSinceEpoch}',
+      'id':'tmp-$clientId','clientId':clientId,
       'fromMe':true,'plain':payload,'encrypted':false,
       'senderName':ApiClient.instance.myName,
       'createdAt':DateTime.now().millisecondsSinceEpoch,
@@ -2354,15 +2362,17 @@ class _GroupScreenState extends State<GroupScreen> {
     _pendingTemps.add(temp);
     setState(()=>messages=[...messages,temp]);
     scroll.jumpToBottom();
+    return clientId;
   }
   Future<void> sendSticker(String sticker) async {
     final reply=replyTo;
     if(reply!=null) setState(()=>replyTo=null);
     final payload=stickerPayload(sticker,reply:reply);
-    _optimistic(payload);
+    final clientId=_optimistic(payload);
     try{
       await ApiClient.instance.postJson(
-        '/api/groups/${widget.groupId}/messages',plainGroupBody(payload));
+        '/api/groups/${widget.groupId}/messages',
+        plainGroupBody(payload,clientId:clientId));
       await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
@@ -2371,9 +2381,9 @@ class _GroupScreenState extends State<GroupScreen> {
     final reply=replyTo;
     final payload=textPayload(text,reply:reply);
     setState((){sending=true;replyTo=null;});
-    ctl.clear(); _optimistic(payload);
+    ctl.clear(); final clientId=_optimistic(payload);
     try{
-      final body=plainGroupBody(payload);
+      final body=plainGroupBody(payload,clientId:clientId);
       try{ await ApiClient.instance.postJson(
           '/api/groups/${widget.groupId}/messages',body); }
       catch(e){ await Outbox.enqueue(
@@ -2405,9 +2415,10 @@ class _GroupScreenState extends State<GroupScreen> {
     try{
       final payload=await uploadPlainChatMedia(m,
         caption:caption,reply:reply);
-      _optimistic(payload);
+      final clientId=_optimistic(payload);
       await ApiClient.instance.postJson(
-        '/api/groups/${widget.groupId}/messages',plainGroupBody(payload));
+        '/api/groups/${widget.groupId}/messages',
+        plainGroupBody(payload,clientId:clientId));
       await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);

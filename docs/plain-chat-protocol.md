@@ -1,4 +1,4 @@
-# Plain chat protocol (mobile v0.3.17, prepared - do not publish until backend deployed)
+# Plain chat protocol (mobile v0.3.17, backend deployed - release not yet published)
 
 New DM and group messages are NOT encrypted. They send instantly: no peer
 public key, group key or wrap is needed. The on-screen "Messages are
@@ -10,51 +10,31 @@ or dropped. Student keys never go in GitHub Secrets or the repo.
 
 - Text: `{"kind":"text","text":"..."}`
 - Sticker: `{"kind":"sticker","sticker":"books"}`
-- Image/video/file: `{"kind":"image"|"video"|"file","url":"/media/<key>","mediaKey":"<key>","mime":"...","name":"...","caption":"..."}`
-- Voice: `{"kind":"audio","url":"/media/<key>","mediaKey":"<key>","mime":"audio/mp4","duration":4.2}` (PWA may add `peaks`)
+- Media: `{"kind":"image"|"audio"|"video"|"file","mediaKey":"<key>","url":"/media/<key>","mime":"...","duration":4.2,"peaks":[...],"caption":"...","name":"..."}`
+  (duration/peaks on voice, caption/name where set; plain media has NO `iv`,
+  old encrypted media has `mediaKey` + `iv` and no `url`)
 - Reply: embedded `"reply":{"name":"...","text":"..."}` on any kind
 - Forward: `"forwarded":<count>` on any kind (1 = Forwarded, 5+ = Forwarded many times)
-- Plain media payloads have NO `iv`. Old encrypted media has `mediaKey` + `iv` and no `url`.
 
-## Send (what mobile posts)
+## Send (exact deployed backend protocol, mobile matches)
 
-- DM: `POST /api/messages` body `{"to":"<userId>","plain":"<payload JSON string>","plainText":"<same>","encrypted":false}`
-- Group: `POST /api/groups/<groupId>/messages` body `{"plain":"<payload JSON string>","plainText":"<same>","encrypted":false}`
-- Media bytes upload plain first: image/video/voice via `POST /api/upload`
-  multipart `kind=chat` (returns `{key,url}`); generic files via raw plain
-  bytes to the legacy raw-upload endpoint until `/api/upload kind=chat`
-  accepts file types (backend: please allow pdf/txt/etc for kind=chat, then
-  mobile can drop the fallback). Forwarding plain media reuses its URL, no
-  re-upload. Forwarding old encrypted media decrypts on-device, uploads
-  plain once, forwards by URL.
-- Delete is unchanged: `POST /api/messages/delete` `{messageId,scope:"me"|"everyone",groupId?}`.
-  Deleted rows return `deleted:true` with blank plain/ciphertext.
-- Offline outbox queues the same plain bodies; old queued ciphertext bodies
-  may still flush, so the backend should keep accepting legacy
-  `{ciphertext,iv}` posts and store them as encrypted rows.
+- DM: `POST /api/messages` body `{"to":"<userId>","plain":"<payload JSON>","payload":{...},"clientId":"<uuid>"}`
+- Group: `POST /api/groups/<groupId>/messages` body `{"plain":"<payload JSON>","payload":{...},"clientId":"<uuid>"}`
+- `clientId` is a fresh UUID v4 per send; forwarding generates a new one
+  per friend. Mobile also sends `plainText`/`encrypted:false` aliases.
+- Media bytes upload plain first: `POST /api/upload` multipart `file` with
+  `kind=chat`, returns `{key,url}` for every kind including files.
+- Forward: reply stripped, `forwarded` +1, new clientId; plain media reuses
+  its mediaKey/url with no re-upload; old encrypted media decrypts
+  on-device, re-uploads plain once, forwards by URL.
+- Delete unchanged: `POST /api/messages/delete`
+  `{messageId,scope:"me"|"everyone",groupId?}`.
+- Offline outbox queues the same plain bodies.
 
-## Backend must do (before v0.3.17 release is published)
+## Receive
 
-1. Accept `plain` (canonical; `plainText` alias) + `encrypted:false` on DM
-   and group POST, store the payload string readable (new `plain_text`
-   column or equivalent), keep friend/member/block checks, notifications,
-   points, typing/read receipts as today. No public-key requirement.
-2. GET DM/group messages: plain rows return `plain:"<payload JSON string>"`
-   and `encrypted:false` (mobile also accepts `plainText`/`plain_text`/
-   `payload` string-or-object, or ciphertext-as-plain with iv empty/"plain").
-   Old rows keep returning `ciphertext` + `iv` (+ sender/recipient public
-   keys, peerPublicKeys, recovery fields) exactly as today so archived-key
-   decrypt and peer recovery keep working.
-3. Chat list preview: return the plain payload (or its preview text) in
-   `lastMessage`; mobile renders Photo/Voice message/Sticker/text from it.
-4. Safeguarding/monitoring can now read new message bodies and media
-   server-side; old encrypted bodies remain unreadable server-side.
-5. PWA must send/read the same plain protocol, or mobile plain messages
-   will show unavailable on the PWA and vice versa.
-
-## Mobile reading rules (already implemented)
-
-Plain row -> render instantly. Row with ciphertext+iv and no plain -> try
-archived-key decrypt (DM key history, group key generations/wraps); failure
-shows "Message unavailable, restoring in a moment" and requests peer
-recovery for DM, exactly as before. Keys/backup code untouched.
+Rows carry `plain` / `payload` / `encrypted` / `clientId` plus legacy
+`ciphertext`/`iv` and key fields. Mobile renders plain first (instant,
+optimistic bubble confirmed by matching clientId); only rows with
+ciphertext+iv and no plain go through archived-key decrypt, with the
+restoring bubble and peer-recovery request exactly as before.

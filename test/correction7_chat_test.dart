@@ -184,13 +184,21 @@ void plainProtocolTests() {
     final dm = plainDmBody('u2', payload);
     expect(dm['to'], 'u2');
     expect(dm['plain'], payload);
-    expect(dm['plainText'], payload);
+    expect(dm['payload'], jsonDecode(payload));
+    expect(dm['clientId'],
+        matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
     expect(dm['encrypted'], false);
+    // Every send (and every forward target) gets a fresh clientId.
+    expect(plainDmBody('u2', payload)['clientId'], isNot(dm['clientId']));
+    expect(plainGroupBody(payload)['clientId'], isNot(dm['clientId']));
     expect(dm.containsKey('ciphertext'), isFalse);
     expect(dm.containsKey('iv'), isFalse);
     final group = plainGroupBody(stickerPayload('books', forwarded: 1));
     expect(jsonDecode(group['plain'] as String),
         {'kind': 'sticker', 'sticker': 'books', 'forwarded': 1});
+    expect(group['payload'],
+        {'kind': 'sticker', 'sticker': 'books', 'forwarded': 1});
+    expect(group.containsKey('to'), isFalse);
     expect(group['encrypted'], false);
   });
 
