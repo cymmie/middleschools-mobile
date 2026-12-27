@@ -146,7 +146,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         dense:true,visualDensity:VisualDensity.compact,
         contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:5),
         leading:MsAvatar(name:ApiClient.instance.myName,
-          imageUrl:'${me['avatar'] ?? ''}',radius:23),
+          imageUrl:ApiClient.instance.userMedia(me,'avatar'),radius:23),
         title:Row(children:[Flexible(child:Text(ApiClient.instance.myName,
           style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15),
           overflow:TextOverflow.ellipsis)),

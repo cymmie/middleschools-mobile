@@ -1,5 +1,9 @@
+import 'dart:convert';
+import 'dart:math' show Random;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:video_player/video_player.dart';
 import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
@@ -16,6 +20,188 @@ import '../profile/profile_screen.dart';
 /// image rounded 16, then the action row. Home/Post use icon +
 /// count with a bookmark on the right; School/Class use the divided
 /// Like / Comment / Share labelled row from their approved screens.
+
+/// Fraction of [rect] (global coordinates) inside [viewport].
+/// Pure so the 60 percent autoplay rule is unit-testable.
+double visibleFractionOf(Rect rect, Rect viewport) {
+  if (rect.width <= 0 || rect.height <= 0) return 0;
+  final inter = rect.intersect(viewport);
+  if (inter.width <= 0 || inter.height <= 0) return 0;
+  return (inter.width * inter.height) / (rect.width * rect.height);
+}
+
+/// Feed video autoplays (unmuted) only at 60 percent visible.
+const double kVideoAutoplayVisibility = 0.6;
+bool shouldAutoplayVideo(double fraction) =>
+    fraction >= kVideoAutoplayVisibility;
+
+/// Exact three-dot post options. Own post: Promote, Edit, Share,
+/// Save, Pin, Delete. Another student's post: Share, Save, Report.
+List<String> postMenuLabels({required bool own, required bool pinned,
+    required bool saved}) => own
+  ? ['Promote','Edit', 'Share', saved ? 'Saved' : 'Save',
+     pinned ? 'Unpin' : 'Pin', 'Delete']
+  : ['Share', saved ? 'Saved' : 'Save', 'Report'];
+
+/// Forward-to-friend preview-card payload, sent as the plain chat
+/// payload JSON (same envelope as chats_screen plainDmBody:
+/// {to, plain:"<this JSON>", payload:{...}, clientId, plainText,
+/// encrypted:false} to POST /api/messages). Exact shared
+/// PWA/mobile/worker format {kind:'post',postId,title,
+/// author:{id,name,avatar},authorName,media,thumb,forwarded:1};
+/// worker parsePlainPayload accepts it and normalizePostPayload
+/// rebuilds the preview from the real post row before storage, so
+/// it cannot be spoofed. Media/avatar must be /media/ paths (the
+/// only form the worker keeps); anything else becomes null and the
+/// worker fills the real values in. Receiver renders it as an
+/// in-app preview card that opens the post by postId.
+Map<String,dynamic> postSharePayload(Map<String,dynamic> post) {
+  final a = post['author'] is Map
+      ? Map<String,dynamic>.from(post['author'] as Map)
+      : <String,dynamic>{'id':post['uid'],'name':post['name'],
+          'avatar':post['avatar'] ?? (post['avatar_key']==null
+            ? null : '/media/${post['avatar_key']}')};
+  String? mediaPath(dynamic v) {
+    final t = '${v ?? ''}'.trim();
+    return t.startsWith('/media/') && !t.contains('..') ? t : null;
+  }
+  final text = '${post['text'] ?? ''}'.trim();
+  final title = text.isNotEmpty ? text : '${post['type'] ?? 'MiddleSchools post'}';
+  final media = mediaPath(post['image'] ?? post['media'] ??
+      (post['image_key']==null ? null : '/media/${post['image_key']}'));
+  final isVideo = media != null &&
+      RegExp(r'\.(mp4|webm|mov)$', caseSensitive:false).hasMatch(media);
+  final name = '${a['name'] ?? 'Student'}';
+  return {
+    'kind':'post',
+    'postId':'${post['id'] ?? ''}',
+    'title':title.length > 200 ? title.substring(0,200) : title,
+    'author':{'id':'${a['id'] ?? ''}','name':name,
+      'avatar':mediaPath(a['avatar'] ??
+          (a['avatar_key']==null ? null : '/media/${a['avatar_key']}'))},
+    'authorName':name,
+    'media':media,
+    'thumb':isVideo ? null : media,
+    'forwarded':1,
+  };
+}
+
+String _newClientId() {
+  final r = Random.secure();
+  final b = List<int>.generate(16, (_) => r.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  String h(int i, int n) => b.sublist(i, i+n)
+      .map((e) => e.toRadixString(16).padLeft(2,'0')).join();
+  return '${h(0,4)}-${h(4,2)}-${h(6,2)}-${h(8,2)}-${h(10,6)}';
+}
+
+/// Public share link for a post, via the server share code like
+/// the PWA sharePost; falls back to /p/<id> if that fails.
+Future<String> postShareLink(String postId) async {
+  try {
+    final r = await ApiClient.instance
+        .getJson('/api/posts/$postId/share-code') as Map;
+    final code = '${r['code'] ?? ''}';
+    if (code.isNotEmpty) return '${ApiClient.base}/p/$code';
+  } catch (_) {}
+  return '${ApiClient.base}/p/$postId';
+}
+
+/// Send the preview-card payload to one friend. The worker
+/// validates the post and rebuilds the preview server-side; a
+/// post that is not available surfaces as an error, never a
+/// text fallback carrying a dead link.
+Future<void> forwardPostToFriend(Map<String,dynamic> post,
+    Map<String,dynamic> friend) async {
+  final payload = postSharePayload(post);
+  final plain = jsonEncode(payload);
+  await ApiClient.instance.postJson('/api/messages', {
+    'to':'${friend['id']}', 'plain':plain, 'payload':payload,
+    'clientId':_newClientId(), 'plainText':plain, 'encrypted':false});
+}
+
+/// Share sheet used by the Like/Comment/Share row (and the
+/// three-dot Share option): Copy link, or Forward to a friend
+/// inside MiddleSchools as a preview card.
+Future<void> showPostShareSheet(BuildContext context,
+    Map<String,dynamic> post) async {
+  final postId = '${post['id'] ?? ''}';
+  await showModalBottomSheet<void>(context:context, showDragHandle:true,
+    builder:(sheet) => SafeArea(child:Column(mainAxisSize:MainAxisSize.min,
+      children:[
+        ListTile(leading:const Icon(ExpoIcons.copy_outlined),
+          title:const Text('Copy link',
+            style:TextStyle(fontWeight:FontWeight.w800)),
+          onTap:() async {
+            Navigator.pop(sheet);
+            copyText(context, await postShareLink(postId));
+          }),
+        ListTile(leading:const Icon(ExpoIcons.share_outlined),
+          title:const Text('Forward to friend',
+            style:TextStyle(fontWeight:FontWeight.w800)),
+          subtitle:const Text('Send this post inside MiddleSchools'),
+          onTap:() async {
+            Navigator.pop(sheet);
+            await _forwardPostPicker(context, post);
+          }),
+      ])));
+}
+
+Future<void> _forwardPostPicker(BuildContext context,
+    Map<String,dynamic> post) async {
+  List<dynamic> friends = [];
+  try {
+    final r = await ApiClient.instance.getJson('/api/friends') as Map;
+    friends = (r['friends'] as List?) ?? [];
+  } catch (e) {
+    if (context.mounted) snack(context, '$e');
+    return;
+  }
+  if (!context.mounted) return;
+  final picked = await showModalBottomSheet<Map<String,dynamic>>(
+    context:context, showDragHandle:true, isScrollControlled:true,
+    builder:(sheet) => SafeArea(child:Padding(
+      padding:const EdgeInsets.fromLTRB(16,2,16,16),
+      child:Column(mainAxisSize:MainAxisSize.min,
+        crossAxisAlignment:CrossAxisAlignment.start, children:[
+        const Text('Forward to friend',
+          style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+        const SizedBox(height:3),
+        const Text('It stays inside MiddleSchools.',
+          style:TextStyle(color:MsColors.muted,fontSize:12.5)),
+        const SizedBox(height:10),
+        if (friends.isEmpty)
+          const Padding(padding:EdgeInsets.symmetric(vertical:18),
+            child:Text('No friends yet to forward to.',
+              style:TextStyle(color:MsColors.muted,
+                fontWeight:FontWeight.w700)))
+        else ConstrainedBox(constraints:const BoxConstraints(maxHeight:360),
+          child:ListView.builder(shrinkWrap:true,
+            itemCount:friends.length,
+            itemBuilder:(_,i) {
+              final f = Map<String,dynamic>.from(friends[i] as Map);
+              return ListTile(
+                leading:MsAvatar(name:'${f['name'] ?? 'Student'}',
+                  imageUrl:ApiClient.instance.userMedia(f,'avatar'), radius:21),
+                title:VerifiedName(name:'${f['name'] ?? 'Student'}',
+                  size:14.5, badge:hasVerifiedBadge(f),
+                  pink:isPinkBadge('${f['name'] ?? ''}')),
+                subtitle:Text('${f['school'] ?? ''}', maxLines:1,
+                  overflow:TextOverflow.ellipsis),
+                onTap:() => Navigator.pop(sheet, f));
+            })),
+      ]))));
+  if (picked == null || !context.mounted) return;
+  try {
+    await forwardPostToFriend(post, picked);
+    if (context.mounted) {
+      snack(context, 'Forwarded to ${picked['name'] ?? 'friend'}');
+    }
+  } catch (e) {
+    if (context.mounted) snack(context, '$e');
+  }
+}
+
 class PostCard extends StatefulWidget {
   final Map<String,dynamic> post;
   final VoidCallback? onChanged;
@@ -29,7 +215,7 @@ class PostCard extends StatefulWidget {
 class _PostCardState extends State<PostCard> {
   late Map<String,dynamic> p;
   bool busy=false; bool saved=false;
-  @override void initState(){super.initState();p=Map.of(widget.post);}
+  @override void initState(){super.initState();p=Map.of(widget.post);saved=p['saved']==true;}
   @override void didUpdateWidget(covariant PostCard old){
     super.didUpdateWidget(old);
     // Silent background merge: adopt fresher server counts in
@@ -40,7 +226,7 @@ class _PostCardState extends State<PostCard> {
   Map<String,dynamic> get author {
     final a=p['author'];
     if (a is Map) return Map<String,dynamic>.from(a);
-    return {'id':p['uid'],'name':p['name'],'school':p['school'],'class_level':p['class_level'],'avatar':p['avatar']};
+    return {'id':p['uid'],'name':p['name'],'school':p['school'],'class_level':p['class_level'],'avatar':ApiClient.instance.userMedia(p,'avatar')};
   }
   bool get own => '${author['id'] ?? ''}' == ApiClient.instance.myId;
   /// Correction 7: actions update this card in place. The feed is
@@ -86,8 +272,18 @@ class _PostCardState extends State<PostCard> {
     }
   }
   Future<void> save() async {
-    await ApiClient.instance.postJson('/api/save/$id');
-    if(mounted) setState(()=>saved=true);
+    if (saved) {
+      await ApiClient.instance.deleteJson('/api/save/$id');
+      if(mounted) setState(()=>saved=false);
+    } else {
+      await ApiClient.instance.postJson('/api/save/$id');
+      if(mounted) setState(()=>saved=true);
+    }
+  }
+  Future<void> pin() async {
+    final r=await ApiClient.instance.postJson('/api/posts/$id/pin') as Map;
+    if(mounted) setState(()=>p['pinned']=r['pinned']==true);
+    widget.onChanged?.call();
   }
   void openComments()=>Navigator.push(context,MaterialPageRoute(
     builder:(_)=>CommentsScreen(postId:id,post:p)));
@@ -103,22 +299,25 @@ class _PostCardState extends State<PostCard> {
       setState(()=>p['text']=ctl.text.trim());
     }
   }
+  /// Three-dot post options, exact list: own post Promote, Edit,
+  /// Share, Save, Pin, Delete; another student's Share, Save,
+  /// Report. Long press opens the same menu.
   void longPress() {
-    final text='${p['text'] ?? ''}';
+    final pinned=p['pinned']==true;
     showActionSheet(context,[
-      (ExpoIcons.copy,'Copy text',()=>copyText(context,text)),
-      (ExpoIcons.bookmark_outline,'Save',()=>act(save,'Saved')),
-      (ExpoIcons.share_outlined,'Copy share link',()=>copyText(context,'${ApiClient.base}/p/$id')),
-      (ExpoIcons.workspace_premium_outlined,'MiddleSchools Premium',() async {
-        await Navigator.push(context,MaterialPageRoute(
-          builder:(_)=>const PremiumScreen()));
-      }),
-      if (own) (ExpoIcons.campaign_outlined,'Promote post',() async {
+      if (own) (ExpoIcons.campaign_outlined,'Promote',() async {
         await Navigator.push(context,MaterialPageRoute(
           builder:(_)=>PromoteScreen(postId:id)));
       }),
-      if (own) (ExpoIcons.edit,'Edit post',edit),
-      if (own) (ExpoIcons.delete_forever_outlined,'Delete post',() async {
+      if (own) (ExpoIcons.edit,'Edit',edit),
+      (ExpoIcons.share_outlined,'Share',
+        ()=>showPostShareSheet(context,p)),
+      (saved?ExpoIcons.bookmark:ExpoIcons.bookmark_outline,
+        saved?'Saved':'Save',
+        ()=>act(save,saved?'Removed from saved':'Saved')),
+      if (own) (ExpoIcons.push_pin,pinned?'Unpin':'Pin',
+        ()=>act(pin,pinned?'Post unpinned':'Post pinned')),
+      if (own) (ExpoIcons.delete_forever_outlined,'Delete',() async {
         await act(()=>ApiClient.instance.deleteJson('/api/posts/$id'),'Post deleted',true);
       }),
       if (!own) (ExpoIcons.flag_outlined,'Report',()=>act(()=>ApiClient.instance.postJson('/api/posts/$id/report',{'reason':'Reported from mobile app'}),'Reported. Thank you.',true)),
@@ -272,7 +471,7 @@ class _PostCardState extends State<PostCard> {
               Row(children:[
                 InkWell(onTap:()=>openUserProfile(c,a),
                   customBorder:const CircleBorder(),
-                  child:MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}',radius:18)),
+                  child:MsAvatar(name:name,imageUrl:ApiClient.instance.userMedia(a,'avatar'),radius:18)),
                 const SizedBox(width:9),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   InkWell(onTap:()=>openUserProfile(c,a),
@@ -284,6 +483,10 @@ class _PostCardState extends State<PostCard> {
                       style:const TextStyle(color:MsColors.muted,fontSize:11.5,
                         fontWeight:FontWeight.w600))),
                 ])),
+                if (p['pinned']==true) const Padding(
+                  padding:EdgeInsets.only(right:2),
+                  child:Icon(ExpoIcons.push_pin,size:16,
+                    color:Color(0xFFB8860B))),
                 IconButton(icon:const Icon(ExpoIcons.more_horiz,size:20,
                     color:MsColors.muted),
                   visualDensity:VisualDensity.compact,
@@ -301,7 +504,9 @@ class _PostCardState extends State<PostCard> {
                     // opens the fullscreen viewer; video autoplays
                     // with sound at its own aspect ratio.
                     isVideoMediaUrl(image)
-                      ? PostVideo(url:image)
+                      ? PostVideo(url:image,
+                          tabIndex:widget.scope=='school'?1
+                            :widget.scope=='class'?2:0)
                       : InkWell(
                           onTap:()=>showMsImageViewer(c,image,title:'Post picture'),
                           child:Image.network(image,
@@ -332,7 +537,7 @@ class _PostCardState extends State<PostCard> {
                   count:comments,onTap:openComments),
                 const SizedBox(width:12),
                 countAction(icon:shareIcon(ink),count:shares,
-                  onTap:()=>copyText(c,'${ApiClient.base}/p/$id')),
+                  onTap:()=>showPostShareSheet(c,p)),
                 const Spacer(),
                 IconButton(
                   icon:Icon(saved?ExpoIcons.bookmark:ExpoIcons.bookmark_outline,
@@ -355,7 +560,7 @@ class _PostCardState extends State<PostCard> {
                     icon:Icon(ExpoIcons.mode_comment_outlined,size:18,color:ink),
                     label:'Comment',count:comments,onTap:openComments),
                   labelledAction(icon:shareIcon(ink,18),label:'Share',
-                    onTap:()=>copyText(c,'${ApiClient.base}/p/$id')),
+                    onTap:()=>showPostShareSheet(c,p)),
                 ]),
               ],
             ])))));
@@ -493,9 +698,9 @@ class _CommentsScreenState extends State<CommentsScreen> {
                     ...author,
                     'id':author['id'] ?? m['user_id'] ?? m['uid'],
                     'name':name,
-                    'avatar':author['avatar'] ?? m['avatar']}),
+                    'avatar':ApiClient.instance.mediaUrl(author['avatar'] ?? author['avatar_key'] ?? m['avatar'] ?? m['avatar_key'])}),
                   customBorder:const CircleBorder(),
-                  child:MsAvatar(name:name,imageUrl:'${author['avatar'] ?? m['avatar'] ?? ''}',radius:17)),
+                  child:MsAvatar(name:name,imageUrl:ApiClient.instance.mediaUrl(author['avatar'] ?? author['avatar_key'] ?? m['avatar'] ?? m['avatar_key']),radius:17)),
                 const SizedBox(width:8),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
@@ -508,7 +713,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                             ...author,
                             'id':author['id'] ?? m['user_id'] ?? m['uid'],
                             'name':name,
-                            'avatar':author['avatar'] ?? m['avatar']}),
+                            'avatar':ApiClient.instance.mediaUrl(author['avatar'] ?? author['avatar_key'] ?? m['avatar'] ?? m['avatar_key'])}),
                           child:VerifiedName(name:name,size:12.5,
                             badge:hasVerifiedBadge({...author,'name':name}),
                             pink:isPinkBadge(name)))),
@@ -583,7 +788,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
         child:SafeArea(top:false,child:Padding(
           padding:const EdgeInsets.fromLTRB(12,8,12,10),child:Row(children:[
           MsAvatar(name:ApiClient.instance.myName,
-            imageUrl:'${ApiClient.instance.user?['avatar'] ?? ''}',radius:16),
+            imageUrl:ApiClient.instance.userMedia(ApiClient.instance.user,'avatar'),radius:16),
           const SizedBox(width:8),
           Expanded(child:Container(
             decoration:BoxDecoration(
@@ -674,13 +879,238 @@ class _PollVoteState extends State<PollVote> {
   }
 }
 
-/// Post video inline: autoplay WITH sound from the start, no
-/// crop, seek/pause/mute/fullscreen controls (MsVideoPlayer).
+/// Post video inline. Autoplays UNMUTED only while at least 60
+/// percent of the video is visible in the scroll viewport, pauses
+/// when scrolled past, when the app is minimised, locked or
+/// backgrounded (WidgetsBindingObserver lifecycle), and only one
+/// feed video plays at a time (starting one pauses the rest).
+/// A manual pause is respected until the video leaves and
+/// re-enters at 60 percent; a manual mute is respected across
+/// autoplay. No crop: aspect ratio comes from the video itself.
 /// /media needs the session cookie header or it 401s blank.
-class PostVideo extends StatelessWidget {
+class PostVideo extends StatefulWidget {
   final String url;
-  const PostVideo({super.key, required this.url});
-  @override Widget build(BuildContext c)=>MsVideoPlayer(url:url);
+  /// Shell tab this video lives on (Home 0, School 1, Class 2),
+  /// so switching tabs pauses it even though IndexedStack keeps
+  /// the page built. Null when pushed over the shell.
+  final int? tabIndex;
+  const PostVideo({super.key, required this.url, this.tabIndex});
+  @override State<PostVideo> createState()=>_PostVideoState();
+}
+class _PostVideoState extends State<PostVideo>
+    with WidgetsBindingObserver {
+  /// The one feed video currently allowed to play.
+  static _PostVideoState? _active;
+  VideoPlayerController? ctl; bool ready=false; bool failed=false;
+  bool muted=false; bool userPaused=false; bool _wasEligible=false;
+  bool _appResumed=true; double? scrubbing;
+  ScrollPosition? _scrollPos;
+  Animation<double>? _coveredAnim;
+
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    shellTab.addListener(_evaluate);
+    WidgetsBinding.instance.addPostFrameCallback((_)=>_evaluate());
+  }
+  @override void didChangeDependencies(){
+    super.didChangeDependencies();
+    // Pause when another screen is pushed over this one.
+    final covered=ModalRoute.of(context)?.secondaryAnimation;
+    if(covered!=_coveredAnim){
+      _coveredAnim?.removeStatusListener(_onCovered);
+      _coveredAnim=covered;
+      _coveredAnim?.addStatusListener(_onCovered);
+    }
+    final pos=Scrollable.maybeOf(context)?.position;
+    if(pos!=_scrollPos){
+      _scrollPos?.removeListener(_evaluate);
+      _scrollPos=pos;
+      _scrollPos?.addListener(_evaluate);
+    }
+  }
+  void _onCovered(AnimationStatus status){ _evaluate(); }
+  @override void dispose(){
+    WidgetsBinding.instance.removeObserver(this);
+    shellTab.removeListener(_evaluate);
+    _coveredAnim?.removeStatusListener(_onCovered);
+    _scrollPos?.removeListener(_evaluate);
+    if(_active==this) _active=null;
+    ctl?.removeListener(_tick);
+    ctl?.dispose();
+    super.dispose();
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    // Minimise, lock screen and background all pause; returning
+    // re-evaluates visibility before anything plays again.
+    _appResumed=state==AppLifecycleState.resumed;
+    if(!_appResumed){ _pause(); }
+    else { _wasEligible=false; _evaluate(); }
+  }
+  @override void didChangeMetrics(){ _evaluate(); }
+
+  void _tick(){ if(mounted && ready) setState((){}); }
+
+  Rect? _viewportRect(){
+    // Nearest scroll viewport, so app bar / bottom nav areas do
+    // not count as visible. Falls back to the whole screen.
+    final scrollable=Scrollable.maybeOf(context);
+    final ro=scrollable?.context.findRenderObject();
+    if(ro is RenderBox && ro.hasSize){
+      return ro.localToGlobal(Offset.zero) & ro.size;
+    }
+    final size=MediaQuery.maybeSizeOf(context);
+    return size==null ? null : Offset.zero & size;
+  }
+  double _visibleFraction(){
+    final ro=context.findRenderObject();
+    final viewport=_viewportRect();
+    if(ro is! RenderBox || !ro.hasSize || viewport==null) return 0;
+    return visibleFractionOf(
+      ro.localToGlobal(Offset.zero) & ro.size, viewport);
+  }
+
+  void _ensureController(){
+    if(ctl!=null) return;
+    final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
+      httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
+    ctl=c;
+    c.addListener(_tick);
+    c.initialize().then((_) async {
+      if(!mounted) return;
+      await c.setLooping(true);
+      await c.setVolume(muted?0:1);
+      if(mounted) setState(()=>ready=true);
+      _evaluate();
+    }).catchError((_){ if(mounted) setState(()=>failed=true); });
+  }
+
+  void _pause(){
+    final c=ctl;
+    if(c!=null && c.value.isPlaying) c.pause();
+    if(_active==this) _active=null;
+    if(mounted && ready) setState((){});
+  }
+  Future<void> _play() async {
+    _ensureController();
+    final c=ctl; if(c==null) return;
+    // One playing at a time across the whole feed.
+    final other=_active;
+    if(other!=null && other!=this) other._pause();
+    _active=this;
+    await c.setVolume(muted?0:1);
+    await c.play();
+    if(mounted) setState((){});
+  }
+
+  /// Scroll / lifecycle / layout entry point. Preloads when any
+  /// part is on screen, plays only at >=60 percent visible.
+  void _evaluate(){
+    if(!mounted) return;
+    final fraction=_visibleFraction();
+    if(fraction>0) _ensureController();
+    final route=ModalRoute.of(context);
+    final covered=route!=null && !route.isCurrent;
+    final wrongTab=widget.tabIndex!=null &&
+        shellTab.value!=widget.tabIndex && (route?.isFirst ?? true);
+    final eligible=_appResumed && !covered && !wrongTab &&
+        shouldAutoplayVideo(fraction);
+    if(eligible && !_wasEligible) userPaused=false;
+    _wasEligible=eligible;
+    if(eligible && !userPaused){
+      if(ready && ctl!=null && !ctl!.value.isPlaying) _play();
+    } else if(!eligible){
+      _pause();
+    }
+  }
+
+  Future<void> togglePlay() async {
+    final c=ctl;
+    if(c!=null && c.value.isPlaying){
+      userPaused=true; _pause();
+    } else {
+      userPaused=false; await _play();
+    }
+  }
+  Future<void> toggleMute() async {
+    muted=!muted;
+    await ctl?.setVolume(muted?0:1);
+    if(mounted) setState((){});
+  }
+  Future<void> openFullscreen() async {
+    _pause();
+    await Navigator.push(context,MaterialPageRoute(
+      builder:(_)=>MsFullscreenVideo(url:widget.url)));
+    // Back from fullscreen: play again only if still >=60 percent
+    // visible, never blindly resume.
+    _wasEligible=false;
+    if(mounted) _evaluate();
+  }
+  Widget ctlButton(Widget icon,String tip,VoidCallback onTap)=>IconButton(
+    icon:icon,tooltip:tip,onPressed:onTap,
+    visualDensity:VisualDensity.compact,
+    constraints:const BoxConstraints(minWidth:34,minHeight:34),
+    padding:EdgeInsets.zero);
+  String clock(Duration d){
+    final m=d.inMinutes.toString().padLeft(2,'0');
+    final sec=(d.inSeconds%60).toString().padLeft(2,'0');
+    return '$m:$sec';
+  }
+  @override Widget build(BuildContext c){
+    if(failed) return const AspectRatio(aspectRatio:16/9,
+      child:ColoredBox(color:Colors.black,child:Center(child:Icon(
+        ExpoIcons.videocam_off_rounded,size:34,color:Colors.white70))));
+    if(!ready || ctl==null) return const AspectRatio(aspectRatio:16/9,
+      child:ColoredBox(color:Colors.black,child:Center(
+        child:CircularProgressIndicator(color:MsColors.yellow))));
+    final v=ctl!.value;
+    final dur=v.duration.inMilliseconds/1000.0;
+    final pos=(scrubbing ?? v.position.inMilliseconds/1000.0)
+      .clamp(0.0,dur==0?0.0:dur);
+    return AspectRatio(
+      aspectRatio:v.aspectRatio==0?16/9:v.aspectRatio,
+      child:Stack(fit:StackFit.expand,children:[
+        ColoredBox(color:Colors.black,child:VideoPlayer(ctl!)),
+        GestureDetector(onTap:togglePlay,behavior:HitTestBehavior.opaque,
+          child:Center(child:v.isPlaying ? const SizedBox.shrink()
+            : const CircleAvatar(radius:26,backgroundColor:Color(0x99000000),
+                child:Icon(ExpoIcons.play_arrow,color:Colors.white,size:30)))),
+        Positioned(left:0,right:0,bottom:0,child:Container(
+          decoration:const BoxDecoration(gradient:LinearGradient(
+            begin:Alignment.topCenter,end:Alignment.bottomCenter,
+            colors:[Colors.transparent,Color(0xB3000000)])),
+          padding:const EdgeInsets.fromLTRB(4,10,4,2),
+          child:Row(children:[
+            ctlButton(Icon(v.isPlaying?ExpoIcons.pause:ExpoIcons.play_arrow,
+                color:Colors.white,size:22),
+              v.isPlaying?'Pause':'Play',togglePlay),
+            Text(clock(Duration(milliseconds:(pos*1000).round())),
+              style:const TextStyle(color:Colors.white,fontSize:11,
+                fontWeight:FontWeight.w700)),
+            Expanded(child:SliderTheme(
+              data:SliderTheme.of(c).copyWith(
+                trackHeight:3,
+                thumbShape:const RoundSliderThumbShape(enabledThumbRadius:6),
+                overlayShape:const RoundSliderOverlayShape(overlayRadius:12)),
+              child:Slider(
+                value:pos,min:0,max:dur==0?1:dur,
+                activeColor:MsColors.yellow,inactiveColor:Colors.white38,
+                onChanged:dur==0?null:(x)=>setState(()=>scrubbing=x),
+                onChangeEnd:(x) async {
+                  await ctl!.seekTo(Duration(milliseconds:(x*1000).round()));
+                  if(mounted) setState(()=>scrubbing=null);
+                }))),
+            Text(clock(v.duration),
+              style:const TextStyle(color:Colors.white,fontSize:11,
+                fontWeight:FontWeight.w700)),
+            ctlButton(Icon(muted?ExpoIcons.volume_off_rounded
+                  :ExpoIcons.volume_up_rounded,color:Colors.white,size:21),
+              muted?'Unmute':'Mute',toggleMute),
+            ctlButton(const MsFullscreenIcon(size:19),
+              'Fullscreen',openFullscreen),
+          ]))),
+      ]));
+  }
 }
 
 /// One run of post text: plain, #hashtag, or a tappable

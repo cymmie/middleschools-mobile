@@ -1,3 +1,13 @@
 import 'package:flutter/material.dart';
 import 'host/app.dart';
-void main() => runApp(const MiddleSchoolsApp());
+import 'host/push_calls.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // FCM background/killed-app handler must be registered before
+  // runApp so incoming Premium calls ring with the app closed.
+  // Failure (missing Firebase config) must never block startup;
+  // PushCalls.init retries and the in-app poll still rings.
+  try { await initFirebaseForPush(); } catch (_) {}
+  runApp(const MiddleSchoolsApp());
+}

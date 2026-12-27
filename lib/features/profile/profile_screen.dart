@@ -8,6 +8,7 @@ import '../post/post_card.dart';
 import '../menu/menu_screens.dart';
 import '../friends/friends_screen.dart';
 import '../create_post/create_post_screen.dart';
+import '../chats/chats_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -21,6 +22,72 @@ void openUserProfile(BuildContext context, Map<String,dynamic> user) {
   Navigator.push(context,MaterialPageRoute(builder:(_)=>
     UserProfileScreen(user:user,userId:id.isEmpty?null:id,
       name:name.isEmpty?null:name)));
+}
+
+/// PWA watchword: Edit Bio edits the bio only (POST /api/profile
+/// {bio}, 160 characters max). Name and school/class can never
+/// be changed here; picture/cover live in the three-dots menu.
+Future<void> msEditBio(BuildContext context,Map<String,dynamic> u,VoidCallback onDone) async {
+  final ctl=TextEditingController(text:'${u['bio'] ?? ''}');
+  final bio=await showDialog<String>(context:context,builder:(d)=>
+    AlertDialog(title:const Text('Edit Bio',
+        style:TextStyle(fontWeight:FontWeight.w900)),
+      content:TextField(controller:ctl,maxLength:160,maxLines:3,
+        autofocus:true,
+        decoration:const InputDecoration(
+          hintText:'Write a short bio')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(d),
+          child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(d,ctl.text.trim()),
+          style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+            foregroundColor:Colors.white),
+          child:const Text('Save',style:TextStyle(fontWeight:FontWeight.w900))),
+      ]));
+  if(bio==null) return;
+  try{
+    await ApiClient.instance.postJson('/api/profile',{'bio':bio});
+    if(context.mounted) snack(context,'Bio updated');
+    onDone();
+  }catch(e){ if(context.mounted) snack(context,'$e'); }
+}
+Future<void> msCopyProfileLink(BuildContext context,String name) async {
+  await Clipboard.setData(ClipboardData(text:msProfileLink(name)));
+  if(context.mounted) snack(context,'Profile link copied');
+}
+/// Replacing picture/cover uploads with kind avatar/cover; the
+/// backend stores the new R2 object and deletes the old one.
+/// Picture or looping video (Premium animated picture/cover).
+Future<void> msPickUploadProfileMedia(BuildContext context,String kind,Map<String,dynamic>? current,VoidCallback onDone) async {
+  bool? video;
+  await showActionSheet(context,[
+    (ExpoIcons.image_outlined,'Choose picture',() async { video=false; }),
+    (ExpoIcons.videocam_outlined,'Choose video',() async { video=true; }),
+  ]);
+  if(video==null || !context.mounted) return;
+  final picker=ImagePicker();
+  final f=video!
+    ? await picker.pickVideo(source:ImageSource.gallery)
+    : await picker.pickImage(source:ImageSource.gallery,imageQuality:85);
+  if(f==null) return;
+  final ext=f.path.split('.').last.toLowerCase();
+  final mime=f.mimeType ?? (video!
+    ? (ext=='webm'?'video/webm':ext=='mov'?'video/quicktime':'video/mp4')
+    : (ext=='png'?'image/png':ext=='gif'?'image/gif':
+       ext=='webp'?'image/webp':'image/jpeg'));
+  try{
+    await ApiClient.instance.uploadMedia(f.path,kind,mime);
+    // Drop any cached copy under the old URL so the new picture
+    // shows everywhere at once, never the stale one.
+    final old=ApiClient.instance.userMedia(current ?? ApiClient.instance.user,kind);
+    if(old.isNotEmpty) {
+      await NetworkImage(msCacheBustedMediaUrl(old),
+        headers:ApiClient.instance.mediaHeadersFor(old)).evict();
+    }
+    if(context.mounted) snack(context,
+      kind=='avatar'?'Profile picture updated':'Cover updated');
+    onDone();
+  }catch(e){if(context.mounted) snack(context,'$e');}
 }
 
 /// Profile tab. Friends live inside Profile. Side menu button is
@@ -57,22 +124,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if(mounted) snack(context,ok); load();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
-  /// PWA watchword + Zenas: Edit Profile is picture and cover only.
-  /// Name and school/class can never be changed here, so nicknames
-  /// and school-detail abuse are impossible.
-  Future<void> editProfile(Map<String,dynamic> u) async {
-    await showActionSheet(context,[
-      (ExpoIcons.photo_camera_outlined,'Edit profile picture',() async => pickUpload('avatar')),
-      (ExpoIcons.image_outlined,'Edit cover photo',() async => pickUpload('cover')),
-    ]);
-  }
-  Future<void> pickUpload(String kind) async {
-    final f=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
-    if(f==null) return;
-    try{await ApiClient.instance.uploadMedia(f.path,kind,f.mimeType??'image/jpeg');
-      if(mounted) snack(context,kind=='avatar'?'Profile picture updated':'Cover updated'); load();
-    }catch(e){if(mounted) snack(context,'$e');}
-  }
+  Future<void> editBio(Map<String,dynamic> u)=>msEditBio(context,u,load);
+  Future<void> copyProfileLink(String name)=>msCopyProfileLink(context,name);
+  Future<void> pickUpload(String kind)=>
+    msPickUploadProfileMedia(context,kind,me,load);
   Widget stat(String value,String label)=>Expanded(child:Column(children:[
     Text(value,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
     const SizedBox(height:2),
@@ -81,9 +136,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ]));
   Future<void> profileMenu(Map<String,dynamic> u) async {
     await showActionSheet(context,[
-      // Three dots beside Share Profile, exact contents:
-      // view picture, view cover, edit picture, edit cover.
-      // No name, bio or school editing anywhere in Profile.
+      // Three dots beside Share Profile: copy profile link, view
+      // picture, view cover, edit picture, edit cover. No name or
+      // school editing anywhere in Profile; bio has Edit Bio.
+      (ExpoIcons.copy_outlined,'Copy profile link',
+        () async => copyProfileLink('${u['name'] ?? ''}')),
       if(ApiClient.instance.userMedia(u,'avatar').isNotEmpty)
         (ExpoIcons.person_circle_outline,'View profile picture',
           () async => showMsImageViewer(context,
@@ -110,9 +167,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child:Container(height:150,width:double.infinity,color:MsColors.black,
             child:cover.isEmpty?CustomPaint(painter:_CoverPainter())
             :isVideoMediaUrl(cover)
-              ? MsLoopingVideo(url:cover,
+              ? MsLoopingVideo(key:ValueKey(cover),url:msCacheBustedMediaUrl(cover),
                   fallback:CustomPaint(painter:_CoverPainter()))
-              : Image.network(cover,headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,
+              : Image.network(msCacheBustedMediaUrl(cover),key:ValueKey(cover),headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,
                   errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter())))),
         if('${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty)
           Positioned(top:14,right:16,child:Container(
@@ -150,18 +207,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       const SizedBox(height:50),
       Padding(padding:const EdgeInsets.symmetric(horizontal:18),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Row(children:[
-          Expanded(child:VerifiedName(name:'${u['name'] ?? 'Student'}',size:27,
-            badge:hasVerifiedBadge(u)||isAdmin,pink:isPinkBadge('${u['name']}')||isAdmin)),
-          CircleAvatar(backgroundColor:MsColors.black,
-            child:IconButton(icon:const Icon(ExpoIcons.share_outlined,color:Colors.white,size:19),
-              tooltip:'Share profile',
-              onPressed:() async {
-                await Clipboard.setData(ClipboardData(
-                  text:'https://middleschools.pages.dev/u/${ApiClient.instance.myId}'));
-                if(c.mounted) snack(c,'Profile link copied');
-              })),
-        ]),
+        VerifiedName(name:'${u['name'] ?? 'Student'}',size:27,
+          badge:hasVerifiedBadge(u)||isAdmin,pink:isPinkBadge('${u['name']}')||isAdmin),
         const SizedBox(height:7),
         Wrap(spacing:8,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
           if(isAdmin) Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
@@ -200,18 +247,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height:16),
         Row(children:[
           Expanded(flex:11,child:SizedBox(height:40,child:FilledButton.icon(
-            onPressed:()=>editProfile(u),
+            onPressed:()=>editBio(u),
             style:FilledButton.styleFrom(backgroundColor:MsColors.black,
               foregroundColor:Colors.white,padding:EdgeInsets.zero,
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10))),
             icon:const Icon(ExpoIcons.edit,size:15),
-            label:const Text('Edit Profile',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5))))),
+            label:const Text('Edit Bio',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5))))),
           const SizedBox(width:8),
-          Expanded(flex:10,child:SizedBox(height:40,child:OutlinedButton.icon(onPressed:() async {
-              await Clipboard.setData(ClipboardData(
-                text:'https://middleschools.pages.dev/u/${ApiClient.instance.myId}'));
-              if(c.mounted) snack(c,'Profile link copied');
-            },style:OutlinedButton.styleFrom(side:const BorderSide(color:MsColors.line),
+          Expanded(flex:10,child:SizedBox(height:40,child:OutlinedButton.icon(
+            onPressed:()=>copyProfileLink('${u['name'] ?? ''}'),style:OutlinedButton.styleFrom(side:const BorderSide(color:MsColors.line),
               padding:EdgeInsets.zero,
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10))),
             icon:const Icon(ExpoIcons.share_outlined,size:15),
@@ -245,7 +289,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           Row(children:[const Expanded(child:Text('Friends',
             style:TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
             InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
-              builder:(_)=>const FriendsScreen())),
+              builder:(_)=>const FriendsScreen(initialTab:2))),
               child:const Row(mainAxisSize:MainAxisSize.min,children:[
                 Text('See all',style:TextStyle(fontWeight:FontWeight.w800)),
                 SizedBox(width:3),Icon(ExpoIcons.arrow_forward_rounded,size:17)]))]),
@@ -264,7 +308,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           else Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
             for(final raw in friends.take(4)) Expanded(child:Builder(builder:(_){
               final f=Map<String,dynamic>.from(raw as Map);
-              return Column(children:[
+              return InkWell(onTap:()=>openUserProfile(c,f),
+                borderRadius:BorderRadius.circular(14),
+                child:Column(children:[
                 MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:ApiClient.instance.userMedia(f,'avatar'),
                   radius:35,online:f['online']==true),
                 const SizedBox(height:7),
@@ -273,13 +319,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   maxLines:1,overflow:TextOverflow.ellipsis),
                 Text('${f['class_level'] ?? f['classLevel'] ?? ''}',
                   style:const TextStyle(color:MsColors.muted,fontSize:11)),
-              ]);
+              ]));
             })),
           ]),
           if(friends.isNotEmpty) ...[
             const SizedBox(height:14),
             InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
-                builder:(_)=>const FriendsScreen())),
+                builder:(_)=>const FriendsScreen(initialTab:2))),
               borderRadius:BorderRadius.circular(13),
               child:Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:11),
                 decoration:BoxDecoration(color:MsColors.grey,
@@ -318,7 +364,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 color:Colors.white,fontWeight:FontWeight.w900,fontSize:11))),
             const Spacer(),
             InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
-                builder:(_)=>const FriendsScreen())),
+                builder:(_)=>const FriendsScreen(initialTab:1))),
               child:const Text('View all',style:TextStyle(
                 color:MsColors.red,fontWeight:FontWeight.w800))),
           ]),
@@ -331,15 +377,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           for(final raw in incoming.take(3)) Builder(builder:(_){
             final f=Map<String,dynamic>.from(raw as Map);
             return Padding(padding:const EdgeInsets.only(bottom:14),child:Row(children:[
-              MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:ApiClient.instance.userMedia(f,'avatar'),radius:25),
+              InkWell(onTap:()=>openUserProfile(c,f),customBorder:const CircleBorder(),
+                child:MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:ApiClient.instance.userMedia(f,'avatar'),radius:25)),
               const SizedBox(width:11),
-              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Expanded(child:InkWell(onTap:()=>openUserProfile(c,f),
+                child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 VerifiedName(name:'${f['name'] ?? 'Student'}',size:15,
                   badge:hasVerifiedBadge(f),pink:isPinkBadge('${f['name']}')),
                 const SizedBox(height:2),
                 Text('${f['school'] ?? ''}',maxLines:1,overflow:TextOverflow.ellipsis,
                   style:const TextStyle(color:MsColors.muted,fontSize:12)),
-              ])),
+              ]))),
               SizedBox(height:40,child:FilledButton(
                 style:FilledButton.styleFrom(backgroundColor:MsColors.black,
                   foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:16),
@@ -439,8 +487,19 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   Future<void> load() async {
     setState((){loading=true;error=null;});
     try{
+      // PWA viewProfile: /api/users/:id carries friendStatus,
+      // following, blockedByMe, friendCount/friends and posts.
+      if(uid.isNotEmpty){
+        try{
+          final r=await ApiClient.instance.getJson('/api/users/$uid') as Map;
+          if(r['user'] is Map) {
+            u={...u,...Map<String,dynamic>.from(r['user'] as Map)};
+          }
+          if(r['posts'] is List) posts=r['posts'] as List;
+        }catch(_){}
+      }
       final knownName='${u['name'] ?? widget.name ?? ''}'.trim();
-      if(!isMe && knownName.isNotEmpty){
+      if(!isMe && knownName.isNotEmpty && u['friendStatus']==null){
         try{
           final r=await ApiClient.instance.getJson(
             '/api/search?q=${Uri.encodeQueryComponent(knownName)}') as Map;
@@ -458,7 +517,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
           }
         }catch(_){}
       }
-      try{
+      if(posts.isEmpty) try{
         final p=await ApiClient.instance.getJson('/api/posts?scope=home') as Map;
         posts=(((p)['posts'] as List?) ?? []).where((e){
           final m=e as Map;
@@ -477,6 +536,93 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
         {'userId':uid});
       if(mounted){ setState(()=>requested=true); snack(context,'Request sent'); }
     }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  Future<void> toggleFollow() async {
+    try{
+      final r=await ApiClient.instance.postJson('/api/follow/$uid') as Map;
+      if(mounted){
+        setState(()=>u['following']=r['following']==true);
+        snack(context,r['following']==true
+          ? 'Followed - announcements will reach you.'
+          : 'Unfollowed MiddleSchools.');
+      }
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  Future<void> respond(bool accept) async {
+    try{
+      await ApiClient.instance.postJson('/api/friends/respond',
+        {'userId':uid,'accept':accept});
+      if(mounted) snack(context,accept?'Friend added':'Request removed');
+      load();
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  Future<void> cancelRequest() async {
+    try{
+      await ApiClient.instance.postJson('/api/friends/cancel',
+        {'userId':uid});
+      if(mounted){ setState(()=>requested=false); snack(context,'Request cancelled'); }
+      load();
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  /// Block opens Block / Block and Report, exactly like the PWA.
+  Future<void> blockMenu(String name) async {
+    await showActionSheet(context,[
+      (ExpoIcons.block_outlined,'Block',() async => doBlock(name,false)),
+      (ExpoIcons.flag_outlined,'Block and Report',
+        () async => doBlock(name,true)),
+    ]);
+  }
+  Future<void> doBlock(String name,bool report) async {
+    try{
+      if(report) {
+        await ApiClient.instance.postJson('/api/report-user/$uid',
+          {'reason':'Blocked and reported by a friend'});
+      }
+      await ApiClient.instance.postJson('/api/block/$uid');
+      if(mounted){
+        setState((){ u['blockedByMe']=true; u['friendStatus']='none'; });
+        snack(context,report
+          ? '$name blocked and reported. Thank you - admins will review.'
+          : '$name blocked.');
+      }
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  Future<void> unblock() async {
+    try{
+      await ApiClient.instance.deleteJson('/api/block/$uid');
+      if(mounted){ setState(()=>u['blockedByMe']=false); snack(context,'Unblocked.'); }
+      load();
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  Future<void> copyProfileLink(String name)=>
+    msCopyProfileLink(context,name);
+  void openMessage(String name,String avatar) {
+    Navigator.push(context,MaterialPageRoute(builder:(_)=>DmScreen(
+      userId:uid,name:name,avatar:avatar,
+      online:u['online']==true,verified:hasVerifiedBadge(u),
+      pinkBadge:isPinkBadge(name))));
+  }
+  void showFriendsList(List<dynamic> friends) {
+    showModalBottomSheet<void>(context:context,showDragHandle:true,
+      builder:(sheet)=>SafeArea(child:ListView(shrinkWrap:true,children:[
+        const Padding(padding:EdgeInsets.fromLTRB(18,4,18,8),
+          child:Text('Friends',style:TextStyle(fontSize:18,
+            fontWeight:FontWeight.w900))),
+        if(friends.isEmpty) const Padding(
+          padding:EdgeInsets.fromLTRB(18,0,18,18),
+          child:Text('No friends yet.',style:TextStyle(color:MsColors.muted))),
+        for(final raw in friends) Builder(builder:(_){
+          final f=Map<String,dynamic>.from(raw as Map);
+          return ListTile(
+            leading:MsAvatar(name:'${f['name'] ?? 'Student'}',
+              imageUrl:ApiClient.instance.userMedia(f,'avatar'),radius:21),
+            title:VerifiedName(name:'${f['name'] ?? 'Student'}',size:15,
+              badge:hasVerifiedBadge(f),pink:isPinkBadge('${f['name']}')),
+            subtitle:Text('${f['school'] ?? ''}',
+              maxLines:1,overflow:TextOverflow.ellipsis),
+            onTap:(){ Navigator.pop(sheet); openUserProfile(context,f); });
+        }),
+      ])));
   }
   @override Widget build(BuildContext c){
     final name='${u['name'] ?? widget.name ?? 'Student'}';
@@ -498,9 +644,10 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                 child:cover.isEmpty
                   ? CustomPaint(painter:_CoverPainter())
                   : isVideoMediaUrl(cover)
-                    ? MsLoopingVideo(url:cover,
+                    ? MsLoopingVideo(key:ValueKey(cover),url:msCacheBustedMediaUrl(cover),
                         fallback:CustomPaint(painter:_CoverPainter()))
-                    : Image.network(cover,
+                    : Image.network(msCacheBustedMediaUrl(cover),
+                        key:ValueKey(cover),
                         headers:ApiClient.instance.mediaHeadersFor(cover),
                         fit:BoxFit.cover,
                         errorBuilder:(_,__,___)=>
@@ -554,29 +701,203 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             if('${u['bio'] ?? ''}'.isNotEmpty) Padding(
               padding:const EdgeInsets.only(top:8),
               child:Text('${u['bio']}')),
-            if(!isMe && uid.isNotEmpty) ...[
+            if(uid.isNotEmpty) ...[
               const SizedBox(height:16),
-              SizedBox(height:42,width:double.infinity,child:
-                status=='friends'
-                  ? OutlinedButton(onPressed:null,
-                      style:OutlinedButton.styleFrom(
-                        side:const BorderSide(color:MsColors.line),
-                        shape:RoundedRectangleBorder(
-                          borderRadius:BorderRadius.circular(11))),
-                      child:const Text('Friends',
-                        style:TextStyle(fontWeight:FontWeight.w900)))
-                  : FilledButton.icon(
-                      onPressed:(requested||status=='requested')
-                        ? null : addFriend,
-                      style:FilledButton.styleFrom(
-                        backgroundColor:MsColors.black,
-                        foregroundColor:Colors.white,
-                        shape:RoundedRectangleBorder(
-                          borderRadius:BorderRadius.circular(11))),
-                      icon:const Icon(ExpoIcons.person_add_outlined,size:17),
-                      label:Text((requested||status=='requested')
-                        ? 'Request sent' : 'Add Friend',
-                        style:const TextStyle(fontWeight:FontWeight.w900)))),
+              // PWA profile buttons: officials Follow / Get Verified /
+              // Promote (never Add Friend); friend Message + Block;
+              // student nonfriend Add Friend; own Edit Bio + Share.
+              // Three dots: Copy profile link, plus view/edit own only.
+              Row(children:[
+                if(isMe) ...[
+                  Expanded(child:SizedBox(height:42,child:FilledButton.icon(
+                    onPressed:()=>msEditBio(c,u,load),
+                    style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+                      foregroundColor:Colors.white,
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    icon:const Icon(ExpoIcons.edit,size:16),
+                    label:const Text('Edit Bio',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                  const SizedBox(width:8),
+                  Expanded(child:SizedBox(height:42,child:OutlinedButton.icon(
+                    onPressed:()=>copyProfileLink(name),
+                    style:OutlinedButton.styleFrom(
+                      side:const BorderSide(color:MsColors.line),
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    icon:const Icon(ExpoIcons.share_outlined,size:16),
+                    label:const Text('Share Profile',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                ] else if(name=='MiddleSchools') ...[
+                  Expanded(child:SizedBox(height:42,child:
+                    u['following']==true
+                    ? OutlinedButton.icon(onPressed:toggleFollow,
+                        style:OutlinedButton.styleFrom(
+                          side:const BorderSide(color:MsColors.line),
+                          shape:RoundedRectangleBorder(
+                            borderRadius:BorderRadius.circular(11))),
+                        icon:const Icon(ExpoIcons.check_circle_outline,size:17),
+                        label:const Text('Followed',
+                          style:TextStyle(fontWeight:FontWeight.w900)))
+                    : FilledButton.icon(onPressed:toggleFollow,
+                        style:FilledButton.styleFrom(
+                          backgroundColor:MsColors.black,
+                          foregroundColor:Colors.white,
+                          shape:RoundedRectangleBorder(
+                            borderRadius:BorderRadius.circular(11))),
+                        icon:const Icon(ExpoIcons.add_rounded,size:17),
+                        label:const Text('Follow',
+                          style:TextStyle(fontWeight:FontWeight.w900))))),
+                ] else if(name=='MiddleSchools Premium') ...[
+                  Expanded(child:SizedBox(height:42,child:FilledButton.icon(
+                    onPressed:ApiClient.instance.isPremium ? null
+                      : ()=>Navigator.push(c,MaterialPageRoute(
+                          builder:(_)=>const PremiumScreen())),
+                    style:FilledButton.styleFrom(
+                      backgroundColor:MsColors.black,
+                      foregroundColor:Colors.white,
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    icon:const MsVerifiedBadge(size:19),
+                    label:Text(ApiClient.instance.isPremium
+                        ? 'Verified' : 'Get Verified',
+                      style:const TextStyle(fontWeight:FontWeight.w900))))),
+                ] else if(name=='Promote') ...[
+                  Expanded(child:SizedBox(height:42,child:FilledButton.icon(
+                    // PWA Advertise entry: real Promote screen,
+                    // student picks one of their own posts there.
+                    onPressed:()=>Navigator.push(c,MaterialPageRoute(
+                      builder:(_)=>const PromoteScreen())),
+                    style:FilledButton.styleFrom(
+                      backgroundColor:MsColors.black,
+                      foregroundColor:Colors.white,
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    icon:const Icon(ExpoIcons.auto_awesome,size:17),
+                    label:const Text('Promote',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                ] else if(u['blockedByMe']==true) ...[
+                  Expanded(child:SizedBox(height:42,child:OutlinedButton(
+                    onPressed:unblock,
+                    style:OutlinedButton.styleFrom(
+                      side:const BorderSide(color:MsColors.line),
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    child:const Text('Unblock',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                ] else if(status=='friends') ...[
+                  Expanded(child:SizedBox(height:42,child:FilledButton.icon(
+                    onPressed:()=>openMessage(name,avatar),
+                    style:FilledButton.styleFrom(
+                      backgroundColor:MsColors.black,
+                      foregroundColor:Colors.white,
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    icon:const Icon(ExpoIcons.chatbubble_ellipses_outline,size:17),
+                    label:const Text('Message',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                  const SizedBox(width:8),
+                  Expanded(child:SizedBox(height:42,child:OutlinedButton.icon(
+                    onPressed:()=>blockMenu(name),
+                    style:OutlinedButton.styleFrom(
+                      foregroundColor:MsColors.red,
+                      side:const BorderSide(color:MsColors.red),
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    icon:const Icon(ExpoIcons.block_outlined,size:17),
+                    label:const Text('Block',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                ] else if(status=='incoming') ...[
+                  Expanded(child:SizedBox(height:42,child:FilledButton(
+                    onPressed:()=>respond(true),
+                    style:FilledButton.styleFrom(
+                      backgroundColor:MsColors.black,
+                      foregroundColor:Colors.white,
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    child:const Text('Accept friend request',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                ] else if(requested||status=='requested') ...[
+                  Expanded(child:SizedBox(height:42,child:OutlinedButton(
+                    onPressed:cancelRequest,
+                    style:OutlinedButton.styleFrom(
+                      side:const BorderSide(color:MsColors.line),
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    child:const Text('Cancel request',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                ] else ...[
+                  Expanded(child:SizedBox(height:42,child:FilledButton.icon(
+                    onPressed:addFriend,
+                    style:FilledButton.styleFrom(
+                      backgroundColor:MsColors.black,
+                      foregroundColor:Colors.white,
+                      shape:RoundedRectangleBorder(
+                        borderRadius:BorderRadius.circular(11))),
+                    icon:const Icon(ExpoIcons.person_add_outlined,size:17),
+                    label:const Text('Add Friend',
+                      style:TextStyle(fontWeight:FontWeight.w900))))),
+                ],
+                const SizedBox(width:8),
+                SizedBox(width:44,height:42,child:OutlinedButton(
+                  onPressed:()=>showActionSheet(c,[
+                    (ExpoIcons.copy_outlined,'Copy profile link',
+                      () async => copyProfileLink(name)),
+                    if(isMe && avatar.isNotEmpty)
+                      (ExpoIcons.person_circle_outline,'View profile picture',
+                        () async => showMsImageViewer(c,avatar,
+                          title:'Profile picture')),
+                    if(isMe && cover.isNotEmpty)
+                      (ExpoIcons.image_outlined,'View cover photo',
+                        () async => showMsImageViewer(c,cover,
+                          title:'Cover photo')),
+                    if(isMe)
+                      (ExpoIcons.photo_camera_outlined,'Edit profile picture',
+                        () async => msPickUploadProfileMedia(
+                          c,'avatar',u,load)),
+                    if(isMe)
+                      (ExpoIcons.image_outlined,'Edit cover photo',
+                        () async => msPickUploadProfileMedia(
+                          c,'cover',u,load)),
+                  ]),
+                  style:OutlinedButton.styleFrom(padding:EdgeInsets.zero,
+                    side:const BorderSide(color:MsColors.line),
+                    shape:RoundedRectangleBorder(
+                      borderRadius:BorderRadius.circular(11))),
+                  child:const Icon(ExpoIcons.more_horiz_rounded,size:19))),
+              ]),
+            ],
+            if(u['friends'] is List &&
+               (u['friends'] as List).isNotEmpty) ...[
+              const SizedBox(height:22),
+              Row(children:[
+                const Expanded(child:Text('Friends',
+                  style:TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
+                InkWell(onTap:()=>showFriendsList(u['friends'] as List),
+                  child:const Row(mainAxisSize:MainAxisSize.min,children:[
+                    Text('See all',style:TextStyle(fontWeight:FontWeight.w800)),
+                    SizedBox(width:3),
+                    Icon(ExpoIcons.arrow_forward_rounded,size:17)])),
+              ]),
+              const SizedBox(height:12),
+              Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                for(final raw in (u['friends'] as List).take(4))
+                  Expanded(child:Builder(builder:(_){
+                    final f=Map<String,dynamic>.from(raw as Map);
+                    return InkWell(onTap:()=>openUserProfile(c,f),
+                      borderRadius:BorderRadius.circular(14),
+                      child:Column(children:[
+                        MsAvatar(name:'${f['name'] ?? 'Student'}',
+                          imageUrl:ApiClient.instance.userMedia(f,'avatar'),
+                          radius:32,online:f['online']==true),
+                        const SizedBox(height:7),
+                        Text('${f['name'] ?? ''}'.split(' ').first,
+                          style:const TextStyle(fontWeight:FontWeight.w900,
+                            fontSize:13),
+                          maxLines:1,overflow:TextOverflow.ellipsis),
+                      ]));
+                  })),
+              ]),
             ],
             const SizedBox(height:24),
             const Text('Posts',style:TextStyle(fontSize:20,

@@ -189,6 +189,26 @@ void main() {
         .forwarded, 1);
   });
 
+  test('forwarded post card payload parses, previews, never raw JSON', () {
+    final sent = postPayload(postId: 'post1', title: 'Hello class',
+        authorId: 'u1', authorName: 'Ada',
+        authorAvatar: '/media/a.jpg', media: '/media/x.jpg',
+        thumb: '/media/x.jpg', forwarded: 1);
+    expect(jsonDecode(sent), {
+      'kind': 'post', 'postId': 'post1', 'title': 'Hello class',
+      'author': {'id': 'u1', 'name': 'Ada', 'avatar': '/media/a.jpg'},
+      'authorName': 'Ada', 'media': '/media/x.jpg',
+      'thumb': '/media/x.jpg', 'forwarded': 1});
+    final p = parseChatPayload(sent);
+    expect(p.kind, 'post');
+    expect(p.postId, 'post1');
+    expect(p.postTitle, 'Hello class');
+    expect(p.postAuthorName, 'Ada');
+    expect(p.postThumb, '/media/x.jpg');
+    expect(p.forwarded, 1);
+    expect(payloadPreview(sent), 'Shared post: Hello class');
+  });
+
   test('correction 13: forwarded label wording', () {
     expect(forwardedLabel(0), '');
     expect(forwardedLabel(1), 'Forwarded');

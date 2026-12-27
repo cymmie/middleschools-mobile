@@ -9,6 +9,7 @@ import '../../host/widgets.dart';
 import '../post/post_card.dart';
 import '../stories/stories_screen.dart';
 import '../create_post/create_post_screen.dart';
+import '../profile/profile_screen.dart';
 import '../stories/create_story_screen.dart';
 import '../../host/push_calls.dart';
 
@@ -23,6 +24,56 @@ import '../../host/push_calls.dart';
 /// white 20px-radius cards with layered soft shadow (MsCard /
 /// msCardDecoration), Nunito hierarchy - 900 headings, 800 names,
 /// 600 body, muted 12.5 meta lines.
+
+/// Silent-sync merge that never reshuffles what is on screen:
+/// posts already visible keep their exact relative order (their
+/// data is refreshed in place), deleted posts drop out, and each
+/// genuinely new post is inserted just before the first visible
+/// post that follows it in the server order (or at the end).
+/// The server order itself is never re-sorted on the client:
+/// Home ranking is the per-user algorithm in GET /api/posts,
+/// School/Class are server chronological with pinned first, and
+/// Promote/Advertisement cards are inserted slots, not a sort.
+List<dynamic> mergeFeedOrder(List<dynamic> visible,
+    List<dynamic> incoming) {
+  String idOf(dynamic e) => '${(e as Map)['id'] ?? ''}';
+  final fresh = {for (final e in incoming) idOf(e): e};
+  final merged = [for (final e in visible)
+    if (fresh.containsKey(idOf(e))) fresh[idOf(e)]];
+  final visibleIds = visible.map(idOf).toSet();
+  for (var i = 0; i < incoming.length; i++) {
+    final e = incoming[i];
+    if (visibleIds.contains(idOf(e))) continue;
+    // First later server post that is already visible anchors it.
+    var anchor = -1;
+    for (var j = i + 1; j < incoming.length; j++) {
+      final idx = merged.indexWhere((m) => idOf(m) == idOf(incoming[j]));
+      if (idx >= 0) { anchor = idx; break; }
+    }
+    if (anchor >= 0) { merged.insert(anchor, e); }
+    else { merged.add(e); }
+  }
+  return merged;
+}
+
+/// Promote + Advertisement slot after the 2nd post and then every
+/// 4th post, exactly the PWA Home pattern, now in every scope.
+bool feedSlotAfter(int postIndex) =>
+    postIndex == 1 || (postIndex + 1) % 4 == 0;
+/// Rotating Promote sequence: slot n shows promoted[n % length],
+/// so the sequence is preserved across silent syncs (the list is
+/// fetched once, never reshuffled or refetched in background).
+Map<String,dynamic>? promotedForSlot(List<dynamic> promoted, int slot) =>
+  promoted.isEmpty ? null
+    : Map<String,dynamic>.from(promoted[slot % promoted.length] as Map);
+
+const timetableDays=['Monday','Tuesday','Wednesday','Thursday','Friday'];
+/// Timetable rows for one day, in server (period) order.
+List<Map<String,dynamic>> timetableForDay(List<dynamic> timetable,
+    String day) => [for (final e in timetable)
+  if ('${(e as Map)['day'] ?? ''}' == day)
+    Map<String,dynamic>.from(e)];
+
 class FeedScreen extends StatefulWidget {
   final String scope; final String title;
   const FeedScreen({super.key, required this.scope, required this.title});
@@ -30,8 +81,11 @@ class FeedScreen extends StatefulWidget {
 }
 class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> posts=[]; List<dynamic> stories=[];
+  List<dynamic> promoted=[]; bool _promotedTried=false;
   bool loading=true; String? error;
   Map<String,dynamic>? community; List<dynamic> timetable=[];
+  String ttDay=timetableDays[
+    (DateTime.now().weekday-1).clamp(0,4)];
   StreamSubscription<Map<String,dynamic>>? _pushSub;
   @override void initState(){super.initState();load();
     // Correction 7 realtime: Firebase push syncs the feed silently
@@ -45,8 +99,21 @@ class _FeedScreenState extends State<FeedScreen> {
     // silently over what is already on screen.
     if(!silent && posts.isEmpty) setState((){loading=true;error=null;});
     try {
+      // Server order is authoritative: Home hits the per-user
+      // ranked algorithm in GET /api/posts, School/Class the
+      // server chronological order. Never re-sort on the client.
       final r=await ApiClient.instance.getJson('/api/posts?scope=${widget.scope}');
-      posts=((r as Map)['posts'] as List?) ?? [];
+      final incoming=((r as Map)['posts'] as List?) ?? [];
+      posts=(silent && posts.isNotEmpty)
+        ? mergeFeedOrder(posts,incoming) : incoming;
+      // Promote rotation: fetch once (again only on an explicit
+      // non-silent reload), never on silent sync.
+      if(!_promotedTried || !silent){
+        _promotedTried=true;
+        try { final pr=await ApiClient.instance.getJson('/api/promoted');
+          promoted=((pr as Map)['promoted'] as List?) ?? [];
+        } catch(_){}
+      }
       if (widget.scope=='home') {
         try { final s=await ApiClient.instance.getJson('/api/stories');
           stories=((s as Map)['stories'] as List?) ?? []; } catch(_){}
@@ -90,7 +157,7 @@ class _FeedScreenState extends State<FeedScreen> {
       final e=Map<String,dynamic>.from(raw as Map);
       final a=e['author'] is Map
         ? Map<String,dynamic>.from(e['author'] as Map)
-        : {'id':e['uid'],'name':e['name'],'avatar':e['avatar']};
+        : {'id':e['uid'],'name':e['name'],'avatar':ApiClient.instance.userMedia(e,'avatar')};
       final key='${a['id'] ?? a['name'] ?? ''}';
       if(key.isEmpty || !seen.add(key)) continue;
       out.add(a);
@@ -107,6 +174,79 @@ class _FeedScreenState extends State<FeedScreen> {
       Text(label,style:const TextStyle(color:MsColors.muted,fontSize:11.5,
         fontWeight:FontWeight.w600)),
     ]);
+
+
+  Map<String,dynamic>? get classRep {
+    final klass=community?['class'];
+    if(klass is Map && klass['rep'] is Map) {
+      return Map<String,dynamic>.from(klass['rep'] as Map);
+    }
+    return null;
+  }
+  bool get isClassRep =>
+    classRep!=null && '${classRep!['id'] ?? ''}'==ApiClient.instance.myId;
+
+  Future<void> claimClassRep() async {
+    try {
+      await ApiClient.instance.postJson('/api/class/rep');
+      if(mounted) snack(context,'You are now the class representative.');
+      await load(silent:true);
+    } catch(e){ if(mounted) snack(context,'$e'); }
+  }
+
+  /// Schoolmates (School) / Classmates (Class) list from the real
+  /// /api/schoolmates roster; Class filters sameClass. Tapping a
+  /// student opens their profile.
+  Future<void> openMembers() async {
+    final isClass=widget.scope=='class';
+    List<dynamic> mates=[];
+    try {
+      final r=await ApiClient.instance.getJson('/api/schoolmates') as Map;
+      mates=((r['schoolmates'] as List?) ?? [])
+        .where((e)=>!isClass || (e as Map)['sameClass']==true).toList();
+    } catch(e){ if(mounted) snack(context,'$e'); return; }
+    if(!mounted) return;
+    await showModalBottomSheet<void>(context:context,showDragHandle:true,
+      isScrollControlled:true,
+      builder:(sheet)=>SafeArea(child:Padding(
+        padding:const EdgeInsets.fromLTRB(16,2,16,16),
+        child:Column(mainAxisSize:MainAxisSize.min,
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(isClass?'Classmates':'Schoolmates',
+            style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+          const SizedBox(height:3),
+          Text(isClass?'Students in your class'
+              :'Students in your school',
+            style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
+          const SizedBox(height:10),
+          if(mates.isEmpty)
+            const Padding(padding:EdgeInsets.symmetric(vertical:18),
+              child:Text('No students here yet.',
+                style:TextStyle(color:MsColors.muted,
+                  fontWeight:FontWeight.w700)))
+          else ConstrainedBox(
+            constraints:const BoxConstraints(maxHeight:420),
+            child:ListView.builder(shrinkWrap:true,
+              itemCount:mates.length,
+              itemBuilder:(_,i){
+                final u=Map<String,dynamic>.from(mates[i] as Map);
+                return ListTile(
+                  leading:MsAvatar(name:'${u['name'] ?? 'Student'}',
+                    imageUrl:ApiClient.instance.userMedia(u,'avatar'),radius:21),
+                  title:VerifiedName(name:'${u['name'] ?? 'Student'}',
+                    size:14.5,badge:hasVerifiedBadge(u),
+                    pink:isPinkBadge('${u['name'] ?? ''}')),
+                  subtitle:Text(
+                    [u['class_level'] ?? u['classLevel'],u['school']]
+                      .where((e)=>e!=null && '$e'.isNotEmpty).join(' - '),
+                    maxLines:1,overflow:TextOverflow.ellipsis),
+                  onTap:(){
+                    Navigator.pop(sheet);
+                    openUserProfile(context,u);
+                  });
+              })),
+        ]))));
+  }
 
   Widget schoolHeader(Map<String,dynamic> me){
     final school=Map<String,dynamic>.from((community?['school'] as Map?)??{});
@@ -175,7 +315,9 @@ class _FeedScreenState extends State<FeedScreen> {
               ]),
               const SizedBox(height:12),
               Row(children:[
-                statBlock('$members','Members'),
+                InkWell(onTap:openMembers,
+                  borderRadius:BorderRadius.circular(8),
+                  child:statBlock('$members','Schoolmates')),
                 if(avatars.isNotEmpty) ...[
                   const SizedBox(width:12),
                   SizedBox(width:26.0+(avatars.length-1)*15,height:26,
@@ -187,7 +329,7 @@ class _FeedScreenState extends State<FeedScreen> {
                               color:dark?const Color(0xFF171717):Colors.white,
                               width:2)),
                           child:MsAvatar(name:'${avatars[i]['name'] ?? 'S'}',
-                            imageUrl:'${avatars[i]['avatar'] ?? ''}',
+                            imageUrl:ApiClient.instance.userMedia(avatars[i],'avatar'),
                             radius:11.5))),
                     ])),
                 ],
@@ -302,8 +444,12 @@ class _FeedScreenState extends State<FeedScreen> {
         Row(children:[
           const Icon(ExpoIcons.people_outline,size:17),
           const SizedBox(width:7),
-          Text('$members Members',style:const TextStyle(fontSize:12.5,
-            fontWeight:FontWeight.w800)),
+          InkWell(onTap:openMembers,
+            borderRadius:BorderRadius.circular(8),
+            child:Padding(padding:const EdgeInsets.symmetric(vertical:2),
+              child:Text('$members Classmates',
+                style:const TextStyle(fontSize:12.5,
+                  fontWeight:FontWeight.w800)))),
           if(online!=null) ...[
             const SizedBox(width:18),
             Container(width:8,height:8,decoration:const BoxDecoration(
@@ -318,6 +464,25 @@ class _FeedScreenState extends State<FeedScreen> {
                 color:dark?const Color(0xFF2A2A2A):MsColors.line)),
             child:const Icon(ExpoIcons.more_horiz,size:16,color:MsColors.muted)),
         ]),
+        // No class rep yet: any classmate may become rep
+        // (POST /api/class/rep; server 409s if one now exists).
+        if(community!=null && classRep==null) ...[
+          const SizedBox(height:12),
+          Material(color:MsColors.black,
+            borderRadius:BorderRadius.circular(13),
+            clipBehavior:Clip.antiAlias,
+            child:InkWell(onTap:claimClassRep,
+              child:const SizedBox(height:42,
+                child:Row(mainAxisAlignment:MainAxisAlignment.center,
+                  children:[
+                    Icon(ExpoIcons.person_outline,color:Colors.white,
+                      size:16),
+                    SizedBox(width:8),
+                    Text('Become Class Rep',style:TextStyle(
+                      color:Colors.white,fontSize:13.5,
+                      fontWeight:FontWeight.w900)),
+                  ])))),
+        ],
       ]));
   }
 
@@ -329,7 +494,7 @@ class _FeedScreenState extends State<FeedScreen> {
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
           MsAvatar(name:ApiClient.instance.myName,
-            imageUrl:'${me['avatar'] ?? ''}',radius:19),
+            imageUrl:ApiClient.instance.userMedia(me,'avatar'),radius:19),
           const SizedBox(width:8),
           Expanded(child:InkWell(onTap:()=>openCreate(),
             borderRadius:BorderRadius.circular(12),
@@ -361,44 +526,49 @@ class _FeedScreenState extends State<FeedScreen> {
           ],
         ]),
         const SizedBox(height:10),
+        // Exact composer types, shared constants with Create Post.
+        // School: Announcement, News updates, Event, Activity.
+        // Class: Announcement, Assignment, Lesson update,
+        // Study material. Exact prefixes ride in the text.
         if(school) Wrap(spacing:7,runSpacing:7,children:[
-          typeChip('Announcement',ExpoIcons.campaign_outlined,
-            const Color(0xFFFFF0B8),MsColors.black,
-            'Announcement','Announcement: '),
-          typeChip('Big news',ExpoIcons.bolt_outlined,
-            const Color(0xFFFFE0DE),MsColors.red,
-            'Achievement','Big news! '),
-          typeChip('School news',ExpoIcons.newspaper_outlined,
-            const Color(0xFFFFF6D6),const Color(0xFFB8860B),
-            'School News','School news: '),
-          typeChip('Upcoming event',ExpoIcons.event_outlined,
-            const Color(0xFFFFE0DE),MsColors.red,
-            'Event','Upcoming event: '),
-          typeChip('School activity',ExpoIcons.groups_outlined,
-            const Color(0xFFDDF3E4),const Color(0xFF15803D),
-            'Activity','School activity: '),
+          for(var i=0;i<schoolComposerTypes.length;i++)
+            typeChip(schoolComposerTypes[i].$2,
+              const [ExpoIcons.campaign_outlined,
+                ExpoIcons.newspaper_outlined,ExpoIcons.event_outlined,
+                ExpoIcons.groups_outlined][i],
+              const [Color(0xFFFFF0B8),Color(0xFFFFF6D6),
+                Color(0xFFFFE0DE),Color(0xFFDDF3E4)][i],
+              const [MsColors.black,Color(0xFFB8860B),MsColors.red,
+                Color(0xFF15803D)][i],
+              schoolComposerTypes[i].$1,schoolComposerTypes[i].$3),
         ]) else Row(children:[
-          for(final t in [
-            ('Announcement',ExpoIcons.campaign_outlined,const Color(0xFFFFF0B8),'Class Announcement','Class announcement: '),
-            ('Assignment',ExpoIcons.assignment_outlined,const Color(0xFFFFE0DE),'Assignment','Assignment: '),
-            ('Lesson update',ExpoIcons.menu_book_outlined,const Color(0xFFFFF6D6),'Lesson Update','Lesson update: '),
-            ('Study material',ExpoIcons.layers_outlined,const Color(0xFFDDF3E4),'Study Material','Study material: '),
-            ('Quick question',ExpoIcons.help_outline,const Color(0xFFFFE0DE),'Question','Quick question: '),
-          ]) Expanded(child:Padding(
+          for(var i=0;i<classComposerTypes.length;i++)
+            Expanded(child:Padding(
             padding:const EdgeInsets.symmetric(horizontal:3),
-            child:Material(color:t.$3,borderRadius:BorderRadius.circular(14),
+            child:Material(
+              color:const [Color(0xFFFFF0B8),Color(0xFFFFE0DE),
+                Color(0xFFFFF6D6),Color(0xFFDDF3E4)][i],
+              borderRadius:BorderRadius.circular(14),
               clipBehavior:Clip.antiAlias,
-              child:InkWell(onTap:()=>openCreate(type:t.$4,text:t.$5),
+              child:InkWell(
+                onTap:()=>openCreate(type:classComposerTypes[i].$1,
+                  text:classComposerTypes[i].$3),
                 child:Padding(padding:const EdgeInsets.symmetric(
                     vertical:9,horizontal:2),
                   child:Column(children:[
-                    Icon(t.$2,size:20,color:MsColors.black),
+                    Icon(const [ExpoIcons.campaign_outlined,
+                      ExpoIcons.assignment_outlined,
+                      ExpoIcons.menu_book_outlined,
+                      ExpoIcons.layers_outlined][i],
+                      size:20,color:MsColors.black),
                     const SizedBox(height:6),
                     FittedBox(fit:BoxFit.scaleDown,
-                      child:Text(t.$1,textAlign:TextAlign.center,maxLines:1,
+                      child:Text(classComposerTypes[i].$2,
+                        textAlign:TextAlign.center,maxLines:1,
                         softWrap:false,
                         style:const TextStyle(fontSize:10,height:1.15,
-                          fontWeight:FontWeight.w800,color:MsColors.black))),
+                          fontWeight:FontWeight.w800,
+                          color:MsColors.black))),
                   ])))))),
         ]),
       ]));
@@ -449,7 +619,7 @@ class _FeedScreenState extends State<FeedScreen> {
             },
             child:Column(children:[
               Stack(children:[
-                storyAvatar(ApiClient.instance.myName,'${me['avatar'] ?? ''}',52),
+                storyAvatar(ApiClient.instance.myName,ApiClient.instance.userMedia(me,'avatar'),52),
                 // Approved grey plus badge, bottom-right of Your Story.
                 Positioned(right:0,bottom:1,child:Container(
                   width:18,height:18,alignment:Alignment.center,
@@ -472,7 +642,7 @@ class _FeedScreenState extends State<FeedScreen> {
             stories:stories.map((e)=>Map<String,dynamic>.from(e as Map)).toList(),
             initialIndex:i)));
         },child:Column(children:[
-          storyAvatar('${a['name'] ?? 'S'}','${a['avatar'] ?? ''}',48,ring:rings[i%3]),
+          storyAvatar('${a['name'] ?? 'S'}',ApiClient.instance.userMedia(a,'avatar'),48,ring:rings[i%3]),
           const SizedBox(height:5),
           SizedBox(width:56,child:Text(
             '${a['name'] ?? ''}'.trim().split(' ').first,
@@ -483,43 +653,76 @@ class _FeedScreenState extends State<FeedScreen> {
       }));
   }
 
+  /// Mon-Fri timetable. Everyone views; only the class rep sees
+  /// Add/Edit, saving a whole day through the bulk endpoint
+  /// POST /api/class/timetable/bulk {day, items:[{period,
+  /// subject, teacher}]} (server also enforces rep-only).
   Widget timetableCard(){
     const bars=[MsColors.yellow,MsColors.red,MsColors.green];
     const tints=[Color(0xFFFFF0B8),Color(0xFFFFE0DE),Color(0xFFDDF3E4)];
     const icons=[ExpoIcons.calculate_outlined,ExpoIcons.menu_book_outlined,
       ExpoIcons.eco_outlined];
     final dark=Theme.of(context).brightness==Brightness.dark;
+    final dayItems=timetableForDay(timetable,ttDay);
     return MsCard(padding:const EdgeInsets.all(13),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
-            children:[
-              const Text('Timetable',style:TextStyle(fontSize:17,
+          const Expanded(child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Timetable',style:TextStyle(fontSize:17,
                 fontWeight:FontWeight.w900,letterSpacing:-0.4)),
-              const SizedBox(height:2),
-              Text('${timetable.first['day'] ?? 'Today'}',
-                style:const TextStyle(color:MsColors.muted,fontSize:11.5,
+              SizedBox(height:2),
+              Text('Monday to Friday',
+                style:TextStyle(color:MsColors.muted,fontSize:11.5,
                   fontWeight:FontWeight.w600)),
             ])),
-          Material(color:dark?const Color(0xFF1E1E1E):MsColors.grey,
+          if(isClassRep) Material(color:MsColors.black,
             borderRadius:BorderRadius.circular(10),
             clipBehavior:Clip.antiAlias,
-            child:InkWell(onTap:load,
-              child:const Padding(padding:EdgeInsets.symmetric(
-                  horizontal:9,vertical:6),
+            child:InkWell(onTap:()=>editTimetableDay(ttDay),
+              child:Padding(padding:const EdgeInsets.symmetric(
+                  horizontal:10,vertical:7),
                 child:Row(mainAxisSize:MainAxisSize.min,children:[
-                  Icon(ExpoIcons.calendar_today_outlined,size:13),
-                  SizedBox(width:6),
-                  Text('Today',style:TextStyle(fontSize:11.5,
-                    fontWeight:FontWeight.w800)),
-                  SizedBox(width:2),
-                  Icon(ExpoIcons.chevron_right,size:13),
+                  const Icon(ExpoIcons.edit_outlined,size:13,
+                    color:Colors.white),
+                  const SizedBox(width:6),
+                  Text(dayItems.isEmpty?'Add':'Edit',
+                    style:const TextStyle(fontSize:11.5,
+                      fontWeight:FontWeight.w800,color:Colors.white)),
                 ])))),
         ]),
+        const SizedBox(height:10),
+        Row(children:[
+          for(final day in timetableDays) Expanded(child:Padding(
+            padding:const EdgeInsets.symmetric(horizontal:2),
+            child:Material(
+              color:day==ttDay?MsColors.black
+                :(dark?const Color(0xFF1E1E1E):MsColors.grey),
+              borderRadius:BorderRadius.circular(10),
+              clipBehavior:Clip.antiAlias,
+              child:InkWell(onTap:()=>setState(()=>ttDay=day),
+                child:Padding(padding:const EdgeInsets.symmetric(
+                    vertical:7),
+                  child:Text(day.substring(0,3),
+                    textAlign:TextAlign.center,
+                    style:TextStyle(fontSize:11.5,
+                      fontWeight:FontWeight.w900,
+                      color:day==ttDay?Colors.white:MsColors.muted))))))),
+        ]),
         const SizedBox(height:6),
-        for(var i=0;i<timetable.length;i++) Builder(builder:(_){
-          final t=Map<String,dynamic>.from(timetable[i] as Map);
-          final time='${t['time'] ?? ''}'.trim();
+        if(dayItems.isEmpty) Padding(
+          padding:const EdgeInsets.symmetric(vertical:10),
+          child:Text(isClassRep
+              ? 'No lessons for $ttDay yet. Tap Add to set them.'
+              : classRep==null
+                ? 'No lessons for $ttDay yet.'
+                : 'No lessons for $ttDay yet. Your class rep '
+                  '(${classRep!['name'] ?? ''}) adds them.',
+            style:const TextStyle(color:MsColors.muted,fontSize:12.5,
+              fontWeight:FontWeight.w600))),
+        for(var i=0;i<dayItems.length;i++) Builder(builder:(_){
+          final t=dayItems[i];
+          final period='${t['period'] ?? ''}'.trim();
           return Column(children:[
             if(i>0) Divider(height:1,thickness:1,indent:14,
               color:dark?const Color(0xFF2A2A2A):MsColors.line),
@@ -533,7 +736,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   decoration:BoxDecoration(
                     color:dark?const Color(0xFF1E1E1E):MsColors.grey,
                     borderRadius:BorderRadius.circular(10)),
-                  child:Text(time.isNotEmpty?time:'Period\n${t['period'] ?? ''}',
+                  child:Text(period.isNotEmpty?period:'Period ${i+1}',
                     textAlign:TextAlign.center,maxLines:2,
                     style:const TextStyle(fontWeight:FontWeight.w900,
                       fontSize:11.5,height:1.2))),
@@ -560,6 +763,106 @@ class _FeedScreenState extends State<FeedScreen> {
           ]);
         }),
       ]));
+  }
+
+  /// Rep-only day editor: period / subject / teacher rows saved
+  /// in one bulk call. Removing a row here removes it on save
+  /// (bulk replaces the whole day server-side).
+  Future<void> editTimetableDay(String day) async {
+    final existing=timetableForDay(timetable,day);
+    final rows=<({TextEditingController period,
+        TextEditingController subject,
+        TextEditingController teacher})>[
+      for(final t in existing)
+        (period:TextEditingController(text:'${t['period'] ?? ''}'),
+         subject:TextEditingController(text:'${t['subject'] ?? ''}'),
+         teacher:TextEditingController(text:'${t['teacher'] ?? ''}')),
+      if(existing.isEmpty)
+        (period:TextEditingController(),
+         subject:TextEditingController(),
+         teacher:TextEditingController()),
+    ];
+    final saved=await showModalBottomSheet<bool>(context:context,
+      showDragHandle:true,isScrollControlled:true,
+      builder:(sheet)=>StatefulBuilder(builder:(sheet,setSheet)=>
+        SafeArea(child:Padding(
+          padding:EdgeInsets.fromLTRB(16,2,16,
+            16+MediaQuery.of(sheet).viewInsets.bottom),
+          child:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('$day timetable',style:const TextStyle(fontSize:17,
+              fontWeight:FontWeight.w900)),
+            const SizedBox(height:3),
+            const Text('Only you, the class rep, can edit this.',
+              style:TextStyle(color:MsColors.muted,fontSize:12.5)),
+            const SizedBox(height:12),
+            ConstrainedBox(constraints:const BoxConstraints(maxHeight:380),
+              child:ListView.builder(shrinkWrap:true,
+                itemCount:rows.length,
+                itemBuilder:(_,i)=>Padding(
+                  padding:const EdgeInsets.only(bottom:8),
+                  child:Row(children:[
+                    SizedBox(width:76,child:TextField(
+                      controller:rows[i].period,
+                      decoration:const InputDecoration(
+                        hintText:'Period',isDense:true))),
+                    const SizedBox(width:8),
+                    Expanded(child:TextField(
+                      controller:rows[i].subject,
+                      decoration:const InputDecoration(
+                        hintText:'Subject',isDense:true))),
+                    const SizedBox(width:8),
+                    Expanded(child:TextField(
+                      controller:rows[i].teacher,
+                      decoration:const InputDecoration(
+                        hintText:'Teacher',isDense:true))),
+                    IconButton(
+                      icon:const Icon(ExpoIcons.close,size:18,
+                        color:MsColors.muted),
+                      onPressed:rows.length<=1?null:()=>
+                        setSheet(()=>rows.removeAt(i))),
+                  ])))),
+            if(rows.length<15) TextButton.icon(
+              onPressed:()=>setSheet(()=>rows.add(
+                (period:TextEditingController(),
+                 subject:TextEditingController(),
+                 teacher:TextEditingController()))),
+              icon:const Icon(ExpoIcons.add,size:16),
+              label:const Text('Add subject')),
+            const SizedBox(height:8),
+            SizedBox(width:double.infinity,height:46,
+              child:FilledButton(
+                style:FilledButton.styleFrom(
+                  backgroundColor:MsColors.black,
+                  foregroundColor:Colors.white,
+                  shape:RoundedRectangleBorder(
+                    borderRadius:BorderRadius.circular(14))),
+                onPressed:() async {
+                  final items=[for(final r in rows)
+                    if(r.subject.text.trim().isNotEmpty)
+                      {'period':r.period.text.trim(),
+                       'subject':r.subject.text.trim(),
+                       'teacher':r.teacher.text.trim()}];
+                  if(items.isEmpty){
+                    snack(sheet,'Add at least one subject.'); return;
+                  }
+                  try {
+                    await ApiClient.instance.postJson(
+                      '/api/class/timetable/bulk',
+                      {'day':day,'items':items});
+                    if(sheet.mounted) Navigator.pop(sheet,true);
+                  } catch(e){ if(sheet.mounted) snack(sheet,'$e'); }
+                },
+                child:Text('Save $day timetable',
+                  style:const TextStyle(fontWeight:FontWeight.w900)))),
+          ])))));
+    for(final r in rows){
+      r.period.dispose(); r.subject.dispose(); r.teacher.dispose();
+    }
+    if(saved==true && mounted){
+      snack(context,'$day timetable saved.');
+      await load(silent:true);
+    }
   }
 
   Widget assignmentCard(){
@@ -617,7 +920,7 @@ class _FeedScreenState extends State<FeedScreen> {
           classHeader(me),const SizedBox(height:12)],
         if (widget.scope=='home') ...[
           storiesRow(me),const SizedBox(height:12)],
-        if (widget.scope=='class' && timetable.isNotEmpty) ...[
+        if (widget.scope=='class') ...[
           timetableCard(),const SizedBox(height:12)],
         if(widget.scope=='class') ...[
           assignmentCard(),
@@ -655,15 +958,36 @@ class _FeedScreenState extends State<FeedScreen> {
             ])),
           const SizedBox(height:12),
         ],
+        // Promote + Advertisement cards in Home, School and Class
+        // alike (PWA Home pattern): after the 2nd post, then every
+        // 4th, Promote rotating in sequence then Advertisement.
+        // Short feeds still get one slot at the end.
         for (var i=0;i<posts.length;i++) ...[
           PostCard(key:ValueKey('post-${(posts[i] as Map)['id']}'),
             post:Map<String,dynamic>.from(posts[i] as Map),
             onChanged:()=>load(silent:true),scope:widget.scope),
           const SizedBox(height:12),
-          if (widget.scope=='home' && i==0) ...[
+          if (feedSlotAfter(i)) ...[
+            if (promotedForSlot(promoted,
+                [for(var j=0;j<i;j++) if(feedSlotAfter(j)) j].length)
+                !=null) ...[
+              PromotedCard(
+                key:ValueKey('promo-${promotedForSlot(promoted,
+                  [for(var j=0;j<i;j++) if(feedSlotAfter(j)) j].length)!['promo_id']}'),
+                promo:promotedForSlot(promoted,
+                  [for(var j=0;j<i;j++) if(feedSlotAfter(j)) j].length)!,
+                scope:widget.scope),
+              const SizedBox(height:12)],
             const SponsoredCard(),const SizedBox(height:12)],
         ],
-        if (widget.scope=='home' && posts.isEmpty) const SponsoredCard(),
+        if (posts.length<2) ...[
+          if (promotedForSlot(promoted,0)!=null) ...[
+            PromotedCard(
+              key:ValueKey('promo-${promotedForSlot(promoted,0)!['promo_id']}'),
+              promo:promotedForSlot(promoted,0)!,
+              scope:widget.scope),
+            const SizedBox(height:12)],
+          const SponsoredCard()],
       ])),
       // Correction 8 Home bubble: round Create Post button floating
       // bottom-right, above the bottom navigation (circled by
@@ -678,6 +1002,207 @@ class _FeedScreenState extends State<FeedScreen> {
               child:const SizedBox(width:58,height:58,
                 child:Icon(ExpoIcons.add,size:30,color:MsColors.yellow)))))),
     ]);
+  }
+}
+
+
+/// Promote card from GET /api/promoted, rotating through active
+/// promotions in Home, School and Class feeds. Internal promos
+/// show the promoted post with Like/Comment/Share; external
+/// promos show the business creative. Actions follow the promo
+/// purpose exactly like the PWA promotedCardHTML, and every
+/// view/action reports /api/promote/event.
+class PromotedCard extends StatefulWidget {
+  final Map<String,dynamic> promo;
+  final String scope;
+  const PromotedCard({super.key,required this.promo,
+    this.scope='home'});
+  @override State<PromotedCard> createState()=>_PromotedCardState();
+}
+class _PromotedCardState extends State<PromotedCard> {
+  static final _viewed=<String>{};
+  bool liked=false;
+  Map<String,dynamic> get pr=>widget.promo;
+  bool get internal=>'${pr['kind'] ?? ''}'=='internal';
+  String get purpose=>'${pr['purpose'] ?? 'visibility'}';
+  @override void initState(){super.initState();event('view');}
+  void event(String kind){
+    final id='${pr['promo_id'] ?? ''}';
+    if(id.isEmpty) return;
+    if(kind=='view' && !_viewed.add(id)) return;
+    ApiClient.instance.postJson('/api/promote/event',
+      {'promo_id':id,'event':kind}).catchError((_)=>null);
+  }
+  Map<String,dynamic> get postMap=>{'id':pr['post_id'],
+    'text':pr['text'],'image':pr['image'],'type':'Promoted',
+    'author':{'id':pr['author_id'],'name':pr['name'],
+      'avatar':ApiClient.instance.userMedia(pr,'avatar'),'school':pr['school'],
+      'class_level':pr['class_level']}};
+  Future<void> openLink(String url) async {
+    final uri=Uri.tryParse(url);
+    if(uri!=null && (uri.scheme=='https' || uri.scheme=='http')){
+      await launchUrl(uri,mode:LaunchMode.externalApplication);
+    } else if(mounted) snack(context,'Link is opening soon.');
+  }
+  Widget actionBtn(IconData icon,String label,VoidCallback onTap)=>
+    Expanded(child:InkWell(onTap:onTap,
+      child:Padding(padding:const EdgeInsets.symmetric(vertical:8),
+        child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+          Icon(icon,size:18),const SizedBox(width:6),
+          Text(label,style:const TextStyle(fontSize:12.5,
+            fontWeight:FontWeight.w800)),
+        ]))));
+  Widget? actionRow(BuildContext c){
+    final dark=Theme.of(c).brightness==Brightness.dark;
+    Widget row(List<Widget> children)=>Column(children:[
+      const SizedBox(height:9),
+      Divider(height:1,thickness:1,
+        color:dark?const Color(0xFF2A2A2A):MsColors.line),
+      Row(children:children)]);
+    if(internal && purpose=='like'){
+      return row([
+        actionBtn(liked?ExpoIcons.favorite:ExpoIcons.favorite_border,
+          'Like',() async {
+            event('like');
+            setState(()=>liked=!liked);
+            try{ await ApiClient.instance.postJson(
+              '/api/posts/${pr['post_id']}/react',{'reaction':'love'});
+            }catch(e){ if(mounted){ setState(()=>liked=!liked);
+              snack(context,'$e'); } }
+          }),
+        actionBtn(ExpoIcons.mode_comment_outlined,'Comment',(){
+          event('comment');
+          Navigator.push(c,MaterialPageRoute(builder:(_)=>
+            CommentsScreen(postId:'${pr['post_id']}',post:postMap)));
+        }),
+        actionBtn(ExpoIcons.share_outlined,'Share',(){
+          event('share'); showPostShareSheet(c,postMap);
+        }),
+      ]);
+    }
+    if(purpose=='visit' || purpose=='click'){
+      final label=purpose=='click'?'Click':'Visit';
+      return row([actionBtn(ExpoIcons.campaign_outlined,label,(){
+        event(purpose);
+        final link='${pr['link_url'] ?? ''}';
+        if(link.isNotEmpty) openLink(link);
+        else if(internal) openUserProfile(c,
+          {'id':pr['author_id'],'name':pr['name'],
+           'avatar':ApiClient.instance.userMedia(pr,'avatar')});
+      })]);
+    }
+    if(internal && purpose=='add_friend' &&
+        '${pr['author_id'] ?? ''}'!=ApiClient.instance.myId){
+      return row([actionBtn(ExpoIcons.person_add_outlined,
+        'Add friend',() async {
+          event('add_friend');
+          try{ await ApiClient.instance.postJson('/api/friends/request',
+              {'userId':pr['author_id']});
+            if(mounted) snack(context,'Friend request sent.');
+          }catch(e){ if(mounted) snack(context,'$e'); }
+        })]);
+    }
+    if(purpose=='message'){
+      return row([actionBtn(ExpoIcons.chat_bubble_outline,'Message',(){
+        event('message');
+        if(internal){
+          openUserProfile(c,{'id':pr['author_id'],'name':pr['name'],
+            'avatar':ApiClient.instance.userMedia(pr,'avatar')});
+        } else {
+          final wa='${pr['whatsapp'] ?? ''}'
+            .replaceAll(RegExp(r'[^0-9]'),'');
+          if(wa.isNotEmpty) openLink('https://wa.me/$wa');
+        }
+      })]);
+    }
+    if(!internal && purpose=='like'){
+      return row([
+        actionBtn(liked?ExpoIcons.favorite:ExpoIcons.favorite_border,
+          'Like',(){ event('like'); setState(()=>liked=!liked); }),
+        actionBtn(ExpoIcons.share_outlined,'Share',() async {
+          event('share');
+          final link='${pr['link_url'] ?? ''}';
+          copyText(c,'${pr['business'] ?? 'Promote'} - '
+            '${pr['promo_text'] ?? 'See this advert on MiddleSchools.'}'
+            '${link.isEmpty?'':' $link'}');
+        }),
+      ]);
+    }
+    return null;
+  }
+  @override Widget build(BuildContext c){
+    final media=ApiClient.instance
+      .mediaUrl(pr['creative'] ?? pr['image']);
+    final actions=actionRow(c);
+    return MsCard(padding:const EdgeInsets.fromLTRB(14,11,14,4),
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[
+          const MsAvatar(name:'Promote',
+            imageUrl:'/promote-avatar.jpg',radius:18),
+          const SizedBox(width:9),
+          Expanded(child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const VerifiedName(name:'Promote',size:14.5,
+              badge:true,pink:true),
+            const Text('Admin - Sponsored',style:TextStyle(
+              color:MsColors.muted,fontSize:11.5,
+              fontWeight:FontWeight.w600)),
+          ])),
+          Container(padding:const EdgeInsets.symmetric(
+              horizontal:8,vertical:3),
+            decoration:BoxDecoration(color:MsColors.grey,
+              borderRadius:BorderRadius.circular(7)),
+            child:const Text('Promoted',style:TextStyle(fontSize:10.5,
+              fontWeight:FontWeight.w800,color:MsColors.black))),
+        ]),
+        const SizedBox(height:9),
+        if(internal) ...[
+          InkWell(
+            onTap:()=>openUserProfile(c,{'id':pr['author_id'],
+              'name':pr['name'],'avatar':ApiClient.instance.userMedia(pr,'avatar'),
+              'school':pr['school'],
+              'class_level':pr['class_level']}),
+            child:Row(children:[
+              MsAvatar(name:'${pr['name'] ?? 'Student'}',
+                imageUrl:ApiClient.instance.userMedia(pr,'avatar'),radius:15),
+              const SizedBox(width:8),
+              Expanded(child:Column(
+                crossAxisAlignment:CrossAxisAlignment.start,children:[
+                VerifiedName(name:'${pr['name'] ?? 'Student'}',
+                  size:13.5,badge:hasVerifiedBadge(
+                    {'name':pr['name']}),
+                  pink:isPinkBadge('${pr['name'] ?? ''}')),
+                Text('${pr['class_level'] ?? ''} - ${pr['school'] ?? ''}',
+                  maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(color:MsColors.muted,
+                    fontSize:11,fontWeight:FontWeight.w600)),
+              ])),
+            ])),
+          if('${pr['text'] ?? ''}'.isNotEmpty) ...[
+            const SizedBox(height:8),
+            Text('${pr['text']}',style:const TextStyle(fontSize:13.5,
+              height:1.38,fontWeight:FontWeight.w600))],
+        ] else ...[
+          if('${pr['business'] ?? ''}'.isNotEmpty)
+            Text('${pr['business']}',style:const TextStyle(
+              fontSize:14.5,fontWeight:FontWeight.w900)),
+          if('${pr['promo_text'] ?? ''}'.isNotEmpty) ...[
+            const SizedBox(height:3),
+            Text('${pr['promo_text']}',style:const TextStyle(
+              fontSize:13.5,height:1.38,fontWeight:FontWeight.w600))],
+        ],
+        if(media.isNotEmpty) ...[const SizedBox(height:9),
+          ClipRRect(borderRadius:BorderRadius.circular(14),
+            child:isVideoMediaUrl(media)
+              ? PostVideo(url:media,
+                  tabIndex:widget.scope=='school'?1
+                    :widget.scope=='class'?2:0)
+              : Image.network(media,
+                  headers:ApiClient.instance.mediaHeadersFor(media),
+                  fit:BoxFit.contain,width:double.infinity,
+                  errorBuilder:(_,__,___)=>const SizedBox.shrink()))],
+        if(actions!=null) actions else const SizedBox(height:8),
+      ]));
   }
 }
 

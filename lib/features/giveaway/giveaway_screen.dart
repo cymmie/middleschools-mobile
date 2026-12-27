@@ -175,7 +175,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
                     : Text('$rank',textAlign:TextAlign.center,
                         style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900))),
                   const SizedBox(width:6),
-                  MsAvatar(name:name,imageUrl:'${row['avatar'] ?? ''}',radius:15.5),
+                  MsAvatar(name:name,imageUrl:ApiClient.instance.userMedia(row,'avatar'),radius:15.5),
                   const SizedBox(width:9),
                   Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                     VerifiedName(name:name,size:14.5,

@@ -6,6 +6,7 @@ import '../../host/widgets.dart';
 import '../menu/menu_screens.dart';
 import '../post/post_card.dart';
 import '../notifications/notifications_screen.dart';
+import '../profile/profile_screen.dart';
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
   @override State<SearchScreen> createState()=>_SearchScreenState();
@@ -58,9 +59,29 @@ class _SearchScreenState extends State<SearchScreen> {
     if(n.contains('debate')) return (ExpoIcons.forum_outlined,MsColors.yellow);
     return (ExpoIcons.groups_outlined,MsColors.yellow);
   }
-  String actionLabel(String name)=>name=='MiddleSchools'?'Follow'
-    :name=='Promote'?'Promote'
-    :name=='MiddleSchools Premium'?'Get Verified':'Add Friend';
+  String actionLabel(String name)=>
+    msOfficialActionLabel(name) ?? 'Add Friend';
+  /// Officials never get Add Friend (and never a friend request):
+  /// MiddleSchools Follow toggle, Premium Get Verified, Promote.
+  Future<void> officialAct(Map<String,dynamic> u) async {
+    final name='${u['name'] ?? ''}';
+    if(name=='MiddleSchools Premium'){
+      Navigator.push(context,MaterialPageRoute(
+        builder:(_)=>const PremiumScreen())); return;
+    }
+    if(name=='Promote'){
+      Navigator.push(context,MaterialPageRoute(
+        builder:(_)=>const PromoteScreen()));
+      return;
+    }
+    try{
+      final r=await ApiClient.instance.postJson('/api/follow/${u['id']}') as Map;
+      if(mounted) snack(context,r['following']==true
+        ? 'Followed - announcements will reach you.'
+        : 'Unfollowed MiddleSchools.');
+      run(query);
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
   @override Widget build(BuildContext c)=>Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:0),
     appBar:AppBar(automaticallyImplyLeading:false,title:const MsLogo(),actions:[
@@ -104,12 +125,13 @@ class _SearchScreenState extends State<SearchScreen> {
             final u=Map<String,dynamic>.from(students[i] as Map);
             final status='${u['friendStatus'] ?? 'none'}';
             final name='${u['name'] ?? 'Student'}';
-            final official=['MiddleSchools','Promote','MiddleSchools Premium']
-              .contains(name);
+            final official=isOfficialAccount(name);
             return Column(children:[
-              Padding(padding:const EdgeInsets.symmetric(vertical:8),
+              InkWell(onTap:()=>openUserProfile(c,u),
+                child:Padding(padding:const EdgeInsets.symmetric(vertical:8),
                 child:Row(children:[
-                MsAvatar(name:name,imageUrl:'${u['avatar'] ?? ''}',radius:23,
+                MsAvatar(name:name,
+                  imageUrl:ApiClient.instance.userMedia(u,'avatar'),radius:23,
                   online:u['online']==true),
                 const SizedBox(width:10),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -124,22 +146,15 @@ class _SearchScreenState extends State<SearchScreen> {
                   ]),
                 ])),
                 const SizedBox(width:8),
-                if(status=='none') SizedBox(height:34,child:official
-                  ? FilledButton(onPressed:() async {
-                      if(name=='MiddleSchools Premium'){
-                        Navigator.push(c,MaterialPageRoute(
-                          builder:(_)=>const PremiumScreen())); return;
-                      }
-                      try{await ApiClient.instance.postJson(
-                          '/api/friends/request',{'userId':u['id']});
-                        if(c.mounted) snack(c,'Following $name'); run(query);
-                      }catch(e){if(c.mounted) snack(c,'$e');}
-                    },style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+                if(status=='none'||official) SizedBox(height:34,child:official
+                  ? FilledButton(onPressed:()=>officialAct(u),style:FilledButton.styleFrom(backgroundColor:MsColors.black,
                       foregroundColor:Colors.white,
                       padding:const EdgeInsets.symmetric(horizontal:11),
                       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18))),
                     child:Row(mainAxisSize:MainAxisSize.min,children:[
-                      Text(actionLabel(name),maxLines:1,softWrap:false,
+                      Text(name=='MiddleSchools'&&u['following']==true
+                          ? 'Followed' : actionLabel(name),
+                        maxLines:1,softWrap:false,
                         style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12.5)),
                       const SizedBox(width:4),const Icon(ExpoIcons.add_rounded,size:15)]))
                   : OutlinedButton(onPressed:() async {
@@ -161,7 +176,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       :status=='requested'?'Requested':status,
                     style:const TextStyle(fontWeight:FontWeight.w800,
                       color:MsColors.muted,fontSize:12))),
-              ])),
+              ]))),
               if(i<students.length-1)
                 const Divider(height:1,indent:56,color:MsColors.line),
             ]);

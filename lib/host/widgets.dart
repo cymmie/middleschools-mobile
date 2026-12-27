@@ -7,11 +7,49 @@ import 'api_client.dart';
 import 'theme.dart';
 import 'package:video_player/video_player.dart';
 
+/// Official accounts and their one profile action, exactly like
+/// the PWA: MiddleSchools=Follow, MiddleSchools Premium=Get
+/// Verified, Promote=Promote. Officials never get Add Friend.
+const officialAccountNames={'MiddleSchools','MiddleSchools Premium','Promote'};
+bool isOfficialAccount(String name)=>officialAccountNames.contains(name.trim());
+String? msOfficialActionLabel(String name)=>switch(name.trim()){
+  'MiddleSchools'=>'Follow',
+  'MiddleSchools Premium'=>'Get Verified',
+  'Promote'=>'Promote',
+  _=>null,
+};
+/// PWA profile link: /u/@first.last (usernameOf in app3.js).
+String msProfileUsername(String name)=>name.toLowerCase()
+  .replaceAll(RegExp(r'[^a-z0-9]+'),'.')
+  .replaceAll(RegExp(r'^\.|\.$'),'');
+String msProfileLink(String name)=>
+  'https://middleschools.pages.dev/u/@${msProfileUsername(name)}';
+
+/// Cache-bust our own media by its URL: a replaced avatar/cover
+/// arrives under a new R2 key/URL, and the version derived from
+/// that URL makes the image cache treat it as a new picture, so
+/// no stale picture (or stale initials under it) survives anywhere
+/// MsAvatar is used. External or already-versioned/signed URLs are
+/// left untouched so their signatures stay valid.
+String msCacheBustedMediaUrl(String url){
+  if(url.isEmpty || !url.startsWith(ApiClient.base)) return url;
+  final uri=Uri.tryParse(url);
+  if(uri==null || uri.queryParameters.containsKey('v') ||
+     uri.queryParameters.keys.any((k)=>k.toLowerCase().contains('sign')||
+       k.toLowerCase().contains('token')||k.toLowerCase().contains('expires'))) {
+    return url;
+  }
+  var hash=0;
+  for(final unit in url.codeUnits) { hash=(hash*31+unit)&0x7fffffff; }
+  return uri.replace(queryParameters:{...uri.queryParameters,
+    'v':hash.toRadixString(36)}).toString();
+}
+
 class MsAvatar extends StatelessWidget {
   final String name; final String? imageUrl; final double radius; final bool online;
   const MsAvatar({super.key, required this.name, this.imageUrl, this.radius=22, this.online=false});
   @override Widget build(BuildContext c) {
-    final url = ApiClient.instance.mediaUrl(imageUrl);
+    final url = msCacheBustedMediaUrl(ApiClient.instance.mediaUrl(imageUrl));
     final parts=name.trim().split(RegExp(r'\s+')).where((e)=>e.isNotEmpty).toList();
     final initials=parts.isEmpty?'M':parts.take(2).map((e)=>e[0].toUpperCase()).join();
     const tints=[Color(0xFFFFF0C2),Color(0xFFFFE3E3),Color(0xFFDFF5E6),Color(0xFFFFEAD1)];
@@ -21,14 +59,22 @@ class MsAvatar extends StatelessWidget {
       alignment:Alignment.center,
       child:Text(initials,style:TextStyle(color:MsColors.black,
         fontWeight:FontWeight.w900,fontSize:radius*0.62,letterSpacing:-0.5)));
+    // While a real avatar loads, show a plain tinted circle, never
+    // initials: initials under an existing picture read as stale.
+    // Initials return only when there is no avatar or it fails.
+    Widget loading()=>Container(width:radius*2,height:radius*2,
+      decoration:BoxDecoration(shape:BoxShape.circle,color:tint));
     return Stack(children:[
       if(url.isEmpty) fallback()
       else if(isVideoMediaUrl(url)) ClipOval(child:SizedBox(
         width:radius*2,height:radius*2,
-        child:MsLoopingVideo(url:url,fallback:fallback())))
-      else ClipOval(child:Image.network(url,headers:ApiClient.instance.mediaHeadersFor(url),width:radius*2,height:radius*2,
+        child:MsLoopingVideo(key:ValueKey(url),url:url,fallback:loading())))
+      else ClipOval(child:Image.network(url,key:ValueKey(url),
+        headers:ApiClient.instance.mediaHeadersFor(url),width:radius*2,height:radius*2,
         fit:BoxFit.cover,
-        loadingBuilder:(_,child,progress)=>progress==null?child:fallback(),
+        frameBuilder:(_,child,frame,wasSync)=>
+          (wasSync||frame!=null)?child:loading(),
+        loadingBuilder:(_,child,progress)=>progress==null?child:loading(),
         errorBuilder:(_,__,___)=>fallback())),
       if (online) Positioned(right:0,bottom:0,child:Container(width:11,height:11,
         decoration:BoxDecoration(color:MsColors.green,shape:BoxShape.circle,
@@ -300,18 +346,25 @@ class MsLoopingVideo extends StatefulWidget {
 }
 class _MsLoopingVideoState extends State<MsLoopingVideo> {
   VideoPlayerController? ctl; bool ready=false; bool failed=false;
-  @override void initState(){
-    super.initState();
+  @override void initState(){ super.initState(); _load(); }
+  @override void didUpdateWidget(MsLoopingVideo old){
+    super.didUpdateWidget(old);
+    // A replaced video avatar/cover must not keep playing the old
+    // clip just because this widget stayed in the tree.
+    if(old.url!=widget.url){ ctl?.dispose(); ctl=null; _load(); }
+  }
+  void _load(){
+    ready=false; failed=false;
     final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
       httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
     ctl=c;
     c.initialize().then((_) async {
-      if(!mounted) return;
+      if(!mounted || ctl!=c) return;
       await c.setLooping(true);
       await c.setVolume(0);
       await c.play();
-      if(mounted) setState(()=>ready=true);
-    }).catchError((_){ if(mounted) setState(()=>failed=true); });
+      if(mounted && ctl==c) setState(()=>ready=true);
+    }).catchError((_){ if(mounted && ctl==c) setState(()=>failed=true); });
   }
   @override void dispose(){ ctl?.dispose(); super.dispose(); }
   @override Widget build(BuildContext c){
@@ -374,17 +427,27 @@ class _MsVideoPlayerState extends State<MsVideoPlayer> {
   @override void initState(){
     super.initState();
     muted=widget.initialVolume==0;
+    _load();
+  }
+  @override void didUpdateWidget(MsVideoPlayer old){
+    super.didUpdateWidget(old);
+    if(old.url!=widget.url){
+      ctl?.removeListener(_tick); ctl?.dispose(); ctl=null; _load();
+    }
+  }
+  void _load(){
+    ready=false; failed=false;
     final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
       httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
     ctl=c;
     c.addListener(_tick);
     c.initialize().then((_) async {
-      if(!mounted) return;
+      if(!mounted || ctl!=c) return;
       await c.setLooping(true);
       await c.setVolume(widget.initialVolume);
       if(widget.autoplay) await c.play();
-      if(mounted) setState(()=>ready=true);
-    }).catchError((_){ if(mounted) setState(()=>failed=true); });
+      if(mounted && ctl==c) setState(()=>ready=true);
+    }).catchError((_){ if(mounted && ctl==c) setState(()=>failed=true); });
   }
   void _tick(){ if(mounted && ready) setState((){}); }
   @override void dispose(){

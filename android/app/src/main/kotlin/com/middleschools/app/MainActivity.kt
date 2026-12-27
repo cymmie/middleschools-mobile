@@ -1,3 +1,189 @@
 package com.middleschools.app
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.provider.Settings
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
-class MainActivity : FlutterActivity()
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Native incoming-call behaviour (Zenas 2026-12-27): the phone must
+ * ring like a phone call, not show a quiet notification. Dart calls
+ * startRinging when the incoming call screen opens; the system
+ * ringtone loops and the phone vibrates until answer, decline or
+ * the 45s ring timeout. While ringing the activity shows over the
+ * lock screen and turns the screen on; clearCallUi restores normal
+ * lock-screen behaviour when the call screen closes.
+ * Also owns the runtime mic/camera permission prompt (no extra
+ * plugin) and the Android 14+ full-screen-intent settings route.
+ */
+class MainActivity : FlutterActivity() {
+    private var ringtone: Ringtone? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var permissionResult: MethodChannel.Result? = null
+    private var permissionVideo: Boolean = false
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "middleschools/calls")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startRinging" -> { startRinging(); result.success(true) }
+                    "stopRinging" -> { stopRinging(); result.success(true) }
+                    "clearCallUi" -> { clearCallUi(); result.success(true) }
+                    "requestCallPermissions" -> {
+                        permissionVideo = call.argument<Boolean>("video") == true
+                        requestCallPermissions(result)
+                    }
+                    "canUseFullScreenIntent" -> result.success(canUseFullScreenIntent())
+                    "openFullScreenIntentSettings" -> {
+                        openFullScreenIntentSettings(); result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun startRinging() {
+        // Show over the lock screen and wake the display, like a
+        // normal incoming phone call.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            )
+        }
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock?.release()
+            wakeLock = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "middleschools:incoming-call"
+            ).apply { acquire(50_000L) }
+        } catch (_: Exception) { }
+        // Looping system ringtone on the ring stream.
+        try {
+            stopRingtoneOnly()
+            val uri: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) isLooping = true
+                play()
+            }
+        } catch (_: Exception) { }
+        // Repeating vibration until answered/declined/timeout.
+        try {
+            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val pattern = longArrayOf(0, 700, 400, 700, 1200)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION") vibrator.vibrate(pattern, 0)
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun stopRingtoneOnly() {
+        try { ringtone?.stop() } catch (_: Exception) { }
+        ringtone = null
+    }
+
+    private fun stopRinging() {
+        stopRingtoneOnly()
+        try {
+            (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
+        } catch (_: Exception) { }
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
+        wakeLock = null
+    }
+
+    private fun clearCallUi() {
+        stopRinging()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(false)
+            setTurnScreenOn(false)
+        } else {
+            @Suppress("DEPRECATION")
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            )
+        }
+    }
+
+    private fun requestCallPermissions(result: MethodChannel.Result) {
+        val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (permissionVideo) wanted.add(Manifest.permission.CAMERA)
+        val missing = wanted.filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            result.success(mapOf("mic" to true, "camera" to true))
+            return
+        }
+        permissionResult?.success(mapOf("mic" to false, "camera" to false))
+        permissionResult = result
+        requestPermissions(missing.toTypedArray(), 7710)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 7710) return
+        fun granted(permission: String): Boolean {
+            if (checkSelfPermission(permission) ==
+                PackageManager.PERMISSION_GRANTED) return true
+            val i = permissions.indexOf(permission)
+            return i >= 0 && grantResults.getOrNull(i) == PackageManager.PERMISSION_GRANTED
+        }
+        permissionResult?.success(
+            mapOf(
+                "mic" to granted(Manifest.permission.RECORD_AUDIO),
+                "camera" to granted(Manifest.permission.CAMERA)
+            )
+        )
+        permissionResult = null
+    }
+
+    private fun canUseFullScreenIntent(): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return nm.canUseFullScreenIntent()
+    }
+
+    private fun openFullScreenIntentSettings() {
+        if (Build.VERSION.SDK_INT < 34) return
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) { }
+    }
+
+    override fun onDestroy() {
+        stopRinging()
+        super.onDestroy()
+    }
+}

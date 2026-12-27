@@ -16,6 +16,7 @@ import '../menu/menu_screens.dart';
 import '../calls/call_screen.dart';
 import '../friends/friends_screen.dart';
 import '../profile/profile_screen.dart';
+import '../post/post_card.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
@@ -69,6 +70,17 @@ String textPayload(String text,{ReplyQuote? reply,int forwarded=0})=>
   jsonEncode({'kind':'text','text':text,
     if(_replyJson(reply)!=null)'reply':_replyJson(reply),
     if(forwarded>0)'forwarded':forwarded});
+/// Forwarded post preview card, shared PWA/mobile/worker format:
+/// {kind:'post',postId,title,author:{id,name,avatar},authorName,
+/// media,thumb,forwarded}. Worker rebuilds preview fields from the
+/// real post row (normalizePostPayload), so they cannot be spoofed.
+String postPayload({required String postId,String title='',
+    String authorId='',String authorName='',String? authorAvatar,
+    String? media,String? thumb,int forwarded=1})=>jsonEncode({
+  'kind':'post','postId':postId,'title':title,
+  'author':{'id':authorId,'name':authorName,'avatar':authorAvatar},
+  'authorName':authorName,'media':media,'thumb':thumb,
+  if(forwarded>0)'forwarded':forwarded});
 String stickerPayload(String id,{ReplyQuote? reply,int forwarded=0})=>
   jsonEncode({'kind':'sticker','sticker':id,
     if(_replyJson(reply)!=null)'reply':_replyJson(reply),
@@ -155,11 +167,18 @@ class ChatPayload {
   final String legacyUrl; final String legacyKind;
   final String replyName; final String replyText; final String raw;
   final int forwarded;
+  /// kind 'post' preview card fields (worker format).
+  final String postId; final String postTitle;
+  final String postAuthorId; final String postAuthorName;
+  final String postAuthorAvatar; final String postMedia;
+  final String postThumb;
   const ChatPayload({required this.kind,required this.raw,this.text='',
     this.stickerId='',this.mediaKey='',this.iv='',this.mime='',
     this.duration,this.peaks=const[],this.name='',this.caption='',
     this.legacyUrl='',this.legacyKind='',this.replyName='',this.replyText='',
-    this.url='',this.forwarded=0});
+    this.url='',this.forwarded=0,this.postId='',this.postTitle='',
+    this.postAuthorId='',this.postAuthorName='',this.postAuthorAvatar='',
+    this.postMedia='',this.postThumb=''});
   bool get isMediaKind=>
     kind=='image'||kind=='audio'||kind=='video'||kind=='file';
   /// Old media: bytes AES-GCM encrypted, iv present. Decrypt only.
@@ -194,7 +213,17 @@ ChatPayload parseChatPayload(String plain){
       final reply=m['reply'] is Map
         ? Map<String,dynamic>.from(m['reply'] as Map)
         : const <String,dynamic>{};
+      final author=m['author'] is Map
+        ? Map<String,dynamic>.from(m['author'] as Map)
+        : const <String,dynamic>{};
       ChatPayload make(String kind)=>ChatPayload(kind:kind,raw:plain,
+        postId:'${m['postId'] ?? ''}',
+        postTitle:'${m['title'] ?? m['text'] ?? ''}',
+        postAuthorId:'${author['id'] ?? m['authorId'] ?? ''}',
+        postAuthorName:'${author['name'] ?? m['authorName'] ?? ''}',
+        postAuthorAvatar:'${author['avatar'] ?? m['authorAvatar'] ?? ''}',
+        postMedia:'${m['media'] ?? m['image'] ?? ''}',
+        postThumb:'${m['thumb'] ?? ''}',
         text:'${m['text'] ?? ''}',stickerId:'${m['sticker'] ?? ''}',
         mediaKey:'${m['mediaKey'] ?? m['key'] ?? ''}',iv:'${m['iv'] ?? ''}',
         url:'${m['url'] ?? m['mediaUrl'] ?? ''}',
@@ -214,6 +243,7 @@ ChatPayload parseChatPayload(String plain){
         case 'image': case 'video': case 'file': return make('${m['kind']}');
         case 'audio': case 'voice': return make('audio');
         case 'unavailable': return make('unavailable');
+        case 'post': return make('post');
       }
     }
   }catch(_){}
@@ -234,6 +264,9 @@ String payloadPreview(String plain){
       return p.legacyKind=='image'?'Photo'
         :p.legacyKind=='audio'?'Voice message':'File';
     case 'unavailable': return 'Message unavailable, restoring in a moment';
+    case 'post': return p.postTitle.trim().isNotEmpty
+      ? 'Shared post: ${p.postTitle.trim()}'
+      : 'Shared post by ${p.postAuthorName.isEmpty?'Student':p.postAuthorName}';
     default: return p.text;
   }
 }
@@ -498,6 +531,9 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
     case 'legacy-media':
       content=_legacyMediaBubble(c,p,own);
       break;
+    case 'post':
+      content=_postPreviewCard(c,p,own);
+      break;
     default:
       content=Text(p.text,
         style:TextStyle(color:fg,fontSize:14,height:1.35,
@@ -544,6 +580,78 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
       ])),
     inner,
   ]);
+}
+/// Forwarded post preview card inside a DM/group bubble: thumb,
+/// author and title; the Forwarded label is added by mediaBubble.
+/// Tap fetches the real post (/api/posts/:id) and opens the Post
+/// screen. Never renders the raw payload JSON.
+Widget _postPreviewCard(BuildContext c,ChatPayload p,bool own){
+  final fg=own?Colors.white:MsColors.black;
+  final muted=own?Colors.white70:MsColors.muted;
+  final thumb=p.postThumb.isNotEmpty?p.postThumb
+    :(RegExp(r'\.(mp4|webm|mov)$',caseSensitive:false)
+        .hasMatch(p.postMedia)?'':p.postMedia);
+  final thumbUrl=ApiClient.instance.mediaUrl(thumb);
+  final isVideo=RegExp(r'\.(mp4|webm|mov)$',caseSensitive:false)
+    .hasMatch(p.postMedia);
+  return InkWell(
+    borderRadius:BorderRadius.circular(12),
+    onTap:() async {
+      if(p.postId.isEmpty){ snack(c,'That post is not available.'); return; }
+      try{
+        final r=await ApiClient.instance.getJson('/api/posts/${p.postId}')
+          as Map;
+        final post=r['post'] is Map
+          ? Map<String,dynamic>.from(r['post'] as Map) : null;
+        if(post==null) throw Exception('missing');
+        if(c.mounted) Navigator.push(c,MaterialPageRoute(
+          builder:(_)=>CommentsScreen(postId:p.postId,post:post)));
+      }catch(_){
+        if(c.mounted) snack(c,'That post is not available.');
+      }
+    },
+    child:Container(width:232,
+      decoration:BoxDecoration(
+        color:own?const Color(0x33FFFFFF):const Color(0xFFF0EBDD),
+        borderRadius:BorderRadius.circular(12)),
+      clipBehavior:Clip.antiAlias,
+      child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+        mainAxisSize:MainAxisSize.min,children:[
+        if(thumbUrl.isNotEmpty)
+          Image.network(thumbUrl,
+            headers:ApiClient.instance.mediaHeadersFor(thumbUrl),
+            width:232,height:140,fit:BoxFit.cover,
+            errorBuilder:(_,__,___)=>const SizedBox(width:232,height:140,
+              child:Icon(ExpoIcons.broken_image_outlined,size:34)))
+        else if(isVideo)
+          SizedBox(width:232,height:120,child:Center(child:Icon(
+            ExpoIcons.play_circle_outline,size:44,color:muted))),
+        Padding(padding:const EdgeInsets.fromLTRB(10,8,10,9),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+            mainAxisSize:MainAxisSize.min,children:[
+            Row(children:[
+              MsAvatar(name:p.postAuthorName.isEmpty
+                  ?'Student':p.postAuthorName,
+                imageUrl:p.postAuthorAvatar,radius:11),
+              const SizedBox(width:6),
+              Expanded(child:Text(
+                p.postAuthorName.isEmpty?'Student':p.postAuthorName,
+                maxLines:1,overflow:TextOverflow.ellipsis,
+                style:TextStyle(color:fg,fontSize:12.5,
+                  fontWeight:FontWeight.w900))),
+            ]),
+            if(p.postTitle.trim().isNotEmpty) Padding(
+              padding:const EdgeInsets.only(top:5),
+              child:Text(p.postTitle.trim(),maxLines:3,
+                overflow:TextOverflow.ellipsis,
+                style:TextStyle(color:fg,fontSize:13.5,height:1.3,
+                  fontWeight:FontWeight.w600))),
+            Padding(padding:const EdgeInsets.only(top:5),
+              child:Text('Tap to open post',
+                style:TextStyle(color:muted,fontSize:11,
+                  fontWeight:FontWeight.w700))),
+          ])),
+      ])));
 }
 Widget _legacyMediaBubble(BuildContext c,ChatPayload p,bool own){
   final fg=own?Colors.white:MsColors.black;
@@ -1357,7 +1465,7 @@ class _ForwardSheetState extends State<ForwardSheet> {
                   horizontal:4,vertical:7),
                 child:Row(children:[
                   MsAvatar(name:'${f['name']}',
-                    imageUrl:'${f['avatar'] ?? ''}',radius:21,
+                    imageUrl:ApiClient.instance.userMedia(f,'avatar'),radius:21,
                     online:f['online']==true),
                   const SizedBox(width:11),
                   Expanded(child:Column(
@@ -1474,6 +1582,13 @@ Future<int> forwardPayloadToFriends(ChatPayload p,
         caption:p.caption,forwarded:count);
     }catch(_){ return 0; }
     finally{ try{ await f.delete(); }catch(_){} }
+  }else if(p.kind=='post'){
+    if(p.postId.isEmpty) return 0;
+    payload=postPayload(postId:p.postId,title:p.postTitle,
+      authorId:p.postAuthorId,authorName:p.postAuthorName,
+      authorAvatar:p.postAuthorAvatar.isEmpty?null:p.postAuthorAvatar,
+      media:p.postMedia.isEmpty?null:p.postMedia,
+      thumb:p.postThumb.isEmpty?null:p.postThumb,forwarded:count);
   }else if(p.kind=='sticker'){
     payload=stickerPayload(p.stickerId,forwarded:count);
   }else if(p.kind=='legacy-sticker'){
@@ -1535,7 +1650,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       ? GroupScreen(groupId:'${m['id']}',name:'${m['name']}')
       : DmScreen(userId:'${m['id']}',name:'${m['name']}',
           publicKey:m['publicKey'] as String?,
-          avatar:'${m['avatar'] ?? ''}',online:m['online']==true,
+          avatar:ApiClient.instance.userMedia(m,'avatar'),online:m['online']==true,
           verified:hasVerifiedBadge(m),pinkBadge:isPinkBadge('${m['name']}')))),
     onLongPress:group?null:()=>showActionSheet(context,[
       (ExpoIcons.copy,'Copy name',()=>copyText(context,'${m['name']}')),
@@ -1556,14 +1671,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
       final dark=Theme.of(rowContext).brightness==Brightness.dark;
       return Padding(padding:const EdgeInsets.symmetric(vertical:7),
       child:Row(children:[
-        if(group && '${m['avatar'] ?? m['icon'] ?? ''}'.isEmpty)
+        if(group && ApiClient.instance.mediaUrl(m['avatar'] ?? m['avatar_key'] ?? m['icon'] ?? m['icon_key']).isEmpty)
           Container(width:48,height:48,
             decoration:BoxDecoration(shape:BoxShape.circle,
               border:Border.all(color:MsColors.line,width:1.5),
               boxShadow:dark?const[]:const[BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
             child:ClipOval(child:Image.asset('assets/icon/icon-512.png',fit:BoxFit.cover)))
         else MsAvatar(name:'${m['name']}',
-          imageUrl:'${m['avatar'] ?? m['icon'] ?? ''}',
+          imageUrl:ApiClient.instance.mediaUrl(m['avatar'] ?? m['avatar_key'] ?? m['icon'] ?? m['icon_key']),
           radius:24,online:!group && m['online']==true),
         const SizedBox(width:11),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -2587,7 +2702,7 @@ class _GroupScreenState extends State<GroupScreen> {
                           'id':m['senderId'] ?? m['sender_id'] ??
                             m['user_id'] ?? m['uid'],
                           'name':'${m['senderName']}',
-                          'avatar':m['senderAvatar'] ?? m['avatar']}),
+                          'avatar':'${m['senderAvatar'] ?? ''}'.isNotEmpty ? m['senderAvatar'] : ApiClient.instance.userMedia(m,'avatar')}),
                         child:VerifiedName(name:'${m['senderName']}',size:12.5,
                           badge:hasVerifiedBadge({...m,'name':'${m['senderName']}'}),
                           pink:isPinkBadge('${m['senderName']}'))),

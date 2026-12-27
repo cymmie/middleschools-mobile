@@ -78,7 +78,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
     final text=replyCtl.text.trim();
     Navigator.push(context,MaterialPageRoute(builder:(_)=>DmScreen(
       userId:'${author['id']}',name:'${author['name'] ?? 'Student'}',
-      avatar:'${author['avatar'] ?? ''}',
+      avatar:ApiClient.instance.userMedia(author,'avatar'),
       initialText:text.isEmpty?'Reply to your story: ':'Reply to your story: $text')));
   }
   void showOwnerViewers(){
@@ -95,7 +95,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
           final v=Map<String,dynamic>.from(raw as Map);
           return ListTile(contentPadding:EdgeInsets.zero,
             leading:MsAvatar(name:'${v['name']}',
-              imageUrl:'${v['avatar'] ?? ''}'),
+              imageUrl:ApiClient.instance.userMedia(v,'avatar')),
             title:VerifiedName(name:'${v['name']}',size:15,badge:hasVerifiedBadge(Map<String,dynamic>.from(v as Map)),pink:isPinkBadge('${v['name']}')),
             subtitle:Text('${v['school'] ?? ''}',
               style:const TextStyle(fontWeight:FontWeight.w600)),
@@ -181,7 +181,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
           ]),
           const SizedBox(height:20),
           Row(children:[
-            MsStoryRing(name:name,imageUrl:'${author['avatar'] ?? ''}',
+            MsStoryRing(name:name,imageUrl:ApiClient.instance.userMedia(author,'avatar'),
               ring:MsColors.yellow,size:60),
             const SizedBox(width:12),
             Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,

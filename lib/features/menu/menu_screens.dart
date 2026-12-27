@@ -200,7 +200,7 @@ class _GenericListScreenState extends State<GenericListScreen> {
               else if(e is Map)
                 MsCard(padding:const EdgeInsets.all(11),radius:16,child:Row(children:[
                   MsAvatar(name:'${e['name'] ?? e['title'] ?? widget.title}',
-                    imageUrl:'${e['avatar'] ?? e['image'] ?? ''}',radius:22),
+                    imageUrl:ApiClient.instance.mediaUrl(e['avatar'] ?? e['avatar_key'] ?? e['image'] ?? e['image_key']),radius:22),
                   const SizedBox(width:10),
                   Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                     Text('${e['name'] ?? e['title'] ?? ''}',
@@ -877,7 +877,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
           decoration:msCardDecoration(c,radius:20),
           child:Row(mainAxisSize:MainAxisSize.min,children:[
             MsAvatar(name:ApiClient.instance.myName,
-              imageUrl:'${me['avatar'] ?? ''}',radius:11),
+              imageUrl:ApiClient.instance.userMedia(me,'avatar'),radius:11),
             const SizedBox(width:4),
             ConstrainedBox(constraints:const BoxConstraints(maxWidth:52),
               child:_fitText(ApiClient.instance.myName.split(' ').first,
@@ -956,13 +956,99 @@ class _PremiumScreenState extends State<PremiumScreen> {
   }
 }
 
+/// Promote checkout. With a postId (own post three-dot menu) it is
+/// exactly the approved screen. Without one (Promote official
+/// account button, the PWA Advertise entry) the student first
+/// picks one of their own real posts, then the same purpose,
+/// duration and real /api/promote/checkout flow applies. No mock
+/// checkout: payment is Flutterwave via the backend link.
 class PromoteScreen extends StatefulWidget {
-  final String postId;
-  const PromoteScreen({super.key,required this.postId});
+  final String? postId;
+  const PromoteScreen({super.key,this.postId});
   @override State<PromoteScreen> createState()=>_PromoteScreenState();
 }
 class _PromoteScreenState extends State<PromoteScreen> {
   int days=7; String purpose='like'; bool busy=false; String status='';
+  String? selectedPostId; List<dynamic> ownPosts=[];
+  bool loadingPosts=false; String? postsError;
+  @override void initState(){ super.initState();
+    selectedPostId=widget.postId;
+    if(selectedPostId==null) loadOwnPosts();
+  }
+  Future<void> loadOwnPosts() async {
+    setState((){loadingPosts=true;postsError=null;});
+    try{
+      final r=await ApiClient.instance
+        .getJson('/api/users/${ApiClient.instance.myId}') as Map;
+      ownPosts=(r['posts'] as List?)??[];
+      if(ownPosts.isNotEmpty)
+        selectedPostId='${(ownPosts.first as Map)['id']}';
+    }catch(e){ postsError='$e'; }
+    if(mounted) setState(()=>loadingPosts=false);
+  }
+  Widget postPicker(BuildContext c){
+    if(loadingPosts) return const Padding(
+      padding:EdgeInsets.symmetric(vertical:14),
+      child:Row(children:[
+        SizedBox(width:18,height:18,child:CircularProgressIndicator(
+          strokeWidth:2.4,color:MsColors.black)),
+        SizedBox(width:10),
+        Text('Loading your posts...',
+          style:TextStyle(fontWeight:FontWeight.w800))]));
+    if(postsError!=null) return Padding(
+      padding:const EdgeInsets.symmetric(vertical:8),
+      child:Row(children:[
+        const Expanded(child:Text('Your posts could not load.',
+          style:TextStyle(color:MsColors.muted,
+            fontWeight:FontWeight.w700))),
+        TextButton(onPressed:loadOwnPosts,child:const Text('Retry')),
+      ]));
+    if(ownPosts.isEmpty) return const Padding(
+      padding:EdgeInsets.symmetric(vertical:8),
+      child:Text('Post something first, then promote it here.',
+        style:TextStyle(color:MsColors.muted,
+          fontWeight:FontWeight.w700)));
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      for(final raw in ownPosts.take(10)) Builder(builder:(_){
+        final post=Map<String,dynamic>.from(raw as Map);
+        final id='${post['id']}';
+        final selected=selectedPostId==id;
+        final text='${post['text'] ?? ''}'.trim();
+        final image=ApiClient.instance.mediaUrl(post['image']);
+        return Padding(padding:const EdgeInsets.only(bottom:7),
+          child:InkWell(onTap:()=>setState(()=>selectedPostId=id),
+            borderRadius:BorderRadius.circular(15),
+            child:Container(
+              padding:const EdgeInsets.symmetric(horizontal:12,vertical:9),
+              decoration:msCardDecoration(c,radius:15,
+                color:selected?const Color(0xFFFFF6DC):null).copyWith(
+                border:Border.all(
+                  color:selected?MsColors.black:MsColors.line,
+                  width:selected?1.8:1)),
+              child:Row(children:[
+                if(image.isNotEmpty) ...[
+                  ClipRRect(borderRadius:BorderRadius.circular(9),
+                    child:Image.network(image,width:40,height:40,
+                      fit:BoxFit.cover,
+                      headers:ApiClient.instance.mediaHeadersFor(image),
+                      errorBuilder:(_,__,___)=>const SizedBox(
+                        width:40,height:40,
+                        child:Icon(ExpoIcons.broken_image_outlined)))),
+                  const SizedBox(width:10),
+                ],
+                Expanded(child:Text(
+                  text.isEmpty?'${post['type'] ?? 'Your post'}':text,
+                  maxLines:2,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(fontSize:13.5,
+                    fontWeight:FontWeight.w700,height:1.25))),
+                const SizedBox(width:8),
+                Icon(selected?ExpoIcons.check_circle
+                    :ExpoIcons.radio_button_unchecked,
+                  color:selected?MsColors.green:MsColors.muted,size:23),
+              ]))));
+      }),
+    ]);
+  }
   static const prices={7:2500,10:3500,12:4000,15:5000,30:9000};
   static const notes={7:'Great to start',10:'More reach',12:'Steady boost',
     15:'Popular choice',30:'Best value'};
@@ -975,10 +1061,14 @@ class _PromoteScreenState extends State<PromoteScreen> {
     ('add_friend','Add friend','assets/art/promote-addfriend.png'),
   ];
   Future<void> buy() async {
+    final postId=selectedPostId;
+    if(postId==null||postId.isEmpty){
+      setState(()=>status='Choose one of your posts first.'); return;
+    }
     setState(()=>busy=true);
     try{
       final r=await ApiClient.instance.postJson('/api/promote/checkout',
-        {'postId':widget.postId,'days':days,'purpose':purpose}) as Map;
+        {'postId':postId,'days':days,'purpose':purpose}) as Map;
       final link='${r['link'] ?? ''}';
       if(link.isEmpty) setState(()=>status='${r['message'] ?? 'Payment opening soon.'}');
       else { await launchUrl(Uri.parse(link),mode:LaunchMode.externalApplication);
@@ -1005,6 +1095,12 @@ class _PromoteScreenState extends State<PromoteScreen> {
         child:Text('Promote your post inside MiddleSchools.',
           style:TextStyle(color:MsColors.muted,fontSize:13.5))),
       const SizedBox(height:10),
+      if(widget.postId==null) ...[
+        const Text('Choose your post',style:TextStyle(fontSize:17.5,fontWeight:FontWeight.w900)),
+        const SizedBox(height:8),
+        postPicker(c),
+        const SizedBox(height:6),
+      ],
       const Text('What do you want?',style:TextStyle(fontSize:17.5,fontWeight:FontWeight.w900)),
       const SizedBox(height:8),
       GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),

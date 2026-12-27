@@ -12,6 +12,41 @@ import '../notifications/notifications_screen.dart';
 /// own media-only screen). Real media upload to R2 via
 /// backend. Polls are stored as Poll posts; votes are comments
 /// POLL_VOTE:<index> counted on the post card, using real backend.
+
+/// Exact scoped composer types: (server type, label, text prefix).
+/// School: Announcement, News updates, Event, Activity.
+/// Class: Announcement, Assignment, Lesson update, Study material.
+/// Shared by the feed composer chips and this screen so the two
+/// can never drift apart.
+const schoolComposerTypes=<(String,String,String)>[
+  ('Announcement','Announcement','Announcement: '),
+  ('School News','News updates','School news: '),
+  ('Event','Event','Upcoming event: '),
+  ('Activity','Activity','School activity: '),
+];
+const classComposerTypes=<(String,String,String)>[
+  ('Class Announcement','Announcement','Class announcement: '),
+  ('Assignment','Assignment','Assignment: '),
+  ('Lesson Update','Lesson update','Lesson update: '),
+  ('Study Material','Study material','Study material: '),
+];
+List<(String,String,String)> composerTypesFor(String scope)=>
+  scope=='school' ? schoolComposerTypes
+  : scope=='class' ? classComposerTypes : const [];
+const _knownPrefixes=['Announcement: ','School news: ',
+  'Upcoming event: ','School activity: ','Class announcement: ',
+  'Assignment: ','Lesson update: ','Study material: ',
+  'Big news! ','Quick question: '];
+/// Put [prefix] at the start of [text], replacing any earlier
+/// composer prefix so switching type never stacks prefixes.
+String applyPostTypePrefix(String text,String prefix){
+  var body=text;
+  for(final known in _knownPrefixes){
+    if(body.startsWith(known)){ body=body.substring(known.length); break; }
+  }
+  return '$prefix$body';
+}
+
 class CreatePostScreen extends StatefulWidget {
   final String initialMode; final String initialScope;
   final String? initialType; final String initialText;
@@ -70,7 +105,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             final u=Map<String,dynamic>.from(raw as Map);
             return ListTile(
               leading:MsAvatar(name:'${u['name'] ?? 'Student'}',
-                imageUrl:'${u['avatar'] ?? ''}',radius:22),
+                imageUrl:ApiClient.instance.userMedia(u,'avatar'),radius:22),
               title:Text('${u['name'] ?? 'Student'}',
                 style:const TextStyle(fontWeight:FontWeight.w800)),
               subtitle:Text('${tagOf(u)} - ${u['school'] ?? ''}'),
@@ -82,9 +117,14 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   static String defaultType(String sc)=>sc=='school'?'Discussion':sc=='class'?'Class Discussion':'School Life';
   static const typeOptions=<String,List<(String,String,String)>>{
     'home':[('School Life','School life',''),('Study Group','Study group','Study group session - who is joining? '),('Achievement','Big news','Big news! '),('Question','Quick question','Quick question: ')],
-    'school':[('Announcement','Announcement','Announcement: '),('Achievement','Big news','Big news! '),('School News','School news','School news: '),('Event','Upcoming event','Upcoming event: '),('Activity','School activity','School activity: ')],
-    'class':[('Class Announcement','Announcement','Class announcement: '),('Assignment','Assignment','Assignment: '),('Lesson Update','Lesson update','Lesson update: '),('Study Material','Study material','Study material: '),('Question','Quick question','Quick question: ')],
+    'school':schoolComposerTypes,
+    'class':classComposerTypes,
   };
+  void pickScopedType((String,String,String) t){
+    setState((){ mode='post'; postType=t.$1;
+      ctl.text=applyPostTypePrefix(ctl.text,t.$3);
+      ctl.selection=TextSelection.collapsed(offset:ctl.text.length); });
+  }
   Future<void> pickMedia() async {
     final choice=await showModalBottomSheet<String>(context:context,
       showDragHandle:true,backgroundColor:Colors.transparent,
@@ -213,7 +253,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       const SizedBox(height:12),
       Row(children:[
         MsAvatar(name:ApiClient.instance.myName,
-          imageUrl:'${me['avatar'] ?? ''}',radius:26),
+          imageUrl:ApiClient.instance.userMedia(me,'avatar'),radius:26),
         const SizedBox(width:11),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(ApiClient.instance.myName,maxLines:1,softWrap:false,overflow:TextOverflow.ellipsis,
@@ -299,7 +339,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
             final u=Map<String,dynamic>.from(raw as Map);
             return ListTile(dense:true,
               leading:MsAvatar(name:'${u['name'] ?? 'Student'}',
-                imageUrl:'${u['avatar'] ?? ''}',radius:16),
+                imageUrl:ApiClient.instance.userMedia(u,'avatar'),radius:16),
               title:Text('${u['name'] ?? 'Student'}',
                 style:const TextStyle(fontWeight:FontWeight.w800)),
               subtitle:Text(tagOf(u)),
@@ -363,8 +403,30 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         Expanded(child:actionCard(ExpoIcons.person_add_outlined,MsColors.red,
           'Tag Friend','Tag with @ mention',tagFriend)),
       ]),
+      if(scope=='school' || scope=='class') ...[
+        const SizedBox(height:11),
+        SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+          for(final t in composerTypesFor(scope)) Padding(
+            padding:const EdgeInsets.only(right:6),
+            child:ChoiceChip(
+              visualDensity:VisualDensity.compact,
+              materialTapTargetSize:MaterialTapTargetSize.shrinkWrap,
+              labelPadding:const EdgeInsets.symmetric(horizontal:2),
+              padding:const EdgeInsets.symmetric(horizontal:7,vertical:5),
+              label:Text(t.$2,style:TextStyle(fontSize:12.5,
+                fontWeight:FontWeight.w800,
+                color:postType==t.$1?Colors.white:MsColors.black)),
+              selected:postType==t.$1,showCheckmark:false,
+              selectedColor:MsColors.black,
+              backgroundColor:MsColors.yellow.withValues(alpha:0.16),
+              side:const BorderSide(color:MsColors.line),
+              shape:RoundedRectangleBorder(
+                borderRadius:BorderRadius.circular(11)),
+              onSelected:(_)=>pickScopedType(t))),
+        ])),
+      ],
       const SizedBox(height:11),
-      SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+      if(scope=='home') SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
         for(final t in tags) Padding(padding:const EdgeInsets.only(right:6),
           child:ChoiceChip(
             visualDensity:VisualDensity.compact,

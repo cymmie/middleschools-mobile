@@ -191,7 +191,7 @@ class _HostShellState extends State<HostShell> {
             const SizedBox(width:14),
             if(index>=2) Padding(padding:const EdgeInsets.only(right:16),
               child:MsAvatar(name:ApiClient.instance.myName,
-                imageUrl:'${ApiClient.instance.user?['avatar'] ?? ''}',radius:18)),
+                imageUrl:ApiClient.instance.userMedia(ApiClient.instance.user,'avatar'),radius:18)),
           ],
         ],
       ),

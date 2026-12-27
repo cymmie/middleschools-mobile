@@ -1,79 +1,380 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../features/calls/call_screen.dart';
 import 'api_client.dart';
 import 'theme.dart';
 
-/// Native push + ringing. FCM uses the public Firebase config only;
-/// the service account stays in Cloudflare. If Firebase Android app
-/// config (google-services.json) is not present yet, init fails
-/// soft and in-app premium incoming poll still rings while open.
+/// Native push + phone-style ringing (Zenas 2026-12-27).
+///
+/// Incoming premium calls ring like a phone call, never as a quiet
+/// notification:
+/// - FCM is data-only + Android high priority (worker), so a killed
+///   or backgrounded app wakes in the background handler below and
+///   posts a full-screen-intent call notification whose sound and
+///   vibration loop (FLAG_INSISTENT) until answer/decline/timeout,
+///   with Accept and Decline actions. Accept opens the call screen
+///   and answers; Decline ends the call on the server from the
+///   background isolate without opening the app.
+/// - With the app open, the incoming poll / FCM foreground message
+///   opens the incoming call screen directly, which rings the system
+///   ringtone + vibration natively (MainActivity) over the lock
+///   screen until answer, decline, caller hang-up or 45s timeout.
+const _callNotificationId = 771001;
+const _callChannelId = 'middleschools_calls_v2';
+const _msgChannelId = 'middleschools_messages';
+
+AndroidNotificationDetails _callDetails(int timeoutMs) =>
+    AndroidNotificationDetails(
+      _callChannelId, 'Incoming calls',
+      channelDescription: 'MiddleSchools Premium incoming calls',
+      importance: Importance.max, priority: Priority.max,
+      category: AndroidNotificationCategory.call,
+      fullScreenIntent: true, ongoing: true, autoCancel: false,
+      visibility: NotificationVisibility.public,
+      playSound: true, enableVibration: true,
+      vibrationPattern: Int64List.fromList([0, 700, 400, 700, 1200]),
+      audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+      // FLAG_INSISTENT (4) loops sound + vibration until dismissed;
+      // FLAG_NO_CLEAR (32) keeps it until answer/decline/timeout.
+      additionalFlags: Int32List.fromList([4, 32]),
+      timeoutAfter: timeoutMs,
+      actions: [
+        AndroidNotificationAction('accept', 'Accept',
+            showsUserInterface: true, cancelNotification: true),
+        AndroidNotificationAction('decline', 'Decline',
+            showsUserInterface: false, cancelNotification: true),
+      ],
+    );
+
+Future<void> _initLocal(FlutterLocalNotificationsPlugin local,
+    {bool background = false}) async {
+  await local.initialize(
+    const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher')),
+    onDidReceiveNotificationResponse: background
+        ? null
+        : PushCalls._onNotificationResponse,
+    onDidReceiveBackgroundNotificationResponse:
+        _onBackgroundNotificationResponse,
+  );
+  final android = local.resolvePlatformSpecificImplementation<
+      AndroidFlutterLocalNotificationsPlugin>();
+  await android?.createNotificationChannel(AndroidNotificationChannel(
+    _callChannelId, 'Incoming calls',
+    description: 'MiddleSchools Premium incoming calls',
+    importance: Importance.max, playSound: true, enableVibration: true,
+    vibrationPattern: Int64List.fromList([0, 700, 400, 700, 1200]),
+    audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+  ));
+  await android?.createNotificationChannel(const AndroidNotificationChannel(
+    _msgChannelId, 'MiddleSchools',
+    description: 'Messages and updates',
+    importance: Importance.high,
+  ));
+}
+
+Map<String, dynamic> _callData(Map<dynamic, dynamic> d) => {
+      'meetingId': '${d['meetingId'] ?? ''}',
+      'kind': '${d['callKind'] ?? d['kind'] ?? 'voice'}' == 'video'
+          ? 'video'
+          : 'voice',
+      'callerName': '${d['callerName'] ?? 'Premium call'}',
+      'ringUntil': int.tryParse('${d['ringUntil'] ?? ''}') ??
+          DateTime.now().millisecondsSinceEpoch + 45000,
+      if (d['createdAt'] != null)
+        'createdAt': int.tryParse('${d['createdAt']}') ??
+            DateTime.now().millisecondsSinceEpoch,
+    };
+
+Future<void> _showCallNotification(
+    FlutterLocalNotificationsPlugin local, Map<String, dynamic> call) async {
+  final remaining = (call['ringUntil'] as int) -
+      DateTime.now().millisecondsSinceEpoch;
+  if (remaining <= 0) return;
+  // Respect the student's call-notification switch (read straight
+  // from prefs so it also holds in the background isolate).
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('notifications') == false ||
+        prefs.getBool('notify_calls') == false) return;
+  } catch (_) {}
+  await local.show(
+    _callNotificationId,
+    '${call['callerName']} is calling',
+    'Incoming ${call['kind']} call - MiddleSchools Premium',
+    NotificationDetails(android: _callDetails(remaining)),
+    payload: jsonEncode(call),
+  );
+}
+
+Future<void> _declineOnServer(String meetingId) async {
+  if (meetingId.isEmpty) return;
+  try {
+    await ApiClient.instance.restore();
+    await ApiClient.instance
+        .postJson('/api/call/decline', {'meetingId': meetingId});
+  } catch (_) {}
+}
+
+/// FCM background/killed-app entry point. Must stay top-level.
+@pragma('vm:entry-point')
+Future<void> _onBackgroundMessage(RemoteMessage message) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  ui.DartPluginRegistrant.ensureInitialized();
+  final d = message.data;
+  if ('${d['kind']}' != 'call') return;
+  try {
+    final local = FlutterLocalNotificationsPlugin();
+    await _initLocal(local, background: true);
+    await _showCallNotification(local, _callData(d));
+  } catch (_) {}
+}
+
+/// Notification action entry point for a backgrounded/killed app.
+/// Decline ends the call on the server without opening the app;
+/// Accept opens the app (showsUserInterface) and the foreground
+/// response handler routes it to the call screen.
+@pragma('vm:entry-point')
+Future<void> _onBackgroundNotificationResponse(
+    NotificationResponse response) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  ui.DartPluginRegistrant.ensureInitialized();
+  if (response.actionId != 'decline') return;
+  try {
+    final payload = jsonDecode(response.payload ?? '{}') as Map;
+    final local = FlutterLocalNotificationsPlugin();
+    await _initLocal(local, background: true);
+    await local.cancel(_callNotificationId);
+    await _declineOnServer('${payload['meetingId'] ?? ''}');
+  } catch (_) {}
+}
+
+/// Register the killed/background-app FCM handler. Called from
+/// main() before runApp (Firebase requires registration before the
+/// app starts for the callback handle to be stored natively), and
+/// again from PushCalls.init as a no-op re-register if main could
+/// not initialise Firebase. The handler itself stays top-level.
+void registerPushBackgroundHandler() {
+  FirebaseMessaging.onBackgroundMessage(_onBackgroundMessage);
+}
+
+/// Initialise Firebase once (main and PushCalls.init both call
+/// this; a second initializeApp would throw duplicate-app and
+/// skip token/foreground wiring), then register the background
+/// handler.
+Future<void> initFirebaseForPush() async {
+  if (Firebase.apps.isEmpty) await Firebase.initializeApp();
+  registerPushBackgroundHandler();
+}
+
 class PushCalls {
   /// Foreground realtime bus: FCM arrival wakes open chats to sync
   /// silently, no manual refresh and no spinner.
-  static final events=StreamController<Map<String,dynamic>>.broadcast();
-  static final _local=FlutterLocalNotificationsPlugin();
-  static Timer? _poll; static String? _ringingId;
+  static final events = StreamController<Map<String, dynamic>>.broadcast();
+  static final _local = FlutterLocalNotificationsPlugin();
+  static const _native = MethodChannel('middleschools/calls');
+  static Timer? _poll;
+  static String? _ringingId;
+  static BuildContext? _context;
+  static Map<String, dynamic>? _pendingCall;
+  static bool _pendingAutoAccept = false;
+
   static Future<void> init() async {
-    try{
-      await _local.initialize(const InitializationSettings(
-        android:AndroidInitializationSettings('@mipmap/ic_launcher')));
-      await _local.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
-    }catch(_){}
-    try{
-      await Firebase.initializeApp(); // native google-services.json Android config; web options mismatched the Android app id
-      final msg=FirebaseMessaging.instance;
-      await msg.requestPermission(alert:true,badge:true,sound:true);
-      final token=await msg.getToken();
-      if(token!=null && ApiClient.instance.signedIn){
-        try{ await ApiClient.instance.postJson('/api/fcm/token',{'token':token}); }catch(_){}
+    try {
+      await _initLocal(_local);
+      final android = _local.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.requestNotificationsPermission();
+      // App opened by tapping/accepting the ringing notification
+      // while killed: route to the call screen once the shell (and
+      // its context) is up; startIncomingPoll consumes the pending.
+      final launch = await _local.getNotificationAppLaunchDetails();
+      final resp = launch?.notificationResponse;
+      if (launch?.didNotificationLaunchApp == true && resp != null) {
+        _onNotificationResponse(resp);
       }
-      FirebaseMessaging.onMessage.listen((m){
-        final d=m.data;
-        events.add(Map<String,dynamic>.from(d));
-        showNotification(m.notification?.title??'MiddleSchools',
-          m.notification?.body??d['body']??'New message',
-          kind:'${d['kind'] ?? 'message'}');
-      });
-      FirebaseMessaging.onMessageOpenedApp.listen((m)=>
-        events.add(Map<String,dynamic>.from(m.data)));
-    }catch(_){ /* FCM Android config pending; poll fallback below. */ }
-  }
-  static Future<void> showNotification(String title,String body,
-      {String kind='message'}) async {
-    if(!AppSettings.instance.allowsNotification(kind)) return;
-    try{ await _local.show(title.hashCode,title,body,const NotificationDetails(
-      android:AndroidNotificationDetails('middleschools','MiddleSchools',
-        importance:Importance.max,priority:Priority.high,
-        fullScreenIntent:true,category:AndroidNotificationCategory.call)));
-    }catch(_){}
-  }
-  /// Premium-only incoming ring poll while app is open (2s, leader
-  /// shell only). Non-premium never polls, protecting quota.
-  static void startIncomingPoll(BuildContext context){
-    _poll?.cancel();
-    if(!ApiClient.instance.isPremium) return;
-    _poll=Timer.periodic(const Duration(seconds:2),(_) async {
-      try{
-        final r=await ApiClient.instance.getJson('/api/call/incoming') as Map;
-        final call=r['call'];
-        if(call is Map && '${call['meetingId']}'!=_ringingId){
-          _ringingId='${call['meetingId']}';
-          await showNotification('${call['callerName'] ?? 'MiddleSchools'} is calling',
-            '${call['text'] ?? 'Incoming premium call'}',kind:'call');
-          if(context.mounted){
-            await Navigator.push(context,MaterialPageRoute(builder:(_)=>CallScreen(
-              peerName:'${call['callerName'] ?? 'Premium call'}',
-              kind:'${call['kind'] ?? 'voice'}',meetingId:_ringingId,incoming:true)));
-            _ringingId=null;
-          }
+      await _maybeAskFullScreenIntent();
+    } catch (_) {}
+    try {
+      // Killed-app ring handler: already registered in main()
+      // before runApp; this re-registers (no-op) and initialises
+      // Firebase only if main could not.
+      await initFirebaseForPush();
+      final msg = FirebaseMessaging.instance;
+      await msg.requestPermission(alert: true, badge: true, sound: true);
+      Future<void> registerToken(String? token) async {
+        if (token != null && ApiClient.instance.signedIn) {
+          try {
+            await ApiClient.instance.postJson('/api/fcm/token', {'token': token});
+          } catch (_) {}
         }
-      }catch(_){}
+      }
+      await registerToken(await msg.getToken());
+      msg.onTokenRefresh.listen(registerToken);
+      FirebaseMessaging.onMessage.listen((m) {
+        final d = m.data;
+        events.add(Map<String, dynamic>.from(d));
+        if ('${d['kind']}' == 'call') {
+          final call = _callData(d);
+          _showCallNotification(_local, call);
+          _openCall(call);
+        } else {
+          showNotification(m.notification?.title ?? 'MiddleSchools',
+              m.notification?.body ?? d['body'] ?? 'New message',
+              kind: '${d['kind'] ?? 'message'}');
+        }
+      });
+      void opened(RemoteMessage? m) {
+        if (m == null) return;
+        events.add(Map<String, dynamic>.from(m.data));
+        if ('${m.data['kind']}' == 'call') _openCall(_callData(m.data));
+      }
+      FirebaseMessaging.onMessageOpenedApp.listen(opened);
+      opened(await msg.getInitialMessage());
+    } catch (_) { /* FCM Android config pending; poll fallback below. */ }
+  }
+
+  /// Android 14+ only auto-grants full-screen intents to calling and
+  /// alarm apps. If not granted, send the student to the system
+  /// toggle once; the insistent heads-up notification still rings
+  /// meanwhile, so calls are never silent either way.
+  static Future<void> _maybeAskFullScreenIntent() async {
+    try {
+      final can = await _native.invokeMethod<bool>('canUseFullScreenIntent');
+      if (can != false) return;
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('ms_fsi_asked') == true) return;
+      await prefs.setBool('ms_fsi_asked', true);
+      await _native.invokeMethod('openFullScreenIntentSettings');
+    } catch (_) {}
+  }
+
+  static void _onNotificationResponse(NotificationResponse response) {
+    Map payload;
+    try {
+      payload = jsonDecode(response.payload ?? '{}') as Map;
+    } catch (_) {
+      return;
+    }
+    final meetingId = '${payload['meetingId'] ?? ''}';
+    if (meetingId.isEmpty) return;
+    if (response.actionId == 'decline') {
+      _local.cancel(_callNotificationId);
+      if (_ringingId == meetingId) _ringingId = null;
+      _declineOnServer(meetingId);
+      return;
+    }
+    // Tap or Accept: open the call screen; Accept answers at once.
+    _openCall(Map<String, dynamic>.from(payload),
+        autoAccept: response.actionId == 'accept');
+  }
+
+  static void _openCall(Map<String, dynamic> call,
+      {bool autoAccept = false}) {
+    final meetingId = '${call['meetingId'] ?? ''}';
+    if (meetingId.isEmpty || meetingId == _ringingId) return;
+    final context = _context;
+    if (context == null || !context.mounted) {
+      _pendingCall = call;
+      _pendingAutoAccept = autoAccept;
+      return;
+    }
+    _ringingId = meetingId;
+    _pendingCall = null;
+    // The call screen rings natively; stop the notification loop.
+    _local.cancel(_callNotificationId);
+    final ringUntil = call['ringUntil'] as int?;
+    final createdAt = call['createdAt'] as int? ??
+        (ringUntil != null ? ringUntil - 45000 : null);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CallScreen(
+          peerName: '${call['callerName'] ?? 'Premium call'}',
+          kind: '${call['kind'] ?? 'voice'}',
+          meetingId: meetingId,
+          incoming: true,
+          autoAccept: autoAccept,
+          createdAtMs: createdAt,
+        ),
+      ),
+    ).whenComplete(() {
+      if (_ringingId == meetingId) _ringingId = null;
+      _local.cancel(_callNotificationId);
     });
   }
-  static void stop(){ _poll?.cancel(); }
+
+  static Future<void> showNotification(String title, String body,
+      {String kind = 'message'}) async {
+    if (!AppSettings.instance.allowsNotification(kind)) return;
+    try {
+      await _local.show(
+          title.hashCode,
+          title,
+          body,
+          const NotificationDetails(
+              android: AndroidNotificationDetails(
+                  _msgChannelId, 'MiddleSchools',
+                  importance: Importance.high,
+                  priority: Priority.high)));
+    } catch (_) {}
+  }
+
+  /// Premium-only incoming ring poll while app is open (2s, leader
+  /// shell only). Non-premium never polls, protecting quota. This
+  /// is the in-app ring path; off-app ringing is the FCM
+  /// full-screen notification above.
+  static void startIncomingPoll(BuildContext context) {
+    _context = context;
+    _poll?.cancel();
+    if (_pendingCall != null) {
+      final pending = _pendingCall!;
+      final auto = _pendingAutoAccept;
+      _pendingCall = null;
+      _pendingAutoAccept = false;
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _openCall(pending, autoAccept: auto));
+    }
+    if (!ApiClient.instance.isPremium) return;
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (_pendingCall != null) {
+        final pending = _pendingCall!;
+        final auto = _pendingAutoAccept;
+        _pendingCall = null;
+        _pendingAutoAccept = false;
+        _openCall(pending, autoAccept: auto);
+        return;
+      }
+      try {
+        final r =
+            await ApiClient.instance.getJson('/api/call/incoming') as Map;
+        final call = r['call'];
+        if (call is Map && '${call['meetingId']}' != _ringingId) {
+          final data = _callData({
+            'meetingId': call['meetingId'],
+            'callKind': call['kind'],
+            'callerName': call['callerName'],
+            'createdAt': call['createdAt'],
+            'ringUntil': (int.tryParse('${call['createdAt']}') ??
+                    DateTime.now().millisecondsSinceEpoch) +
+                45000,
+          });
+          await _showCallNotification(_local, data);
+          _openCall(data);
+        }
+      } catch (_) {}
+    });
+  }
+
+  static void stop() {
+    _poll?.cancel();
+  }
 }

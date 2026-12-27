@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../../host/expo_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:realtimekit_core/realtimekit_core.dart';
 import 'package:record/record.dart';
 import '../../host/api_client.dart';
@@ -28,14 +29,22 @@ import '../../host/widgets.dart';
 class CallScreen extends StatefulWidget {
   final String peerName; final String? peerId; final String? groupId;
   final String kind; final String? meetingId; final bool incoming;
+  /// Accept was tapped on the ringing notification: answer at once.
+  final bool autoAccept;
+  /// When the caller started ringing (epoch ms), for the 45s ring
+  /// timeout. Null means ring for 45s from when this screen opens.
+  final int? createdAtMs;
   const CallScreen({super.key,required this.peerName,this.peerId,this.groupId,
-    this.kind='voice',this.meetingId,this.incoming=false});
+    this.kind='voice',this.meetingId,this.incoming=false,
+    this.autoAccept=false,this.createdAtMs});
   @override State<CallScreen> createState()=>_CallScreenState();
 }
 class _CallScreenState extends State<CallScreen> {
   RealtimekitClient? meeting;
   String? meetingId; String status='Connecting...'; bool ended=false;
-  Timer? statusPoll; Timer? elapsedTimer;
+  Timer? statusPoll; Timer? elapsedTimer; Timer? ringTimer;
+  bool acceptStarted=false; bool speakerApplied=false;
+  static const _native=MethodChannel('middleschools/calls');
   DateTime? answeredAt; String elapsed='00:00';
   bool muted=false; bool videoOn=true; bool speaker=true;
   bool joined=false; bool joinRequested=false;
@@ -57,9 +66,59 @@ class _CallScreenState extends State<CallScreen> {
       'settings, then call again.'));
   @override void initState(){super.initState();meetingId=widget.meetingId;
     videoOn=widget.kind=='video';
-    if(widget.incoming){ status='Incoming ${widget.kind} call'; }
+    if(widget.incoming){
+      status='Incoming ${widget.kind} call';
+      // Ring like a phone: looping system ringtone + vibration over
+      // the lock screen until answer, decline, caller hang-up or
+      // the 45s ring timeout (same window the server expires on).
+      _native.invokeMethod('startRinging').catchError((_)=>null);
+      final started=widget.createdAtMs ??
+        DateTime.now().millisecondsSinceEpoch;
+      final remaining=45000-
+        (DateTime.now().millisecondsSinceEpoch-started);
+      ringTimer=Timer(Duration(milliseconds:remaining.clamp(0,45000).toInt()),
+        ringTimeout);
+      pollIncomingStatus();
+      if(widget.autoAccept){
+        WidgetsBinding.instance.addPostFrameCallback((_)=>accept());
+      }
+    }
     else { start(); } }
+  void stopRinging(){
+    ringTimer?.cancel();
+    _native.invokeMethod('stopRinging').catchError((_)=>null);
+  }
+  void ringTimeout(){
+    if(ended || acceptStarted || answeredAt!=null || !mounted) return;
+    stopRinging();
+    setState(()=>status='No answer');
+    // Server expires the ringing call to no_answer itself; closing
+    // here must not post decline (that would read as rejected).
+    ended=true; statusPoll?.cancel();
+    Navigator.pop(context);
+  }
+  /// While ringing, watch the server: caller hang-up, decline on
+  /// another device, or expiry closes this screen and stops the
+  /// ringtone instead of ringing on over a dead call.
+  void pollIncomingStatus(){
+    statusPoll?.cancel();
+    statusPoll=Timer.periodic(const Duration(seconds:2),(_) async {
+      if(meetingId==null || ended || acceptStarted) return;
+      try{
+        final r=await ApiClient.instance
+          .getJson('/api/call/status?meetingId=$meetingId') as Map;
+        final s='${r['status']}';
+        if(s=='declined' || s=='no_answer' || r['endedAt']!=null ||
+            s=='answered'){
+          stopRinging(); ended=true; statusPoll?.cancel();
+          if(mounted) Navigator.pop(context);
+        }
+      }catch(_){}
+    });
+  }
   @override void dispose(){
+    stopRinging();
+    _native.invokeMethod('clearCallUi').catchError((_)=>null);
     statusPoll?.cancel(); elapsedTimer?.cancel();
     participantsSub?.cancel();
     try{ meeting?.removeMeetingRoomEventListener(roomListener); }catch(_){}
@@ -85,12 +144,28 @@ class _CallScreenState extends State<CallScreen> {
     catch(_){ return false; }
     finally{ recorder.dispose(); }
   }
+  /// Ask for microphone (and camera on video calls) BEFORE joining,
+  /// through MainActivity, so RealtimeKit publishes real tracks
+  /// instead of joining muted/black when the permission prompt
+  /// raced SDK init. Falls back to the record plugin for the mic.
+  Future<void> requestCallPermissions() async {
+    var mic=false; var camera=widget.kind!='video';
+    try{
+      final r=await _native.invokeMethod<Map>('requestCallPermissions',
+        {'video':widget.kind=='video'});
+      mic=r?['mic']==true; camera=camera || r?['camera']==true;
+    }catch(_){}
+    if(!mic) mic=await requestMic();
+    if(!mic) warn('Microphone permission is off, so they cannot '
+      'hear you. Allow the microphone for MiddleSchools and call again.');
+    if(!camera) selfListener.onNoCamera();
+  }
   Future<void> joinWithToken(String token) async {
-    final micOk=await requestMic();
-    if(!micOk) {
-      warn('Microphone permission is off, so they cannot hear you. '
-        'Allow the microphone for MiddleSchools and call again.');
+    if(token.isEmpty || token=='null'){
+      fail('Call could not connect. Please call again.');
+      return;
     }
+    await requestCallPermissions();
     if(ended || !mounted) return;
     final m=RealtimekitClient();
     meeting=m;
@@ -103,6 +178,9 @@ class _CallScreenState extends State<CallScreen> {
       RtkRemoteParticipant? pick;
       for(final r in all){ if(r.videoEnabled){ pick=r; break; } }
       setState(()=>remoteVideo=pick);
+      // Audio devices often only list once a remote joins; route
+      // to speaker/earpiece then if the join-time attempt found none.
+      if(all.isNotEmpty && !speakerApplied) applySpeaker(speaker,quiet:true);
     },onError:(_){});
     joinRequested=false;
     m.init(
@@ -125,14 +203,38 @@ class _CallScreenState extends State<CallScreen> {
   void onJoined(){
     if(!mounted || ended) return;
     setState(()=>joined=true);
+    if(widget.incoming && answeredAt==null){
+      answeredAt=DateTime.now(); startElapsed();
+      if(mounted) setState(()=>status=
+        widget.kind=='video'?'Video calling...':'Voice calling...');
+    }
     final self=meeting?.localUser;
     if(self!=null){
       if(!self.isMicrophonePermissionGranted) selfListener.onNoMic();
       if(widget.kind=='video' && !self.isCameraPermissionGranted) {
         selfListener.onNoCamera();
       }
+      // Publish explicitly: init defaults can land muted/black when
+      // the permission prompt raced SDK init, which is one-way
+      // silence on the other phone. Only when the student has not
+      // muted / turned video off themselves.
+      if(!muted) self.enableAudio(onResult:(e){
+        if(e!=null) warn('Microphone: ${e.message}');
+      });
+      if(widget.kind=='video' && videoOn) self.enableVideo(onResult:(e){
+        if(e!=null) warn('Camera: ${e.message}');
+      });
     }
     applySpeaker(speaker,quiet:true);
+    // Route again shortly after join; the device list can be empty
+    // in the first moments and a silent miss leaves earpiece audio.
+    for(final ms in [800,2000]){
+      Future.delayed(Duration(milliseconds:ms),(){
+        if(mounted && joined && !ended && !speakerApplied) {
+          applySpeaker(speaker,quiet:true);
+        }
+      });
+    }
   }
   Future<void> start() async {
     try{
@@ -140,6 +242,11 @@ class _CallScreenState extends State<CallScreen> {
         {if(widget.peerId!=null)'peerId':widget.peerId,
          if(widget.groupId!=null)'groupId':widget.groupId,'kind':widget.kind}) as Map;
       meetingId='${r['meetingId']}';
+      if(meetingId=='null' || meetingId!.isEmpty ||
+          '${r['token']}'.isEmpty || '${r['token']}'=='null'){
+        if(mounted) setState(()=>status='Call could not start. Please try again.');
+        return;
+      }
       if(mounted) setState(()=>status=
         widget.kind=='video'?'Video calling...':'Voice calling...');
       await joinWithToken('${r['token']}');
@@ -174,17 +281,24 @@ class _CallScreenState extends State<CallScreen> {
     });
   }
   Future<void> accept() async {
+    if(acceptStarted || ended) return;
+    acceptStarted=true;
+    stopRinging();
+    statusPoll?.cancel();
     try{
       final r=await ApiClient.instance.postJson('/api/call/join',{'meetingId':meetingId}) as Map;
       if(mounted) setState(()=>status='Connecting...');
+      // Timer + in-call controls start in onJoined, once media is
+      // really joined, not on the join request alone.
       await joinWithToken('${r['token']}');
-      answeredAt=DateTime.now(); startElapsed();
-      if(mounted) setState(()=>status=
-        widget.kind=='video'?'Video calling...':'Voice calling...');
-    }catch(e){ if(mounted) setState(()=>status='$e'); }
+    }catch(e){
+      acceptStarted=false;
+      if(mounted) setState(()=>status='$e');
+    }
   }
   Future<void> end(bool decline) async {
-    ended=true; statusPoll?.cancel(); elapsedTimer?.cancel();
+    ended=true; stopRinging();
+    statusPoll?.cancel(); elapsedTimer?.cancel();
     try{ meeting?.leaveRoom(); }catch(_){}
     if(meetingId!=null){
       try{ await ApiClient.instance.postJson(
@@ -242,13 +356,15 @@ class _CallScreenState extends State<CallScreen> {
       AudioDevice? target;
       for(final d in devices){ if(d.type==want){ target=d; break; } }
       if(target==null){
+        // Keep the chosen state; a later retry (remote joins) may
+        // find the device. Flipping state here lied about routing.
         if(!quiet) warn(toSpeaker
           ? 'No speaker was found on this phone.'
           : 'No earpiece was found on this phone.');
-        if(mounted) setState(()=>speaker=!toSpeaker);
         return;
       }
       await m.localUser.setAudioDevice(target);
+      speakerApplied=true;
       if(mounted) setState(()=>speaker=toSpeaker);
     }catch(e){
       if(!quiet) warn('Speaker could not change: $e');
@@ -256,6 +372,7 @@ class _CallScreenState extends State<CallScreen> {
   }
   void toggleSpeaker(){
     if(!ready) return;
+    speakerApplied=false;
     applySpeaker(!speaker);
   }
   Widget control(IconData icon,String label,VoidCallback onTap,

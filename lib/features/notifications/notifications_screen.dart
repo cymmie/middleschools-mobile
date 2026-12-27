@@ -141,7 +141,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         Navigator.push(context,MaterialPageRoute(builder:(_)=>
           DmScreen(userId:'${actor['id']}',
             name:'${actor['name'] ?? 'Student'}',
-            avatar:'${actor['avatar'] ?? ''}',
+            avatar:ApiClient.instance.userMedia(actor,'avatar'),
             verified:hasVerifiedBadge(actor),
             pinkBadge:isPinkBadge('${actor['name'] ?? ''}'))));
         break;
@@ -262,7 +262,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       Stack(children:[
                         InkWell(onTap:()=>openUserProfile(c,actor),
                           customBorder:const CircleBorder(),
-                          child:MsAvatar(name:name,imageUrl:'${actor['avatar'] ?? ''}',radius:24)),
+                          child:MsAvatar(name:name,imageUrl:ApiClient.instance.userMedia(actor,'avatar'),radius:24)),
                         Positioned(right:0,bottom:0,child:Container(
                           width:21,height:21,
                           decoration:BoxDecoration(color:badge.$2,shape:BoxShape.circle,
