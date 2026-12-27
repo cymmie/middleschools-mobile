@@ -90,7 +90,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       Stack(clipBehavior:Clip.none,children:[
         InkWell(onTap:cover.isEmpty?null:()=>showMsImageViewer(c,cover,title:'Cover photo'),
           child:Container(height:150,width:double.infinity,color:MsColors.black,
-            child:cover.isNotEmpty?Image.network(cover,fit:BoxFit.cover,
+            child:cover.isNotEmpty?Image.network(cover,headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,
               errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter()))
             :CustomPaint(painter:_CoverPainter()))),
         if('${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty)

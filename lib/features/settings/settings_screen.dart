@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../host/api_client.dart';
+import '../../host/crypto_keys.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../menu/menu_screens.dart';
@@ -73,8 +74,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Change'))]));
     if(ok!=true) return;
     try{
+      // Re-lock the encrypted key backup with the new password,
+      // exactly like PWA, or next login cannot restore chats.
+      try{ await KeyService.instance.syncWithPassword(cur.text); }catch(_){}
+      String? keyBackup;
+      try{ keyBackup=await KeyService.instance
+          .buildBackupCiphertext(next.text); }catch(_){}
       await ApiClient.instance.postJson('/api/settings/password',
-        {'currentPassword':cur.text,'newPassword':next.text});
+        {'currentPassword':cur.text,'newPassword':next.text,
+         if(keyBackup!=null)'keyBackup':keyBackup});
       if(mounted) snack(context,'Password changed');
     }catch(e){ if(mounted) snack(context,'$e'); }
   }

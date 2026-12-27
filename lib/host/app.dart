@@ -160,7 +160,7 @@ class _HostShellState extends State<HostShell> {
   @override void initState(){ super.initState();
     shellTab.addListener(_onShellTab);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try{ await KeyService.instance.ensureLocal(); }catch(_){}
+      try{ await KeyService.instance.loadLocal(); }catch(_){}
       try{ await Outbox.flush(); }catch(_){}
       try{ await PushCalls.init(); }catch(_){}
       if(mounted) PushCalls.startIncomingPoll(context);

@@ -17,6 +17,7 @@ class GiveawayScreen extends StatefulWidget {
 class _GiveawayScreenState extends State<GiveawayScreen> {
   List<dynamic> board=[]; bool loading=true; String? error;
   Map<String,dynamic> data={};
+  final boardKey=GlobalKey();
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
@@ -107,7 +108,8 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
         ])),
         ])),
       const SizedBox(height:9),
-      Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
+      InkWell(onTap:showLaunchInfo,borderRadius:BorderRadius.circular(15),
+        child:Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:7),
         decoration:BoxDecoration(color:MsColors.yellow,
           borderRadius:BorderRadius.circular(15),
           boxShadow:const[BoxShadow(color:Color(0x33FFC531),blurRadius:14,offset:Offset(0,6))]),
@@ -121,9 +123,9 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           const SizedBox(width:6),
           const CircleAvatar(radius:12,backgroundColor:MsColors.black,
             child:Icon(ExpoIcons.arrow_forward,color:Colors.white,size:14)),
-        ])),
+        ]))),
       const SizedBox(height:11),
-      Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
+      Row(key:boardKey,crossAxisAlignment:CrossAxisAlignment.end,children:[
         const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[
             Text('Top 20',style:TextStyle(fontSize:21,fontWeight:FontWeight.w900,height:1.1)),
@@ -179,7 +181,6 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
                     const Text('pts',style:TextStyle(color:MsColors.muted,fontSize:10.5,height:1.1)),
                   ]),
                 ])),
-              if(i<board.length-1) const Divider(height:1,indent:12,endIndent:12),
             ]);
           }),
         ])),
@@ -209,6 +210,36 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           ])),
         ])),
     ]))));
+  void showLaunchInfo(){
+    showModalBottomSheet(context:context,showDragHandle:true,
+      builder:(sheet)=>SafeArea(child:Padding(
+        padding:const EdgeInsets.fromLTRB(20,2,20,20),
+        child:Column(mainAxisSize:MainAxisSize.min,
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Starts at launch.',
+            style:TextStyle(fontSize:21,fontWeight:FontWeight.w900)),
+          const SizedBox(height:8),
+          const Text('Be active from Day 1. Post, comment, like and help '
+            'classmates to earn points. Every week three students in the '
+            'Top 20 win \u20a6200 each.',
+            style:TextStyle(color:MsColors.muted,height:1.4,fontSize:14,
+              fontWeight:FontWeight.w600)),
+          const SizedBox(height:16),
+          SizedBox(width:double.infinity,child:FilledButton(
+            style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+              foregroundColor:MsColors.yellow,
+              padding:const EdgeInsets.symmetric(vertical:15)),
+            onPressed:(){
+              Navigator.pop(sheet);
+              final ctx=boardKey.currentContext;
+              if(ctx!=null) Scrollable.ensureVisible(ctx,
+                duration:const Duration(milliseconds:450),
+                curve:Curves.easeOut);
+            },
+            child:const Text('View Top 20',
+              style:TextStyle(fontWeight:FontWeight.w900)))),
+        ]))));
+  }
   Widget _pill(IconData icon,String label)=>Container(
     padding:const EdgeInsets.symmetric(horizontal:6,vertical:6),
     decoration:BoxDecoration(borderRadius:BorderRadius.circular(999),

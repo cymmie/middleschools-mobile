@@ -216,7 +216,7 @@ Map<String, dynamic> _fakePayload(String path) {
              'preparing for the inter-school debate next Friday. '
              'Topic: Should homework be abolished in secondary '
              'schools? Wish us luck! #SakiSecondary #DebateTeam',
-         'like_count': 128, 'comment_count': 24, 'share_count': 18,
+         'likes': 128, 'comments': 24, 'liked': true, 'myReaction': 'love',
          'createdAt': ago(const Duration(hours: 2))},
         {'id': 'p2', 'type': 'School Life',
          'author': {'id': 'a2', 'name': 'Nathan',
@@ -225,7 +225,7 @@ Map<String, dynamic> _fakePayload(String path) {
          'text': 'JSS 2 maths test tomorrow and I am finally getting '
              'fractions. Big thanks to Mr. Ogunlesi for explaining '
              'it so well. Who else is revising tonight?',
-         'like_count': 86, 'comment_count': 17, 'share_count': 9,
+         'likes': 86, 'comments': 17, 'liked': false, 'myReaction': null,
          'createdAt': ago(const Duration(hours: 5))},
       ]};
     case '/api/stories':

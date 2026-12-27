@@ -22,7 +22,7 @@ class MsAvatar extends StatelessWidget {
         fontWeight:FontWeight.w900,fontSize:radius*0.62,letterSpacing:-0.5)));
     return Stack(children:[
       if(url.isEmpty) fallback()
-      else ClipOval(child:Image.network(url,width:radius*2,height:radius*2,
+      else ClipOval(child:Image.network(url,headers:ApiClient.instance.mediaHeadersFor(url),width:radius*2,height:radius*2,
         fit:BoxFit.cover,
         loadingBuilder:(_,child,progress)=>progress==null?child:fallback(),
         errorBuilder:(_,__,___)=>fallback())),
@@ -44,7 +44,7 @@ class MsImageViewer extends StatelessWidget {
       leading:IconButton(icon:const Icon(ExpoIcons.arrow_back),
         tooltip:'Back',onPressed:()=>Navigator.maybePop(c))),
     body:Center(child:InteractiveViewer(minScale:0.8,maxScale:5,
-      child:Image.network(url,fit:BoxFit.contain,
+      child:Image.network(url,headers:ApiClient.instance.mediaHeadersFor(url),fit:BoxFit.contain,
         loadingBuilder:(_,child,progress)=>progress==null?child:
           const Padding(padding:EdgeInsets.all(28),
             child:CircularProgressIndicator(color:Colors.white)),

@@ -35,7 +35,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
     final url=ApiClient.instance.mediaUrl(story['image']);
     final isVideo=RegExp(r'\.(mp4|webm|mov)(\?|$)',caseSensitive:false).hasMatch(url);
     if(isVideo && url.isNotEmpty){
-      final ctl=VideoPlayerController.networkUrl(Uri.parse(url));
+      final ctl=VideoPlayerController.networkUrl(Uri.parse(url),httpHeaders:ApiClient.instance.mediaHeadersFor(url)??{});
       video=ctl;
       ctl.initialize().then((_) async {
         if(!mounted || video!=ctl) return;
@@ -139,7 +139,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
       if(ago.isNotEmpty) ago].join(' - ');
     return Scaffold(backgroundColor:Colors.black,body:Stack(
       fit:StackFit.expand,children:[
-      if(image.isNotEmpty&&!isVideo) Image.network(image,fit:BoxFit.cover,
+      if(image.isNotEmpty&&!isVideo) Image.network(image,headers:ApiClient.instance.mediaHeadersFor(image),fit:BoxFit.cover,
         errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
       else if(isVideo && videoReady && video!=null)
         GestureDetector(onTap:(){

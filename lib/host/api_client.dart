@@ -108,6 +108,11 @@ class ApiClient {
     // cover_key, upload key). A bare key is media, never a web page.
     return '$base/media/$s';
   }
+  /// /media/ and /tmp-media/ require the signed-in session cookie
+  /// on the backend. Image.network sends no cookie by itself, so
+  /// every media load must carry these headers or it 401s blank.
+  Map<String,String>? mediaHeadersFor(String url) =>
+      signedIn && url.startsWith(base) ? {'Cookie': cookie!} : null;
   String userMedia(Map? u, String field) {
     if (u == null) return '';
     return mediaUrl(u[field] ?? u['${field}_key'] ?? u['${field}Key']);

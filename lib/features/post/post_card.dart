@@ -4,6 +4,7 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../menu/menu_screens.dart';
+import 'package:video_player/video_player.dart';
 
 /// Real post card backed by /api/posts data and actions:
 /// like, comments, save, share (copy), report, edit and delete own.
@@ -28,6 +29,10 @@ class _PostCardState extends State<PostCard> {
   late Map<String,dynamic> p;
   bool busy=false; bool saved=false;
   @override void initState(){super.initState();p=Map.of(widget.post);}
+  @override void didUpdateWidget(covariant PostCard old){
+    super.didUpdateWidget(old);
+    if('${old.post['id']}'!='${widget.post['id']}') p=Map.of(widget.post);
+  }
   String get id=>'${p['id'] ?? ''}';
   Map<String,dynamic> get author {
     final a=p['author'];
@@ -42,8 +47,15 @@ class _PostCardState extends State<PostCard> {
     finally { if(mounted) setState(()=>busy=false); }
   }
   Future<void> like() async {
-    final r=await ApiClient.instance.postJson('/api/posts/$id/like');
-    setState((){ p['like_count']=(r as Map)['likes']; p['my_reaction']=(r['liked']==true)?'like':null; });
+    // Feed counts the reactions table and liked state comes from
+    // myReaction. The old /like endpoint counts a separate likes
+    // table, so tapping reset the visible count to 1. Use /react
+    // exactly like the PWA heart.
+    final r=await ApiClient.instance.postJson('/api/posts/$id/react',
+      {'reaction':'love'}) as Map;
+    setState((){ p['likes']=r['likes']; p['like_count']=r['likes'];
+      p['myReaction']=r['myReaction']; p['my_reaction']=r['myReaction'];
+      p['liked']=r['myReaction']!=null; });
   }
   Future<void> save() async {
     await ApiClient.instance.postJson('/api/save/$id');
@@ -158,7 +170,7 @@ class _PostCardState extends State<PostCard> {
     final name='${a['name'] ?? 'Student'}';
     final meta=metaLine(a);
     final image=ApiClient.instance.mediaUrl(p['image'] ?? (p['image_key']!=null?'/media/${p['image_key']}':null));
-    final liked=p['my_reaction']!=null;
+    final liked=p['liked']==true||p['myReaction']!=null||p['my_reaction']!=null;
     final dark=Theme.of(c).brightness==Brightness.dark;
     final ink=dark?Colors.white:MsColors.black;
     final likes='${p['like_count'] ?? p['likes'] ?? 0}';
@@ -195,13 +207,26 @@ class _PostCardState extends State<PostCard> {
               if (image.isNotEmpty) ...[const SizedBox(height:9),
                 ClipRRect(borderRadius:BorderRadius.circular(14),
                   child:Stack(children:[
-                    AspectRatio(aspectRatio:1.95,child:Image.network(image,
-                      fit:BoxFit.cover,width:double.infinity,
-                      errorBuilder:(_,__,___)=>const SizedBox.shrink())),
-                    Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(
+                    AspectRatio(aspectRatio:1.95,child:
+                      RegExp(r'\.(mp4|webm|mov)(\?|$)',caseSensitive:false)
+                          .hasMatch(image)
+                        ? PostVideo(url:image)
+                        : InkWell(
+                            onTap:()=>showMsImageViewer(c,image,title:'Post picture'),
+                            child:Image.network(image,
+                              headers:ApiClient.instance.mediaHeadersFor(image),
+                              fit:BoxFit.cover,width:double.infinity,
+                              loadingBuilder:(_,child,progress)=>progress==null
+                                ?child:const Center(child:CircularProgressIndicator(
+                                    color:MsColors.black)),
+                              errorBuilder:(_,__,___)=>const Center(child:Icon(
+                                ExpoIcons.broken_image_outlined,size:34,
+                                color:MsColors.muted))))),
+                    Positioned.fill(child:IgnorePointer(child:DecoratedBox(
+                      decoration:BoxDecoration(
                       borderRadius:BorderRadius.circular(14),
                       border:Border.all(color:dark
-                        ?const Color(0xFF2A2A2A):MsColors.line)))),
+                        ?const Color(0xFF2A2A2A):MsColors.line))))),
                   ]))],
               if(!scoped) Row(children:[
                 countAction(
@@ -364,11 +389,14 @@ class _CommentsScreenState extends State<CommentsScreen> {
                 style:TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))),
             for(final raw in comments) Builder(builder:(_){
               final m=Map<String,dynamic>.from(raw as Map);
-              final name='${m['name'] ?? m['author_name'] ?? 'Student'}';
-              final likes=m['like_count'] ?? m['likes'] ?? 0;
+              final author=m['author'] is Map
+                ? Map<String,dynamic>.from(m['author'] as Map)
+                : const <String,dynamic>{};
+              final name='${author['name'] ?? m['name'] ?? m['author_name'] ?? 'Student'}';
+              final likes=m['likes'] ?? m['like_count'] ?? 0;
               return Padding(padding:const EdgeInsets.only(bottom:12),child:Row(
                 crossAxisAlignment:CrossAxisAlignment.start,children:[
-                MsAvatar(name:name,imageUrl:'${m['avatar'] ?? ''}',radius:17),
+                MsAvatar(name:name,imageUrl:'${author['avatar'] ?? m['avatar'] ?? ''}',radius:17),
                 const SizedBox(width:8),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
@@ -414,7 +442,10 @@ class _CommentsScreenState extends State<CommentsScreen> {
                             color:MsColors.muted,fontSize:12,
                             fontWeight:FontWeight.w700)))),
                       const SizedBox(width:4),
-                      const Icon(ExpoIcons.favorite,color:MsColors.red,size:14),
+                      Icon((m['liked']==true||m['myReaction']!=null)
+                          ?ExpoIcons.favorite:ExpoIcons.favorite_border,
+                        color:(m['liked']==true||m['myReaction']!=null)
+                          ?MsColors.red:MsColors.muted,size:14),
                       const SizedBox(width:4),
                       Text('$likes',style:const TextStyle(
                         color:MsColors.muted,fontSize:12,
@@ -477,7 +508,7 @@ class _PollVoteState extends State<PollVote> {
         final match=RegExp(r'^POLL_VOTE:(\d+)$').firstMatch('${m['text'] ?? ''}'.trim());
         if(match!=null){ final i=int.parse(match.group(1)!);
           counts[i]=(counts[i]??0)+1;
-          if('${m['user_id'] ?? m['author']?['id']}'==ApiClient.instance.myId) mine=i; }
+          if('${m['user_id'] ?? (m['author'] is Map ? (m['author'] as Map)['id'] : '')}'==ApiClient.instance.myId) mine=i; }
       }
     }catch(_){}
     if(mounted) setState(()=>loading=false);
@@ -520,5 +551,47 @@ class _PollVoteState extends State<PollVote> {
                   ])),
               ]))))),
     ]));
+  }
+}
+
+/// Post video inline, autoplay muted loop like PWA, tap pause/play.
+/// /media needs the session cookie header or it 401s blank.
+class PostVideo extends StatefulWidget {
+  final String url;
+  const PostVideo({super.key, required this.url});
+  @override State<PostVideo> createState()=>_PostVideoState();
+}
+class _PostVideoState extends State<PostVideo> {
+  VideoPlayerController? ctl; bool ready=false; bool failed=false;
+  @override void initState(){
+    super.initState();
+    final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
+      httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url)??{});
+    ctl=c;
+    c.initialize().then((_) async {
+      if(!mounted) return;
+      await c.setLooping(true);
+      await c.setVolume(0);
+      await c.play();
+      if(mounted) setState(()=>ready=true);
+    }).catchError((_){ if(mounted) setState(()=>failed=true); });
+  }
+  @override void dispose(){ ctl?.dispose(); super.dispose(); }
+  @override Widget build(BuildContext c){
+    if(failed) return const Center(child:Icon(
+      ExpoIcons.videocam_off_rounded,size:34,color:MsColors.muted));
+    if(!ready||ctl==null) return const Center(
+      child:CircularProgressIndicator(color:MsColors.black));
+    return GestureDetector(
+      onTap:(){ ctl!.value.isPlaying?ctl!.pause():ctl!.play();
+        setState((){}); },
+      child:Stack(fit:StackFit.expand,children:[
+        FittedBox(fit:BoxFit.cover,child:SizedBox(
+          width:ctl!.value.size.width,height:ctl!.value.size.height,
+          child:VideoPlayer(ctl!))),
+        if(!ctl!.value.isPlaying) const Center(child:CircleAvatar(
+          radius:26,backgroundColor:Color(0x99000000),
+          child:Icon(ExpoIcons.play_arrow,color:Colors.white,size:30))),
+      ]));
   }
 }

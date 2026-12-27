@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/host/theme.dart';
 import 'package:middleschools/host/widgets.dart';
 import 'package:middleschools/features/chats/chats_screen.dart';
+import 'package:middleschools/features/post/post_card.dart';
+import 'package:middleschools/features/giveaway/giveaway_screen.dart';
+import 'package:middleschools/host/expo_icons.dart';
 void main(){
   testWidgets('approved logo and palette, no blue design', (tester) async {
     await tester.pumpWidget(MaterialApp(theme:msTheme(Brightness.light),
@@ -45,5 +48,28 @@ void main(){
     await tester.pump(const Duration(milliseconds:100));
     expect(find.byType(MsVerifiedBadge), findsOneWidget);
     expect(find.text('NA'), findsOneWidget);
+  });
+
+  testWidgets('post liked state and real count from API shape', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home:Scaffold(body:PostCard(post:{
+      'id':'p1','text':'from holiness school','likes':8,'comments':1,
+      'liked':true,'myReaction':'love','image':null,
+      'createdAt':1700000000000,
+      'author':{'id':'a1','name':'Segz','school':'Holiness Foundation College, Saki',
+        'class_level':'','avatar':''},
+    }))));
+    expect(find.text('Segz'), findsOneWidget);
+    expect(find.text('8'), findsOneWidget);
+    expect(find.byIcon(ExpoIcons.favorite), findsOneWidget);
+    expect(find.byIcon(ExpoIcons.favorite_border), findsNothing);
+  });
+
+  testWidgets('giveaway arrow works, no divider lines', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home:GiveawayScreen()));
+    await tester.pump(const Duration(milliseconds:100));
+    expect(find.byType(Divider), findsNothing);
+    await tester.tap(find.text('Starts at launch.'));
+    await tester.pumpAndSettle();
+    expect(find.text('View Top 20'), findsOneWidget);
   });
 }

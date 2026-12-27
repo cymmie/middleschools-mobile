@@ -19,6 +19,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:http/http.dart' as http;
 
 
 /// Chat media attach: picture, video, file or camera. Uploads to R2
@@ -94,7 +95,7 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
         InkWell(onTap:()=>showMsImageViewer(c,url),
           borderRadius:BorderRadius.circular(12),
           child:ClipRRect(borderRadius:BorderRadius.circular(12),
-            child:Image.network(url,width:232,height:190,fit:BoxFit.cover,
+            child:Image.network(url,headers:ApiClient.instance.mediaHeadersFor(url),width:232,height:190,fit:BoxFit.cover,
               errorBuilder:(_,__,___)=>const SizedBox(width:232,height:190,
                 child:Icon(ExpoIcons.broken_image_outlined,size:34))))),
         if(caption.isNotEmpty) Padding(
@@ -215,7 +216,19 @@ class _VoiceBubbleState extends State<VoiceBubble> {
   Future<void> toggle() async {
     try{
       if(playing){ await player.pause(); }
-      else { await player.play(UrlSource(widget.url)); }
+      else {
+        final headers=ApiClient.instance.mediaHeadersFor(widget.url);
+        if(headers==null){ await player.play(UrlSource(widget.url)); }
+        else {
+          final res=await http.get(Uri.parse(widget.url),headers:headers)
+            .timeout(const Duration(seconds:30));
+          if(res.statusCode!=200) throw Exception('voice ${res.statusCode}');
+          final dir=await getTemporaryDirectory();
+          final f=File('${dir.path}/voice_${widget.url.hashCode}.m4a');
+          await f.writeAsBytes(res.bodyBytes);
+          await player.play(DeviceFileSource(f.path));
+        }
+      }
       if(mounted) setState(()=>playing=!playing);
       player.onPlayerComplete.first.then((_) {
         if(mounted) setState(()=>playing=false);
@@ -274,6 +287,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>group
       ? GroupScreen(groupId:'${m['id']}',name:'${m['name']}')
       : DmScreen(userId:'${m['id']}',name:'${m['name']}',
+          publicKey:m['publicKey'] as String?,
           avatar:'${m['avatar'] ?? ''}',online:m['online']==true))),
     onLongPress:group?null:()=>showActionSheet(context,[
       (ExpoIcons.copy,'Copy name',()=>copyText(context,'${m['name']}')),
@@ -454,7 +468,7 @@ class _DmScreenState extends State<DmScreen> {
       await KeyService.instance.ensureLocal();
       if(peerPub==null){
         try{ final f=await ApiClient.instance.getJson('/api/friends') as Map;
-          for(final list in [f['friends'],f['incoming'],f['suggested']]){
+          for(final list in [f['friends'],f['incoming'],f['outgoing'],f['suggested']]){
             for(final e in ((list as List?)??[])){
               if('${(e as Map)['id']}'==widget.userId) peerPub=e['publicKey'] as String?;
             }
@@ -465,6 +479,12 @@ class _DmScreenState extends State<DmScreen> {
       peerTyping=r['typing']==true||r['peerTyping']==true||r['isTyping']==true;
       if(r['online'] is bool) peerOnline=r['online'] as bool;
       final raw=((r['messages'] as List?)??[]);
+      if(peerPub==null){
+        for(final e in raw){
+          final pubs=((e as Map)['peerPublicKeys'] as List?)??[];
+          if(pubs.isNotEmpty){ peerPub='${pubs.first}'; break; }
+        }
+      }
       final out=<Map<String,dynamic>>[]; final needRecovery=<String>[];
       for(final e in raw){
         final m=Map<String,dynamic>.from(e as Map);

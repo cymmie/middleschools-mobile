@@ -113,7 +113,7 @@ class _FeedScreenState extends State<FeedScreen> {
               child:cover.isEmpty
                 ? const Center(child:Icon(ExpoIcons.school_outlined,
                     color:MsColors.yellow,size:56))
-                : Image.network(cover,fit:BoxFit.cover,
+                : Image.network(cover,headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,
                     errorBuilder:(_,__,___)=>const Center(child:Icon(
                       ExpoIcons.school_outlined,color:MsColors.yellow,size:56)))),
             const Positioned.fill(child:DecoratedBox(
@@ -406,7 +406,7 @@ class _FeedScreenState extends State<FeedScreen> {
       decoration:BoxDecoration(shape:BoxShape.circle,
         color:tints[name.length%tints.length],
         image:url.isEmpty?null:DecorationImage(
-          image:NetworkImage(url),fit:BoxFit.cover)),
+          image:NetworkImage(url,headers:ApiClient.instance.mediaHeadersFor(url)),fit:BoxFit.cover)),
       child:url.isEmpty?Text(initials,style:TextStyle(
         color:MsColors.black,fontSize:size*0.30,
         fontWeight:FontWeight.w800,letterSpacing:-0.3)):null);

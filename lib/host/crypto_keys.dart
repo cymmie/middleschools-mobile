@@ -20,6 +20,9 @@ class KeyService {
   List<EcKeyPairData> history=[];
   Map<String,List<String>> groupKeys={}; // gid -> raw key b64 list
   bool get ready=>current!=null;
+  /// True when a server backup exists but did not open with the
+  /// login password. Keys are left untouched, never overwritten.
+  bool backupLocked=false;
   String get pubJson=>jsonEncode(pubJwk(current!));
   Map<String,dynamic> pubJwk(EcKeyPairData k)=>{'kty':'EC','crv':'P-256','x':b64u(k.publicKey.x),'y':b64u(k.publicKey.y)};
   Map<String,dynamic> privJwk(EcKeyPairData k)=>{...pubJwk(k),'d':b64u(k.d)};
@@ -29,8 +32,11 @@ class KeyService {
       final o=v is String?jsonDecode(v):v;
       if(o is! Map) return null;
       final priv=o['priv']; if(priv is! Map) return null;
-      final x=b64ud('${priv['x']}'),y=b64ud('${priv['y']}'),d=b64ud('${priv['d']}');
-      if(x.length!=32||y.length!=32||d.isEmpty) return null;
+      List<int> pad32(List<int> v)=>v.length>=32?v.sublist(v.length-32)
+        :[...List<int>.filled(32-v.length,0),...v];
+      final x=pad32(b64ud('${priv['x']}')),y=pad32(b64ud('${priv['y']}')),
+        d=pad32(b64ud('${priv['d']}'));
+      if(d.every((e)=>e==0)) return null;
       return EcKeyPairData(d:d,x:x,y:y,type:KeyPairType.p256);
     }catch(_){return null;}
   }
@@ -79,25 +85,28 @@ class KeyService {
       return utf8.decode(plain);
     }catch(_){return null;}
   }
-  Future<String> _buildBackup(String password) async {
+  Future<String> buildBackupCiphertext(String password) async {
     final plain=jsonEncode({'v':2,'current':jsonDecode(savedJson(current!)),
       'history':history.where((k)=>fp(k)!=fp(current!)).map(savedJson).toList(),
       'groupKeys':groupKeys});
     final salt=randBytes(16),iv=randBytes(12);
     final key=await _passwordKey(password,salt);
     final box=await AesGcm.with256bits().encrypt(utf8.encode(plain),secretKey:key,nonce:iv);
-    return jsonEncode({'salt':b64u(salt),'iv':b64u(iv),
-      'ciphertext':b64u([...box.cipherText,...box.mac.bytes])});
+    // Standard base64 exactly like PWA btoa: atob on the PWA cannot
+    // read base64url, so a mobile-written backup was unreadable
+    // there. Reading accepts both encodings.
+    return jsonEncode({'salt':base64Encode(salt),'iv':base64Encode(iv),
+      'ciphertext':base64Encode([...box.cipherText,...box.mac.bytes])});
   }
   /// Call after password login/signup. Restores additively, then
   /// refreshes the encrypted backup. Never tampers with keys.
-  Future<void> syncWithPassword(String password) async {
+  Future<bool> syncWithPassword(String password) async {
     await loadLocal();
     List<String> backups=[];
     try{ final r=await ApiClient.instance.getJson('/api/keys/backup') as Map;
       backups=((r['backups'] as List?)??[]).map((e)=>'$e').toList();
       if(backups.isEmpty && r['backup']!=null) backups=['${r['backup']}'];
-    }catch(_){ await ensureLocal(); return; }
+    }catch(_){ await loadLocal(); return false; }
     if(backups.isNotEmpty){
       EcKeyPairData? restored; var opened=false;
       for(final cand in backups){
@@ -118,14 +127,17 @@ class KeyService {
           if(restored!=null) _archive(restored);
         }catch(_){}
       }
-      if(!opened){ await ensureLocal(); return; } // never overwrite
+      if(!opened){ backupLocked=true; await loadLocal();
+        _archive(current); await _persist(); return false; } // never overwrite
       _archive(current);
       if(restored!=null) current=restored;
     }
     await ensureLocal();
     await _persist();
     try{ await ApiClient.instance.postJson('/api/keys',{'publicKey':pubJson}); }catch(_){}
-    try{ await ApiClient.instance.postJson('/api/keys/backup',{'backup':await _buildBackup(password)}); }catch(_){}
+    try{ await ApiClient.instance.postJson('/api/keys/backup',{'backup':await buildBackupCiphertext(password)}); }catch(_){}
+    backupLocked=false;
+    return true;
   }
   Future<void> ensureLocal() async {
     if(current==null){ await loadLocal(); }
@@ -133,7 +145,10 @@ class KeyService {
   }
   EcPublicKey pubFromJson(String json){
     final o=jsonDecode(json) as Map;
-    return EcPublicKey(x:b64ud('${o['x']}'),y:b64ud('${o['y']}'),type:KeyPairType.p256);
+    List<int> pad32(List<int> v)=>v.length>=32?v.sublist(v.length-32)
+      :[...List<int>.filled(32-v.length,0),...v];
+    return EcPublicKey(x:pad32(b64ud('${o['x']}')),y:pad32(b64ud('${o['y']}')),
+      type:KeyPairType.p256);
   }
   Future<SecretKey> sharedWith(String otherPubJson,[EcKeyPairData? mine]) async {
     await ensureLocal();
@@ -149,8 +164,8 @@ class KeyService {
     return {'ciphertext':base64Encode([...box.cipherText,...box.mac.bytes]),'iv':base64Encode(iv)};
   }
   Future<String> decryptText(SecretKey key,String ciphertext,String iv) async {
-    final ct=base64Decode(ciphertext);
-    final box=SecretBox(ct.sublist(0,ct.length-16),nonce:base64Decode(iv),mac:Mac(ct.sublist(ct.length-16)));
+    final ct=b64ud(ciphertext);
+    final box=SecretBox(ct.sublist(0,ct.length-16),nonce:b64ud(iv),mac:Mac(ct.sublist(ct.length-16)));
     return utf8.decode(await AesGcm.with256bits().decrypt(box,secretKey:key));
   }
   Future<Map<String,String>> encryptBytes(SecretKey key,List<int> bytes) async {
@@ -159,14 +174,15 @@ class KeyService {
     return {'wrappedKey':base64Encode([...box.cipherText,...box.mac.bytes]),'iv':base64Encode(iv)};
   }
   Future<List<int>> decryptBytes(SecretKey key,String wrapped,String iv) async {
-    final ct=base64Decode(wrapped);
-    final box=SecretBox(ct.sublist(0,ct.length-16),nonce:base64Decode(iv),mac:Mac(ct.sublist(ct.length-16)));
+    final ct=b64ud(wrapped);
+    final box=SecretBox(ct.sublist(0,ct.length-16),nonce:b64ud(iv),mac:Mac(ct.sublist(ct.length-16)));
     return AesGcm.with256bits().decrypt(box,secretKey:key);
   }
   /// Try current + archived keys against candidate peer public keys,
   /// plus peer-assisted recovery copy. Throws if undecryptable.
   Future<String> decryptDm(Map<String,dynamic> m,String? peerPub) async {
-    await ensureLocal();
+    if(current==null) await loadLocal();
+    if(current==null && history.isEmpty) throw Exception('no local key');
     final mine=<EcKeyPairData>[if(current!=null)current!, ...history];
     if(m['recoveryCiphertext']!=null && m['recoveryHelperPublicKey']!=null){
       for(final k in mine){

@@ -167,7 +167,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       if(thumb.isNotEmpty) ...[
                         const SizedBox(width:8),
                         ClipRRect(borderRadius:BorderRadius.circular(10),
-                          child:Image.network(ApiClient.instance.mediaUrl(thumb),
+                          child:Image.network(ApiClient.instance.mediaUrl(thumb),headers:ApiClient.instance.mediaHeadersFor(ApiClient.instance.mediaUrl(thumb)),
                             width:46,height:46,fit:BoxFit.cover,
                             errorBuilder:(_,__,___)=>const SizedBox(width:46,height:46))),
                       ],
