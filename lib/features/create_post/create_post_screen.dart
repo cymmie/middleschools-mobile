@@ -8,7 +8,8 @@ import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../notifications/notifications_screen.dart';
 
-/// Create post / story / poll with real media upload to R2 via
+/// Create post / poll only (Correction 8: Create Story is its
+/// own media-only screen). Real media upload to R2 via
 /// backend. Polls are stored as Poll posts; votes are comments
 /// POLL_VOTE:<index> counted on the post card, using real backend.
 class CreatePostScreen extends StatefulWidget {
@@ -134,7 +135,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       String? imageKey;
       if(media!=null){
         final up=await ApiClient.instance.uploadMedia(media!.path,
-          mode=='story'?'story':'post',mediaMime??'image/jpeg');
+          'post',mediaMime??'image/jpeg');
         imageKey='${up['key']}';
       }
       var bodyText=text;
@@ -143,13 +144,13 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
         bodyText='POLL: $text\n${[for(var i=0;i<opts.length;i++)'${i+1}. ${opts[i]}'].join('\n')}';
       }
       final body={'text':bodyText,'scope':scope,
-        'type':mode=='story'?'Story':mode=='poll'?'Poll':postType,
+        'type':mode=='poll'?'Poll':postType,
         if(imageKey!=null)'imageKey':imageKey};
       try{ await ApiClient.instance.postJson('/api/posts',body); }
       catch(e){ if(imageKey==null){ await Outbox.enqueue('/api/posts',body);
           if(mounted) snack(context,'Offline. Post queued.'); }
         else rethrow; }
-      if(mounted){ snack(context,mode=='story'?'Story posted':mode=='poll'?'Poll posted':'Posted');
+      if(mounted){ snack(context,mode=='poll'?'Poll posted':'Posted');
         Navigator.pop(context,true); }
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>busy=false);
@@ -198,7 +199,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       // Zenas rectification: header line faint exactly like approved.
       const Divider(height:16,thickness:0.7,color:Color(0xFFF0EEE7)),
       Row(children:[
-        Expanded(child:Text(mode=='story'?'Create Story':mode=='poll'?'Create Poll':'Create Post',
+        Expanded(child:Text(mode=='poll'?'Create Poll':'Create Post',
           style:TextStyle(fontSize:30,fontWeight:FontWeight.w900,letterSpacing:-0.8,height:1.05))),
         InkWell(onTap:()=>Navigator.maybePop(c),customBorder:const CircleBorder(),
           child:Container(width:38,height:38,

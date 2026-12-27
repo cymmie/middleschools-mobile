@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../host/expo_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8,6 +9,8 @@ import '../../host/widgets.dart';
 import '../post/post_card.dart';
 import '../stories/stories_screen.dart';
 import '../create_post/create_post_screen.dart';
+import '../stories/create_story_screen.dart';
+import '../../host/push_calls.dart';
 
 /// Real feed for home, school and class scopes from /api/posts.
 /// Stories on home from /api/stories. Advertisement Sponsored card
@@ -29,9 +32,18 @@ class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> posts=[]; List<dynamic> stories=[];
   bool loading=true; String? error;
   Map<String,dynamic>? community; List<dynamic> timetable=[];
-  @override void initState(){super.initState();load();}
-  Future<void> load() async {
-    setState((){loading=true;error=null;});
+  StreamSubscription<Map<String,dynamic>>? _pushSub;
+  @override void initState(){super.initState();load();
+    // Correction 7 realtime: Firebase push syncs the feed silently
+    // in the background. No refresh, no blink, no scroll jump -
+    // the student keeps reading while new posts/likes merge in.
+    _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));}
+  @override void dispose(){_pushSub?.cancel();super.dispose();}
+  Future<void> load({bool silent=false}) async {
+    // Only the very first load shows the loading state. Every
+    // later sync (push, return from Create Post, delete) merges
+    // silently over what is already on screen.
+    if(!silent && posts.isEmpty) setState((){loading=true;error=null;});
     try {
       final r=await ApiClient.instance.getJson('/api/posts?scope=${widget.scope}');
       posts=((r as Map)['posts'] as List?) ?? [];
@@ -47,14 +59,14 @@ class _FeedScreenState extends State<FeedScreen> {
         try { final t=await ApiClient.instance.getJson('/api/class/timetable');
           timetable=((t as Map)['timetable'] as List?) ?? []; } catch(_){}
       }
-    } catch(e){ error='$e'; }
+    } catch(e){ if(posts.isEmpty) error='$e'; }
     if(mounted) setState(()=>loading=false);
   }
 
   Future<void> openCreate({String? type,String text=''}) async {
     final done=await Navigator.push(context,MaterialPageRoute(builder:(_)=>
       CreatePostScreen(initialScope:widget.scope,initialType:type,initialText:text)));
-    if(done==true) load();
+    if(done==true) load(silent:true);
   }
 
   /// Approved create-post type chip: tinted rounded pill,
@@ -428,8 +440,13 @@ class _FeedScreenState extends State<FeedScreen> {
       itemBuilder:(_,rawIndex){
         if(rawIndex==0){
           return GestureDetector(
-            onTap:()=>Navigator.push(context,MaterialPageRoute(
-              builder:(_)=>const CreatePostScreen(initialMode:'story'))),
+            // Correction 8: Your Story opens Create Story (media
+            // only), never the Create Post screen.
+            onTap:() async {
+              final done=await Navigator.push(context,MaterialPageRoute(
+                builder:(_)=>const CreateStoryScreen()));
+              if(done==true) load(silent:true);
+            },
             child:Column(children:[
               Stack(children:[
                 storyAvatar(ApiClient.instance.myName,'${me['avatar'] ?? ''}',52),
@@ -590,8 +607,9 @@ class _FeedScreenState extends State<FeedScreen> {
     if (loading||error!=null) return Scaffold(body:SafeArea(
       child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     final me=ApiClient.instance.user ?? {};
-    return RefreshIndicator(onRefresh:load,color:MsColors.black,
-      child:ListView(padding:const EdgeInsets.fromLTRB(12,6,12,20),children:[
+    return Stack(children:[
+      RefreshIndicator(onRefresh:()=>load(silent:true),color:MsColors.black,
+      child:ListView(padding:const EdgeInsets.fromLTRB(12,6,12,96),children:[
         if(widget.scope=='school') ...[
           schoolHeader(me),const SizedBox(height:12),scopedComposer(me),
           const SizedBox(height:12)],
@@ -638,14 +656,28 @@ class _FeedScreenState extends State<FeedScreen> {
           const SizedBox(height:12),
         ],
         for (var i=0;i<posts.length;i++) ...[
-          PostCard(post:Map<String,dynamic>.from(posts[i] as Map),
-            onChanged:load,scope:widget.scope),
+          PostCard(key:ValueKey('post-${(posts[i] as Map)['id']}'),
+            post:Map<String,dynamic>.from(posts[i] as Map),
+            onChanged:()=>load(silent:true),scope:widget.scope),
           const SizedBox(height:12),
           if (widget.scope=='home' && i==0) ...[
             const SponsoredCard(),const SizedBox(height:12)],
         ],
         if (widget.scope=='home' && posts.isEmpty) const SponsoredCard(),
-      ]));
+      ])),
+      // Correction 8 Home bubble: round Create Post button floating
+      // bottom-right, above the bottom navigation (circled by
+      // Zenas), opens Create Post. Home only; School/Class keep
+      // their scoped composer, Story stays media-only above.
+      if(widget.scope=='home') Positioned(right:16,bottom:18,
+        child:Semantics(button:true,label:'Create post',
+          child:Material(color:MsColors.black,shape:const CircleBorder(),
+            elevation:6,shadowColor:const Color(0x55000000),
+            child:InkWell(customBorder:const CircleBorder(),
+              onTap:()=>openCreate(),
+              child:const SizedBox(width:58,height:58,
+                child:Icon(ExpoIcons.add,size:30,color:MsColors.yellow)))))),
+    ]);
   }
 }
 

@@ -32,7 +32,9 @@ class _PostCardState extends State<PostCard> {
   @override void initState(){super.initState();p=Map.of(widget.post);}
   @override void didUpdateWidget(covariant PostCard old){
     super.didUpdateWidget(old);
-    if('${old.post['id']}'!='${widget.post['id']}') p=Map.of(widget.post);
+    // Silent background merge: adopt fresher server counts in
+    // place (same card, same scroll position, no refresh blink).
+    p=Map.of(widget.post);
   }
   String get id=>'${p['id'] ?? ''}';
   Map<String,dynamic> get author {
@@ -41,9 +43,15 @@ class _PostCardState extends State<PostCard> {
     return {'id':p['uid'],'name':p['name'],'school':p['school'],'class_level':p['class_level'],'avatar':p['avatar']};
   }
   bool get own => '${author['id'] ?? ''}' == ApiClient.instance.myId;
-  Future<void> act(Future<dynamic> Function() fn, [String? ok]) async {
+  /// Correction 7: actions update this card in place. The feed is
+  /// never reloaded for a Like (that refreshed every post and
+  /// blinked the whole Home). Only delete/report notify the parent,
+  /// and the parent then merges silently in the background.
+  Future<void> act(Future<dynamic> Function() fn, [String? ok,
+      bool notifyParent=false]) async {
     if (busy) return; setState(()=>busy=true);
-    try { await fn(); if (ok!=null && mounted) snack(context,ok); widget.onChanged?.call(); }
+    try { await fn(); if (ok!=null && mounted) snack(context,ok);
+      if (notifyParent) widget.onChanged?.call(); }
     catch(e){ if(mounted) snack(context,'$e'); }
     finally { if(mounted) setState(()=>busy=false); }
   }
@@ -52,11 +60,30 @@ class _PostCardState extends State<PostCard> {
     // myReaction. The old /like endpoint counts a separate likes
     // table, so tapping reset the visible count to 1. Use /react
     // exactly like the PWA heart.
-    final r=await ApiClient.instance.postJson('/api/posts/$id/react',
-      {'reaction':'love'}) as Map;
-    setState((){ p['likes']=r['likes']; p['like_count']=r['likes'];
-      p['myReaction']=r['myReaction']; p['my_reaction']=r['myReaction'];
-      p['liked']=r['myReaction']!=null; });
+    // Optimistic, in place, realtime: heart and count change the
+    // instant the student taps, server answer reconciles quietly,
+    // failure reverts. No feed refresh, no scroll jump.
+    final wasLiked=p['liked']==true||p['myReaction']!=null||
+      p['my_reaction']!=null;
+    final oldCount=int.tryParse('${p['like_count'] ?? p['likes'] ?? 0}') ?? 0;
+    setState((){ p['liked']=!wasLiked;
+      p['myReaction']=wasLiked?null:'love';
+      p['my_reaction']=p['myReaction'];
+      p['likes']=oldCount+(wasLiked?-1:1);
+      p['like_count']=p['likes']; });
+    try {
+      final r=await ApiClient.instance.postJson('/api/posts/$id/react',
+        {'reaction':'love'}) as Map;
+      if(mounted) setState((){ p['likes']=r['likes']; p['like_count']=r['likes'];
+        p['myReaction']=r['myReaction']; p['my_reaction']=r['myReaction'];
+        p['liked']=r['myReaction']!=null; });
+    } catch(e) {
+      if(mounted) setState((){ p['liked']=wasLiked;
+        p['myReaction']=wasLiked?'love':null;
+        p['my_reaction']=p['myReaction'];
+        p['likes']=oldCount; p['like_count']=oldCount; });
+      rethrow;
+    }
   }
   Future<void> save() async {
     await ApiClient.instance.postJson('/api/save/$id');
@@ -92,9 +119,9 @@ class _PostCardState extends State<PostCard> {
       }),
       if (own) (ExpoIcons.edit,'Edit post',edit),
       if (own) (ExpoIcons.delete_forever_outlined,'Delete post',() async {
-        await act(()=>ApiClient.instance.deleteJson('/api/posts/$id'),'Post deleted');
+        await act(()=>ApiClient.instance.deleteJson('/api/posts/$id'),'Post deleted',true);
       }),
-      if (!own) (ExpoIcons.flag_outlined,'Report',()=>act(()=>ApiClient.instance.postJson('/api/posts/$id/report',{'reason':'Reported from mobile app'}),'Reported. Thank you.')),
+      if (!own) (ExpoIcons.flag_outlined,'Report',()=>act(()=>ApiClient.instance.postJson('/api/posts/$id/report',{'reason':'Reported from mobile app'}),'Reported. Thank you.',true)),
     ]);
   }
 
@@ -451,7 +478,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
               child:Text('No comments yet. Be first.',
                 style:TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))),
             for(final raw in comments) Builder(builder:(_){
-              final m=Map<String,dynamic>.from(raw as Map);
+              final m=(raw as Map).cast<String,dynamic>();
               final author=m['author'] is Map
                 ? Map<String,dynamic>.from(m['author'] as Map)
                 : const <String,dynamic>{};
@@ -488,9 +515,26 @@ class _CommentsScreenState extends State<CommentsScreen> {
                   Padding(padding:const EdgeInsets.only(left:6,top:2),
                     child:Row(children:[
                       InkWell(onTap:() async {
-                          try{await ApiClient.instance.postJson(
-                            '/api/comments/${m['id']}/react',{'reaction':'love'}); load();
-                          }catch(e){if(c.mounted) snack(c,'$e');}
+                          // Comment Like in place too: no list reload.
+                          final was=m['liked']==true||m['myReaction']!=null;
+                          final old=int.tryParse('${m['like_count'] ?? m['likes'] ?? 0}') ?? 0;
+                          setState((){ m['liked']=!was;
+                            m['myReaction']=was?null:'love';
+                            m['likes']=old+(was?-1:1);
+                            m['like_count']=m['likes']; });
+                          try{final r=await ApiClient.instance.postJson(
+                            '/api/comments/${m['id']}/react',{'reaction':'love'}) as Map;
+                            if(mounted) setState((){
+                              if(r['likes']!=null){m['likes']=r['likes'];
+                                m['like_count']=r['likes'];}
+                              if(r.containsKey('myReaction')){
+                                m['myReaction']=r['myReaction'];
+                                m['liked']=r['myReaction']!=null;} });
+                          }catch(e){ if(mounted) setState((){
+                              m['liked']=was;
+                              m['myReaction']=was?'love':null;
+                              m['likes']=old; m['like_count']=old; });
+                            if(c.mounted) snack(c,'$e'); }
                         },
                         child:const Padding(
                           padding:EdgeInsets.symmetric(horizontal:6,vertical:5),

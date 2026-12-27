@@ -17,6 +17,7 @@ import 'package:middleschools/features/settings/settings_screen.dart';
 import 'package:middleschools/features/friends/friends_screen.dart';
 import 'package:middleschools/features/search/search_screen.dart';
 import 'package:middleschools/features/create_post/create_post_screen.dart';
+import 'package:middleschools/features/stories/create_story_screen.dart';
 import 'package:middleschools/features/chats/chats_screen.dart';
 import 'package:middleschools/features/feed/feed_screen.dart';
 import 'package:middleschools/features/profile/profile_screen.dart';
@@ -472,6 +473,7 @@ void main() {
   testWidgets('home approved design', (tester) async {
     // Real FeedScreen in shell chrome: logo, search + bell circles,
     // Your Story grey plus badge, post card, Sponsored card,
+    // Correction 8 black Create Post bubble bottom-right above nav,
     // bottom Home/School/Class(book)/Chats/Profile.
     await shot(tester, 'home', Scaffold(
       appBar: AppBar(automaticallyImplyLeading: false,
@@ -575,6 +577,8 @@ void main() {
     'friends': const FriendsScreen(),
     'search': const SearchScreen(),
     'create-post': const CreatePostScreen(),
+    // Correction 8: story is media-only, separate from Create Post.
+    'create-story': const CreateStoryScreen(),
     'chats': Scaffold(
       appBar: AppBar(automaticallyImplyLeading: false,
         titleSpacing: 16, toolbarHeight: 62,
