@@ -403,15 +403,19 @@ void main() {
            'school': 'Saki Secondary School', 'publicKey': null},
         ], onSend: (sel) => picked = sel)));
     expect(find.text('Forward to'), findsOneWidget);
-    expect(find.text('Has not opened encrypted chat yet'), findsOneWidget);
+    // v0.3.17 plain chats: no public key needed, every friend can
+    // be forwarded to, including one who never opened encrypted chat.
+    expect(find.text('Has not opened encrypted chat yet'), findsNothing);
     await tester.tap(find.text('Mercy Ogunyinka'));
     await tester.pump();
     await tester.tap(find.text('Nathan Adeyemi'));
     await tester.pump();
-    expect(find.text('Forward to 2 friends'), findsOneWidget);
-    await tester.tap(find.text('Forward to 2 friends'));
+    await tester.tap(find.text('Segz Bello'));
     await tester.pump();
-    expect(picked?.map((f) => f['id']), ['u1', 'u2']);
+    expect(find.text('Forward to 3 friends'), findsOneWidget);
+    await tester.tap(find.text('Forward to 3 friends'));
+    await tester.pump();
+    expect(picked?.map((f) => f['id']), ['u1', 'u2', 'u3']);
   });
 
   testWidgets('correction 13: delete dialog scopes by owner',
