@@ -134,7 +134,7 @@ class _HostShellState extends State<HostShell> {
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.19',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.20',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -157,8 +157,10 @@ class _HostShellState extends State<HostShell> {
     snack(context,'Press back again to exit');
   }
   void _onShellTab(){ if(mounted) setState(()=>index=shellTab.value); }
+  void _onOpenNotifications(){ if(mounted) Navigator.push(context,MaterialPageRoute(builder:(_)=>const NotificationsScreen())); }
   @override void initState(){ super.initState();
     shellTab.addListener(_onShellTab);
+    PushCalls.openNotifications.addListener(_onOpenNotifications);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try{ await KeyService.instance.loadLocal(); }catch(_){}
       try{ await Outbox.flush(); }catch(_){}
@@ -166,7 +168,7 @@ class _HostShellState extends State<HostShell> {
       if(mounted) PushCalls.startIncomingPoll(context);
     });
   }
-  @override void dispose(){ shellTab.removeListener(_onShellTab); PushCalls.stop(); super.dispose(); }
+  @override void dispose(){ shellTab.removeListener(_onShellTab); PushCalls.openNotifications.removeListener(_onOpenNotifications); PushCalls.stop(); super.dispose(); }
   @override Widget build(BuildContext c)=>PopScope(
     canPop:false,onPopInvokedWithResult:(didPop,result)=>handleRootBack(didPop),
     child:Scaffold(

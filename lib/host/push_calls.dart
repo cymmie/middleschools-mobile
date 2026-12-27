@@ -75,9 +75,9 @@ Future<void> _initLocal(FlutterLocalNotificationsPlugin local,
     audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
   ));
   await android?.createNotificationChannel(const AndroidNotificationChannel(
-    _msgChannelId, 'MiddleSchools',
-    description: 'Messages and updates',
-    importance: Importance.high,
+    _msgChannelId, 'Messages and notifications',
+    description: 'Messages, likes, comments, friend requests and updates',
+    importance: Importance.high, playSound: true, enableVibration: true,
   ));
 }
 
@@ -115,6 +115,68 @@ Future<void> _showCallNotification(
   );
 }
 
+/// Per-kind notification switches, read straight from prefs so the
+/// gate holds in the background/killed isolate too (mirrors
+/// AppSettings.allowsNotification).
+Future<bool> _prefsAllow(String kind) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('notifications') == false) return false;
+    final k = kind.toLowerCase();
+    bool on(String key) => prefs.getBool(key) != false;
+    if (k.contains('call')) return on('notify_calls');
+    if (k.contains('friend')) return on('notify_friend_requests');
+    if (k.contains('like') || k.contains('reaction') ||
+        k.contains('comment') || k.contains('mention')) {
+      return on('notify_likes_comments');
+    }
+    if (k.contains('school') || k.contains('event') ||
+        k.contains('announce') || k.contains('assignment') ||
+        k.contains('badge') || k.contains('giveaway') ||
+        k.contains('club')) return on('notify_school');
+    return on('notify_messages');
+  } catch (_) {
+    return true;
+  }
+}
+
+/// Stable id per event: an FCM redelivery replaces the same alert
+/// instead of stacking a duplicate.
+int notificationIdFor(Map<dynamic, dynamic> d) {
+  final nid = '${d['nid'] ?? ''}';
+  if (nid.isNotEmpty) return nid.hashCode & 0x7fffffff;
+  return ('${d['kind']}|${d['actorId']}|${d['groupId']}|${d['title']}')
+          .hashCode &
+      0x7fffffff;
+}
+
+/// Real notification alert (message, like, comment, mention, friend
+/// request, giveaway, badge, event, club): heads-up with sound and
+/// vibration, tap opens Chats for messages or Notifications for
+/// the rest. Works foreground, background and killed because the
+/// worker sends data-only high-priority FCM and this posts it.
+Future<void> _showMessageNotification(
+    FlutterLocalNotificationsPlugin local, Map<dynamic, dynamic> d) async {
+  final kind = '${d['kind'] ?? 'notification'}';
+  if (!await _prefsAllow(kind)) return;
+  await local.show(
+    notificationIdFor(d),
+    '${d['title'] ?? 'MiddleSchools'}',
+    '${d['body'] ?? 'New notification'}',
+    const NotificationDetails(
+        android: AndroidNotificationDetails(
+            _msgChannelId, 'Messages and notifications',
+            channelDescription:
+                'Messages, likes, comments, friend requests and updates',
+            importance: Importance.high, priority: Priority.high,
+            category: AndroidNotificationCategory.message,
+            visibility: NotificationVisibility.public,
+            playSound: true, enableVibration: true, autoCancel: true)),
+    payload: jsonEncode(
+        d.map((k, v) => MapEntry('$k', '$v'))),
+  );
+}
+
 Future<void> _declineOnServer(String meetingId) async {
   if (meetingId.isEmpty) return;
   try {
@@ -130,11 +192,16 @@ Future<void> _onBackgroundMessage(RemoteMessage message) async {
   WidgetsFlutterBinding.ensureInitialized();
   ui.DartPluginRegistrant.ensureInitialized();
   final d = message.data;
-  if ('${d['kind']}' != 'call') return;
   try {
     final local = FlutterLocalNotificationsPlugin();
     await _initLocal(local, background: true);
-    await _showCallNotification(local, _callData(d));
+    if ('${d['kind']}' == 'call') {
+      await _showCallNotification(local, _callData(d));
+    } else {
+      // Text/message and every other real notification: this was
+      // dropped before, so only calls ever alerted off-app.
+      await _showMessageNotification(local, d);
+    }
   } catch (_) {}
 }
 
@@ -186,6 +253,9 @@ class PushCalls {
   static BuildContext? _context;
   static Map<String, dynamic>? _pendingCall;
   static bool _pendingAutoAccept = false;
+  /// Set when a non-message notification is tapped; the shell
+  /// listens and opens the Notifications screen.
+  static final openNotifications = ValueNotifier<int>(0);
 
   static Future<void> init() async {
     try {
@@ -227,15 +297,21 @@ class PushCalls {
           _showCallNotification(_local, call);
           _openCall(call);
         } else {
-          showNotification(m.notification?.title ?? 'MiddleSchools',
-              m.notification?.body ?? d['body'] ?? 'New message',
-              kind: '${d['kind'] ?? 'message'}');
+          _showMessageNotification(_local, {
+            ...d,
+            'title': d['title'] ?? m.notification?.title ?? 'MiddleSchools',
+            'body': d['body'] ?? m.notification?.body ?? 'New notification',
+          });
         }
       });
       void opened(RemoteMessage? m) {
         if (m == null) return;
         events.add(Map<String, dynamic>.from(m.data));
-        if ('${m.data['kind']}' == 'call') _openCall(_callData(m.data));
+        if ('${m.data['kind']}' == 'call') {
+          _openCall(_callData(m.data));
+        } else if (m.data.isNotEmpty) {
+          _routeNotification(m.data);
+        }
       }
       FirebaseMessaging.onMessageOpenedApp.listen(opened);
       opened(await msg.getInitialMessage());
@@ -257,11 +333,27 @@ class PushCalls {
     } catch (_) {}
   }
 
+  /// Tap on a message alert opens Chats; every other real
+  /// notification opens the Notifications screen.
+  static void _routeNotification(Map<dynamic, dynamic> d) {
+    final kind = '${d['kind'] ?? ''}';
+    if (kind == 'message' || kind == 'group_message') {
+      shellTab.value = 3;
+    } else {
+      openNotifications.value++;
+    }
+  }
+
   static void _onNotificationResponse(NotificationResponse response) {
     Map payload;
     try {
       payload = jsonDecode(response.payload ?? '{}') as Map;
     } catch (_) {
+      return;
+    }
+    if ('${payload['kind'] ?? ''}' != 'call' &&
+        payload['meetingId'] == null) {
+      _routeNotification(payload);
       return;
     }
     final meetingId = '${payload['meetingId'] ?? ''}';
@@ -316,15 +408,8 @@ class PushCalls {
       {String kind = 'message'}) async {
     if (!AppSettings.instance.allowsNotification(kind)) return;
     try {
-      await _local.show(
-          title.hashCode,
-          title,
-          body,
-          const NotificationDetails(
-              android: AndroidNotificationDetails(
-                  _msgChannelId, 'MiddleSchools',
-                  importance: Importance.high,
-                  priority: Priority.high)));
+      await _showMessageNotification(
+          _local, {'title': title, 'body': body, 'kind': kind});
     } catch (_) {}
   }
 
