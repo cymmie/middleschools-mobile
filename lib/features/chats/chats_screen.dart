@@ -310,7 +310,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final cached=await LocalCache.get('chats_${ApiClient.instance.myId}');
     if(cached is Map && mounted) setState((){
       dm=(cached['dm'] as List?)??[]; groups=(cached['groups'] as List?)??[];});
-    _pushSub=PushCalls.events.listen((_)=>load(silent:true));
+    _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
     await load(silent:true);
   }
   Future<void> load({bool silent=false}) async {
@@ -523,7 +523,7 @@ class _DmScreenState extends State<DmScreen> {
     final cached=await LocalCache.get(_cacheKey);
     if(cached is List && mounted) setState(()=>messages=
       cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
-    _pushSub=PushCalls.events.listen((_)=>load(silent:true));
+    _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
     // Foreground-only silent sync so typing/replies enter without
     // refresh; FCM wakes it instantly, nothing polls in background.
     _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
@@ -805,7 +805,7 @@ class _GroupScreenState extends State<GroupScreen> {
     final cached=await LocalCache.get(_cacheKey);
     if(cached is List && mounted) setState(()=>messages=
       cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
-    _pushSub=PushCalls.events.listen((_)=>load(silent:true));
+    _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
     _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
       if(mounted) load(silent:true);
     });
