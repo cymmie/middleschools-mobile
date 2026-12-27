@@ -124,7 +124,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
             mainAxisSize:MainAxisSize.min,children:[
             const Text('Starts at launch.',maxLines:1,softWrap:false,
-              style:TextStyle(fontSize:16,fontWeight:FontWeight.w900,color:MsColors.black,height:1.05)),
+              style:TextStyle(fontSize:15,fontWeight:FontWeight.w900,color:MsColors.black,height:1.05)),
             // Approved hand mark under Starts at launch.
             Padding(padding:const EdgeInsets.only(left:2,top:1),
               child:CustomPaint(size:const Size(58,5),
@@ -166,12 +166,12 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
             final meta=[row['class_level']??row['classLevel'],row['school']]
               .where((e)=>e!=null && '$e'.isNotEmpty && '$e'!='null').join(' \u2022 ');
             return Column(children:[
-              Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4.5),
+              Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
                 child:Row(children:[
-                  SizedBox(width:32,child:rank<=3
+                  SizedBox(width:36,child:rank<=3
                     ? Image.asset(rank==1?'assets/art/medal-gold.png'
                         :rank==2?'assets/art/medal-red.png':'assets/art/medal-green.png',
-                        width:30,height:36,fit:BoxFit.contain)
+                        width:34,height:42,fit:BoxFit.contain)
                     : Text('$rank',textAlign:TextAlign.center,
                         style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900))),
                   const SizedBox(width:6),
