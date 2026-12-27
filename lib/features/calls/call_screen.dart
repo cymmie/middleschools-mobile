@@ -2,6 +2,7 @@ import 'dart:async';
 import '../../host/expo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:realtimekit_core/realtimekit_core.dart';
+import 'package:record/record.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -12,6 +13,18 @@ import '../../host/widgets.dart';
 /// HD Video and Voice clear pills, Speaker Video Mute Flip End.
 /// Signalling is the real backend; media is RealtimeKit with the
 /// backend-issued participant token. No secret reaches the app.
+///
+/// Correction 1: typed realtimekit_core 0.1.6 API only. The room is
+/// joined only after meeting init completes (init onSuccess and/or
+/// RtkMeetingRoomEventListener.onMeetingInitCompleted - in 0.1.6
+/// the client's init() never invokes its onSuccess callback, it
+/// only awaits the platform init, so the listener is the reliable
+/// signal; a guard joins exactly once). Audio starts enabled,
+/// video only for video calls. Controls use
+/// localUser.enable/disableAudio/Video with onResult errors,
+/// switchCamera(), and speaker/earpiece via
+/// getAudioDevices/setAudioDevice. Remote and self video render
+/// through the SDK VideoView.
 class CallScreen extends StatefulWidget {
   final String peerName; final String? peerId; final String? groupId;
   final String kind; final String? meetingId; final bool incoming;
@@ -22,29 +35,104 @@ class CallScreen extends StatefulWidget {
 class _CallScreenState extends State<CallScreen> {
   RealtimekitClient? meeting;
   String? meetingId; String status='Connecting...'; bool ended=false;
-  Timer? poll; DateTime? answeredAt; String elapsed='00:00';
+  Timer? statusPoll; Timer? elapsedTimer;
+  DateTime? answeredAt; String elapsed='00:00';
   bool muted=false; bool videoOn=true; bool speaker=true;
+  bool joined=false; bool joinRequested=false;
+  RtkRemoteParticipant? remoteVideo;
+  StreamSubscription<RtkParticipants>? participantsSub;
+  late final _RoomListener roomListener=_RoomListener(
+    onInitCompleted:joinRoomOnce,
+    onInitFailed:(e)=>fail('Call could not connect: ${e.message}'),
+    onJoinFailed:(e)=>fail('Call could not connect: ${e.message}'),
+    onJoinCompleted:onJoined);
+  late final _SelfListener selfListener=_SelfListener(
+    onAudio:(enabled){ if(mounted) setState(()=>muted=!enabled); },
+    onVideo:(enabled){ if(mounted) setState(()=>videoOn=enabled); },
+    onNoMic:()=>warn('Microphone permission is off, so they cannot '
+      'hear you. Allow the microphone for MiddleSchools in your '
+      'phone settings, then call again.'),
+    onNoCamera:()=>warn('Camera permission is off, so they cannot '
+      'see you. Allow the camera for MiddleSchools in your phone '
+      'settings, then call again.'));
   @override void initState(){super.initState();meetingId=widget.meetingId;
     videoOn=widget.kind=='video';
     if(widget.incoming){ status='Incoming ${widget.kind} call'; }
     else { start(); } }
-  @override void dispose(){ poll?.cancel(); super.dispose(); }
+  @override void dispose(){
+    statusPoll?.cancel(); elapsedTimer?.cancel();
+    participantsSub?.cancel();
+    try{ meeting?.removeMeetingRoomEventListener(roomListener); }catch(_){}
+    try{ meeting?.removeSelfEventListener(selfListener); }catch(_){}
+    try{ meeting?.leaveRoom(); }catch(_){}
+    super.dispose();
+  }
   String get initials {
     final parts=widget.peerName.trim().split(RegExp(r'\s+'));
     return parts.take(2).map((p)=>p.isEmpty?'':p[0].toUpperCase()).join();
   }
+  void warn(String msg){ if(mounted) snack(context,msg); }
+  void fail(String msg){
+    if(mounted){ setState(()=>status=msg); snack(context,msg); }
+  }
+  /// Ask for the microphone before joining (record plugin prompts
+  /// for RECORD_AUDIO). Camera has no permission plugin in this
+  /// app, so camera/mic state is also checked on the SDK local
+  /// user after init/join and surfaced clearly.
+  Future<bool> requestMic() async {
+    final recorder=AudioRecorder();
+    try{ return await recorder.hasPermission(); }
+    catch(_){ return false; }
+    finally{ recorder.dispose(); }
+  }
   Future<void> joinWithToken(String token) async {
-    meeting=RealtimekitClient();
-    meeting!.init(RtkMeetingInfo(authToken:token));
-    meeting!.joinRoom();
-    poll?.cancel();
-    poll=Timer.periodic(const Duration(seconds:1),(_){
-      if(answeredAt!=null && mounted){
-        final d=DateTime.now().difference(answeredAt!);
-        setState(()=>elapsed='${d.inMinutes.toString().padLeft(2,'0')}:'
-          '${(d.inSeconds%60).toString().padLeft(2,'0')}');
+    final micOk=await requestMic();
+    if(!micOk) {
+      warn('Microphone permission is off, so they cannot hear you. '
+        'Allow the microphone for MiddleSchools and call again.');
+    }
+    if(ended || !mounted) return;
+    final m=RealtimekitClient();
+    meeting=m;
+    m.addMeetingRoomEventListener(roomListener);
+    m.addSelfEventListener(selfListener);
+    participantsSub?.cancel();
+    participantsSub=m.participantsStream.listen((parts){
+      if(!mounted) return;
+      final all=[...parts.joined,...parts.active];
+      RtkRemoteParticipant? pick;
+      for(final r in all){ if(r.videoEnabled){ pick=r; break; } }
+      setState(()=>remoteVideo=pick);
+    },onError:(_){});
+    joinRequested=false;
+    m.init(
+      RtkMeetingInfo(authToken:token,enableAudio:true,
+        enableVideo:widget.kind=='video',
+        displayName:ApiClient.instance.myName),
+      onSuccess:joinRoomOnce,
+      onError:(e)=>fail('Call could not connect: '
+        '${e?.message ?? 'unknown error'}'));
+  }
+  void joinRoomOnce(){
+    final m=meeting;
+    if(m==null || joinRequested || ended) return;
+    joinRequested=true;
+    m.joinRoom(
+      onSuccess:onJoined,
+      onError:(e)=>fail('Call could not connect: '
+        '${e?.message ?? 'unknown error'}'));
+  }
+  void onJoined(){
+    if(!mounted || ended) return;
+    setState(()=>joined=true);
+    final self=meeting?.localUser;
+    if(self!=null){
+      if(!self.isMicrophonePermissionGranted) selfListener.onNoMic();
+      if(widget.kind=='video' && !self.isCameraPermissionGranted) {
+        selfListener.onNoCamera();
       }
-    });
+    }
+    applySpeaker(speaker,quiet:true);
   }
   Future<void> start() async {
     try{
@@ -52,29 +140,32 @@ class _CallScreenState extends State<CallScreen> {
         {if(widget.peerId!=null)'peerId':widget.peerId,
          if(widget.groupId!=null)'groupId':widget.groupId,'kind':widget.kind}) as Map;
       meetingId='${r['meetingId']}';
-      setState(()=>status=widget.kind=='video'?'Video calling...':'Voice calling...');
+      if(mounted) setState(()=>status=
+        widget.kind=='video'?'Video calling...':'Voice calling...');
       await joinWithToken('${r['token']}');
       pollStatus();
     }catch(e){ if(mounted) setState(()=>status='$e'); }
   }
   void pollStatus(){
-    poll?.cancel();
-    poll=Timer.periodic(const Duration(seconds:2),(_) async {
+    statusPoll?.cancel();
+    statusPoll=Timer.periodic(const Duration(seconds:2),(_) async {
       if(meetingId==null||ended) return;
       try{ final r=await ApiClient.instance.getJson('/api/call/status?meetingId=$meetingId') as Map;
         final s='${r['status']}';
-        if(s=='answered' && answeredAt==null){ answeredAt=DateTime.now(); joinWithTokenTick(); }
+        if(s=='answered' && answeredAt==null){
+          answeredAt=DateTime.now(); startElapsed();
+        }
         if(mounted) setState(()=>status=s=='answered'
           ?(widget.kind=='video'?'Video calling...':'Voice calling...')
           :s=='declined'?'Call declined':s=='no_answer'?'No answer'
           :(widget.kind=='video'?'Video calling...':'Voice calling...'));
-        if(s=='declined'||s=='no_answer'){ poll?.cancel(); }
+        if(s=='declined'||s=='no_answer'){ statusPoll?.cancel(); }
       }catch(_){}
     });
   }
-  void joinWithTokenTick(){
-    poll?.cancel();
-    poll=Timer.periodic(const Duration(seconds:1),(_){
+  void startElapsed(){
+    elapsedTimer?.cancel();
+    elapsedTimer=Timer.periodic(const Duration(seconds:1),(_){
       if(answeredAt!=null && mounted){
         final d=DateTime.now().difference(answeredAt!);
         setState(()=>elapsed='${d.inMinutes.toString().padLeft(2,'0')}:'
@@ -85,14 +176,15 @@ class _CallScreenState extends State<CallScreen> {
   Future<void> accept() async {
     try{
       final r=await ApiClient.instance.postJson('/api/call/join',{'meetingId':meetingId}) as Map;
-      setState(()=>status='Connecting...');
+      if(mounted) setState(()=>status='Connecting...');
       await joinWithToken('${r['token']}');
-      answeredAt=DateTime.now(); joinWithTokenTick();
-      if(mounted) setState(()=>status=widget.kind=='video'?'Video calling...':'Voice calling...');
+      answeredAt=DateTime.now(); startElapsed();
+      if(mounted) setState(()=>status=
+        widget.kind=='video'?'Video calling...':'Voice calling...');
     }catch(e){ if(mounted) setState(()=>status='$e'); }
   }
   Future<void> end(bool decline) async {
-    ended=true; poll?.cancel();
+    ended=true; statusPoll?.cancel(); elapsedTimer?.cancel();
     try{ meeting?.leaveRoom(); }catch(_){}
     if(meetingId!=null){
       try{ await ApiClient.instance.postJson(
@@ -100,31 +192,71 @@ class _CallScreenState extends State<CallScreen> {
     }
     if(mounted) Navigator.pop(context);
   }
-  /// Real media toggles through the RealtimeKit client when the
-  /// installed SDK exposes them; state only changes on success.
-  Future<bool> tryMedia(String action) async {
-    if(meeting==null) return false;
-    try{
-      final dynamic m=meeting;
-      final dynamic self=m.localUser ?? m.self;
-      switch(action){
-        case 'mute': muted?await self.enableAudio():await self.disableAudio(); break;
-        case 'video': videoOn?await self.disableVideo():await self.enableVideo(); break;
-        case 'flip': await self.switchCamera(); break;
-        case 'speaker': await self.setSpeaker(speaker); break;
-      }
-      return true;
-    }catch(_){ return false; }
+  bool get ready{
+    if(meeting==null || !joined){
+      warn('The call is still connecting. Try again in a moment.');
+      return false;
+    }
+    return true;
   }
-  Future<void> toggle(String action) async {
-    final ok=await tryMedia(action);
-    if(!mounted) return;
-    if(!ok){ snack(context,'That control is not available on this device yet.'); return; }
-    setState((){
-      if(action=='mute') muted=!muted;
-      if(action=='video') videoOn=!videoOn;
-      if(action=='speaker') speaker=!speaker;
-    });
+  void toggleMute(){
+    if(!ready) return;
+    final self=meeting!.localUser;
+    final target=!muted;
+    void done(e){
+      if(e!=null){ warn('Microphone: ${e.message}'); return; }
+      if(mounted) setState(()=>muted=target);
+    }
+    muted ? self.enableAudio(onResult:done)
+          : self.disableAudio(onResult:done);
+  }
+  void toggleVideo(){
+    if(!ready) return;
+    final self=meeting!.localUser;
+    if(!videoOn && !self.isCameraPermissionGranted){
+      selfListener.onNoCamera();
+      return;
+    }
+    final target=!videoOn;
+    void done(e){
+      if(e!=null){ warn('Camera: ${e.message}'); return; }
+      if(mounted) setState(()=>videoOn=target);
+    }
+    videoOn ? self.disableVideo(onResult:done)
+            : self.enableVideo(onResult:done);
+  }
+  void flipCamera(){
+    if(!ready) return;
+    if(!videoOn){
+      warn('Turn video on first, then flip the camera.');
+      return;
+    }
+    try{ meeting!.localUser.switchCamera(); }
+    catch(e){ warn('Camera could not flip: $e'); }
+  }
+  Future<void> applySpeaker(bool toSpeaker,{bool quiet=false}) async {
+    final m=meeting; if(m==null) return;
+    try{
+      final devices=await m.localUser.getAudioDevices();
+      final want=toSpeaker?AudioDeviceType.speaker:AudioDeviceType.earpiece;
+      AudioDevice? target;
+      for(final d in devices){ if(d.type==want){ target=d; break; } }
+      if(target==null){
+        if(!quiet) warn(toSpeaker
+          ? 'No speaker was found on this phone.'
+          : 'No earpiece was found on this phone.');
+        if(mounted) setState(()=>speaker=!toSpeaker);
+        return;
+      }
+      await m.localUser.setAudioDevice(target);
+      if(mounted) setState(()=>speaker=toSpeaker);
+    }catch(e){
+      if(!quiet) warn('Speaker could not change: $e');
+    }
+  }
+  void toggleSpeaker(){
+    if(!ready) return;
+    applySpeaker(!speaker);
   }
   Widget control(IconData icon,String label,VoidCallback onTap,
       {bool end=false,bool accept=false,bool active=false}) =>
@@ -187,14 +319,24 @@ class _CallScreenState extends State<CallScreen> {
           border:Border.all(color:Colors.white24),
           boxShadow:const[BoxShadow(color:Color(0x66000000),blurRadius:18,offset:Offset(0,8))]),
         child:Stack(children:[
-          const Center(child:Icon(ExpoIcons.person_rounded,size:78,color:Colors.white38)),
+          if(videoOn && joined)
+            Positioned.fill(child:ClipRRect(
+              borderRadius:BorderRadius.circular(18),
+              child:const VideoView(isSelfParticipant:true)))
+          else
+            const Center(child:Icon(ExpoIcons.person_rounded,size:78,color:Colors.white38)),
           Positioned(left:8,bottom:8,child:Container(
             padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
             decoration:BoxDecoration(color:Colors.black54,borderRadius:BorderRadius.circular(8)),
             child:const Text('You',style:TextStyle(color:Colors.white,fontSize:13)))),
         ]))),
-      const Spacer(),
-      Container(width:176,height:176,padding:const EdgeInsets.all(5),
+      if(remoteVideo!=null) ...[
+        const SizedBox(height:14),
+        Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(20),
+          child:VideoView(meetingParticipant:remoteVideo))),
+        const SizedBox(height:16),
+      ] else const Spacer(),
+      if(remoteVideo==null) Container(width:176,height:176,padding:const EdgeInsets.all(5),
         decoration:BoxDecoration(shape:BoxShape.circle,
           border:Border.all(color:MsColors.green.withValues(alpha:0.45),width:2),
           boxShadow:const[BoxShadow(color:Color(0x4422C55E),blurRadius:44,spreadRadius:6)]),
@@ -228,12 +370,12 @@ class _CallScreenState extends State<CallScreen> {
       else
         Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
           control(speaker?ExpoIcons.volume_up_rounded:ExpoIcons.volume_off_rounded,
-            'Speaker',()=>toggle('speaker'),active:speaker),
+            'Speaker',toggleSpeaker,active:speaker),
           control(videoOn?ExpoIcons.videocam_rounded:ExpoIcons.videocam_off_rounded,
-            'Video',()=>toggle('video'),active:!videoOn),
+            'Video',toggleVideo,active:!videoOn),
           control(muted?ExpoIcons.mic_off_rounded:ExpoIcons.mic_rounded,
-            'Mute',()=>toggle('mute'),active:muted),
-          control(ExpoIcons.cameraswitch_outlined,'Flip',()=>toggle('flip')),
+            'Mute',toggleMute,active:muted),
+          control(ExpoIcons.cameraswitch_outlined,'Flip',flipCamera),
           control(ExpoIcons.call_end,'End',()=>end(false),end:true),
         ]),
     ])))]));
@@ -244,4 +386,30 @@ class _CallScreenState extends State<CallScreen> {
     child:Row(mainAxisSize:MainAxisSize.min,children:[
       Icon(icon,color:Colors.white,size:18),const SizedBox(width:8),
       Text(label,style:const TextStyle(color:Colors.white,fontSize:15))]));
+}
+
+class _RoomListener extends RtkMeetingRoomEventListener {
+  final void Function() onInitCompleted;
+  final void Function(MeetingError) onInitFailed;
+  final void Function(MeetingError) onJoinFailed;
+  final void Function() onJoinCompleted;
+  _RoomListener({required this.onInitCompleted,required this.onInitFailed,
+    required this.onJoinFailed,required this.onJoinCompleted});
+  @override void onMeetingInitCompleted()=>onInitCompleted();
+  @override void onMeetingInitFailed(MeetingError error)=>onInitFailed(error);
+  @override void onMeetingRoomJoinCompleted()=>onJoinCompleted();
+  @override void onMeetingRoomJoinFailed(MeetingError error)=>onJoinFailed(error);
+}
+
+class _SelfListener extends RtkSelfEventListener {
+  final void Function(bool) onAudio;
+  final void Function(bool) onVideo;
+  final void Function() onNoMic;
+  final void Function() onNoCamera;
+  _SelfListener({required this.onAudio,required this.onVideo,
+    required this.onNoMic,required this.onNoCamera});
+  @override void onAudioUpdate(bool isEnabled)=>onAudio(isEnabled);
+  @override void onVideoUpdate(bool isEnabled)=>onVideo(isEnabled);
+  @override void onMeetingRoomJoinedWithoutMicPermission()=>onNoMic();
+  @override void onMeetingRoomJoinedWithoutCameraPermission()=>onNoCamera();
 }

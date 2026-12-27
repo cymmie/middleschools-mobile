@@ -5,6 +5,7 @@ import 'expo_icons.dart';
 import 'package:flutter/services.dart';
 import 'api_client.dart';
 import 'theme.dart';
+import 'package:video_player/video_player.dart';
 
 class MsAvatar extends StatelessWidget {
   final String name; final String? imageUrl; final double radius; final bool online;
@@ -22,6 +23,9 @@ class MsAvatar extends StatelessWidget {
         fontWeight:FontWeight.w900,fontSize:radius*0.62,letterSpacing:-0.5)));
     return Stack(children:[
       if(url.isEmpty) fallback()
+      else if(isVideoMediaUrl(url)) ClipOval(child:SizedBox(
+        width:radius*2,height:radius*2,
+        child:MsLoopingVideo(url:url,fallback:fallback())))
       else ClipOval(child:Image.network(url,headers:ApiClient.instance.mediaHeadersFor(url),width:radius*2,height:radius*2,
         fit:BoxFit.cover,
         loadingBuilder:(_,child,progress)=>progress==null?child:fallback(),
@@ -43,7 +47,10 @@ class MsImageViewer extends StatelessWidget {
       title:Text(title,style:const TextStyle(fontWeight:FontWeight.w900)),
       leading:IconButton(icon:const Icon(ExpoIcons.arrow_back),
         tooltip:'Back',onPressed:()=>Navigator.maybePop(c))),
-    body:Center(child:InteractiveViewer(minScale:0.8,maxScale:5,
+    body:isVideoMediaUrl(url)
+      ? Center(child:Padding(padding:const EdgeInsets.all(12),
+          child:MsVideoPlayer(url:url,fullscreen:true)))
+      : Center(child:InteractiveViewer(minScale:0.8,maxScale:5,
       child:Image.network(url,headers:ApiClient.instance.mediaHeadersFor(url),fit:BoxFit.contain,
         loadingBuilder:(_,child,progress)=>progress==null?child:
           const Padding(padding:EdgeInsets.all(28),
@@ -268,4 +275,219 @@ class MsIconButton extends StatelessWidget {
   @override Widget build(BuildContext c)=>Container(width:38,height:38,
     decoration:msCardDecoration(c,radius:19),
     child:IconButton(padding:EdgeInsets.zero,iconSize:20,icon:Icon(icon),onPressed:onTap));
+}
+
+/// Media kind from a stored media URL/key. Video profile pictures
+/// and covers (.mp4/.webm/.mov) must render as looping video, never
+/// as a blank Image.network.
+enum MsMediaKind { none, image, video }
+MsMediaKind msMediaKind(String? url) {
+  final u=(url ?? '').trim();
+  if(u.isEmpty || u=='null') return MsMediaKind.none;
+  if(RegExp(r'\.(mp4|webm|mov)(\?|#|$)',caseSensitive:false).hasMatch(u)) {
+    return MsMediaKind.video;
+  }
+  return MsMediaKind.image;
+}
+bool isVideoMediaUrl(String? url)=>msMediaKind(url)==MsMediaKind.video;
+
+/// Muted looping video for avatars and covers. Fills its box with
+/// BoxFit.cover; [fallback] shows while loading or on error.
+class MsLoopingVideo extends StatefulWidget {
+  final String url; final Widget? fallback;
+  const MsLoopingVideo({super.key,required this.url,this.fallback});
+  @override State<MsLoopingVideo> createState()=>_MsLoopingVideoState();
+}
+class _MsLoopingVideoState extends State<MsLoopingVideo> {
+  VideoPlayerController? ctl; bool ready=false; bool failed=false;
+  @override void initState(){
+    super.initState();
+    final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
+      httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
+    ctl=c;
+    c.initialize().then((_) async {
+      if(!mounted) return;
+      await c.setLooping(true);
+      await c.setVolume(0);
+      await c.play();
+      if(mounted) setState(()=>ready=true);
+    }).catchError((_){ if(mounted) setState(()=>failed=true); });
+  }
+  @override void dispose(){ ctl?.dispose(); super.dispose(); }
+  @override Widget build(BuildContext c){
+    if(failed || !ready || ctl==null) {
+      return widget.fallback ?? const ColoredBox(color:MsColors.black);
+    }
+    final size=ctl!.value.size;
+    return FittedBox(fit:BoxFit.cover,clipBehavior:Clip.hardEdge,
+      child:SizedBox(width:size.width==0?16:size.width,
+        height:size.height==0?9:size.height,child:VideoPlayer(ctl!)));
+  }
+}
+
+/// Fullscreen-corners glyph drawn to match the Expo icon set
+/// (no expand glyph exists in the bundled font).
+class MsFullscreenIcon extends StatelessWidget {
+  final double size; final Color color;
+  const MsFullscreenIcon({super.key,this.size=20,this.color=Colors.white});
+  @override Widget build(BuildContext c)=>SizedBox(width:size,height:size,
+    child:CustomPaint(painter:_FullscreenPainter(color)));
+}
+class _FullscreenPainter extends CustomPainter {
+  final Color color; const _FullscreenPainter(this.color);
+  @override void paint(Canvas canvas,Size s){
+    final p=Paint()..color=color..style=PaintingStyle.stroke
+      ..strokeWidth=2..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
+    final w=s.width,h=s.height,l=w*0.34;
+    canvas.drawPath(Path()..moveTo(1,l)..lineTo(1,1)..lineTo(l,1),p);
+    canvas.drawPath(Path()..moveTo(w-l,1)..lineTo(w-1,1)..lineTo(w-1,l),p);
+    canvas.drawPath(Path()..moveTo(w-1,h-l)..lineTo(w-1,h-1)..lineTo(w-l,h-1),p);
+    canvas.drawPath(Path()..moveTo(l,h-1)..lineTo(1,h-1)..lineTo(1,h-l),p);
+  }
+  @override bool shouldRepaint(covariant _FullscreenPainter old)=>old.color!=color;
+}
+
+String _msClock(Duration d){
+  final m=d.inMinutes.toString().padLeft(2,'0');
+  final s=(d.inSeconds%60).toString().padLeft(2,'0');
+  return '$m:$s';
+}
+
+/// Real media player: autoplay WITH sound from the start, no crop
+/// (aspect ratio comes from the video itself), seek slider,
+/// pause/play, mute/unmute and a fullscreen button opening the
+/// fullscreen player with the same controls.
+class MsVideoPlayer extends StatefulWidget {
+  final String url;
+  final bool autoplay;
+  final double initialVolume;
+  /// True when already on the fullscreen/viewer surface, so the
+  /// fullscreen button is hidden.
+  final bool fullscreen;
+  const MsVideoPlayer({super.key,required this.url,this.autoplay=true,
+    this.initialVolume=1,this.fullscreen=false});
+  @override State<MsVideoPlayer> createState()=>_MsVideoPlayerState();
+}
+class _MsVideoPlayerState extends State<MsVideoPlayer> {
+  VideoPlayerController? ctl; bool ready=false; bool failed=false;
+  bool muted=false; double? scrubbing;
+  @override void initState(){
+    super.initState();
+    muted=widget.initialVolume==0;
+    final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
+      httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
+    ctl=c;
+    c.addListener(_tick);
+    c.initialize().then((_) async {
+      if(!mounted) return;
+      await c.setLooping(true);
+      await c.setVolume(widget.initialVolume);
+      if(widget.autoplay) await c.play();
+      if(mounted) setState(()=>ready=true);
+    }).catchError((_){ if(mounted) setState(()=>failed=true); });
+  }
+  void _tick(){ if(mounted && ready) setState((){}); }
+  @override void dispose(){
+    ctl?.removeListener(_tick);
+    ctl?.dispose();
+    super.dispose();
+  }
+  Future<void> togglePlay() async {
+    final c=ctl; if(c==null) return;
+    c.value.isPlaying ? await c.pause() : await c.play();
+    if(mounted) setState((){});
+  }
+  Future<void> toggleMute() async {
+    final c=ctl; if(c==null) return;
+    muted=!muted;
+    await c.setVolume(muted?0:1);
+    if(mounted) setState((){});
+  }
+  Future<void> openFullscreen() async {
+    final c=ctl;
+    final wasPlaying=c?.value.isPlaying ?? false;
+    await c?.pause();
+    if(!mounted) return;
+    await Navigator.push(context,MaterialPageRoute(
+      builder:(_)=>MsFullscreenVideo(url:widget.url)));
+    if(mounted && wasPlaying) await c?.play();
+    if(mounted) setState((){});
+  }
+  Widget ctlButton(Widget icon,String tip,VoidCallback onTap)=>IconButton(
+    icon:icon,tooltip:tip,onPressed:onTap,
+    visualDensity:VisualDensity.compact,
+    constraints:const BoxConstraints(minWidth:34,minHeight:34),
+    padding:EdgeInsets.zero);
+  @override Widget build(BuildContext c){
+    if(failed) return const AspectRatio(aspectRatio:16/9,
+      child:ColoredBox(color:Colors.black,child:Center(child:Icon(
+        ExpoIcons.videocam_off_rounded,size:34,color:Colors.white70))));
+    if(!ready || ctl==null) return const AspectRatio(aspectRatio:16/9,
+      child:ColoredBox(color:Colors.black,child:Center(
+        child:CircularProgressIndicator(color:MsColors.yellow))));
+    final v=ctl!.value;
+    final dur=v.duration.inMilliseconds/1000.0;
+    final pos=(scrubbing ?? v.position.inMilliseconds/1000.0)
+      .clamp(0.0,dur==0?0.0:dur);
+    return AspectRatio(
+      aspectRatio:v.aspectRatio==0?16/9:v.aspectRatio,
+      child:Stack(fit:StackFit.expand,children:[
+        ColoredBox(color:Colors.black,child:VideoPlayer(ctl!)),
+        GestureDetector(onTap:togglePlay,behavior:HitTestBehavior.opaque,
+          child:Center(child:v.isPlaying ? const SizedBox.shrink()
+            : const CircleAvatar(radius:26,backgroundColor:Color(0x99000000),
+                child:Icon(ExpoIcons.play_arrow,color:Colors.white,size:30)))),
+        Positioned(left:0,right:0,bottom:0,child:Container(
+          decoration:const BoxDecoration(gradient:LinearGradient(
+            begin:Alignment.topCenter,end:Alignment.bottomCenter,
+            colors:[Colors.transparent,Color(0xB3000000)])),
+          padding:const EdgeInsets.fromLTRB(4,10,4,2),
+          child:Row(children:[
+            ctlButton(Icon(v.isPlaying?ExpoIcons.pause:ExpoIcons.play_arrow,
+                color:Colors.white,size:22),
+              v.isPlaying?'Pause':'Play',togglePlay),
+            Text(_msClock(Duration(milliseconds:(pos*1000).round())),
+              style:const TextStyle(color:Colors.white,fontSize:11,
+                fontWeight:FontWeight.w700)),
+            Expanded(child:SliderTheme(
+              data:SliderTheme.of(c).copyWith(
+                trackHeight:3,
+                thumbShape:const RoundSliderThumbShape(enabledThumbRadius:6),
+                overlayShape:const RoundSliderOverlayShape(overlayRadius:12)),
+              child:Slider(
+                value:pos,min:0,max:dur==0?1:dur,
+                activeColor:MsColors.yellow,inactiveColor:Colors.white38,
+                onChanged:dur==0?null:(x)=>setState(()=>scrubbing=x),
+                onChangeEnd:(x) async {
+                  await ctl!.seekTo(Duration(milliseconds:(x*1000).round()));
+                  if(mounted) setState(()=>scrubbing=null);
+                }))),
+            Text(_msClock(v.duration),
+              style:const TextStyle(color:Colors.white,fontSize:11,
+                fontWeight:FontWeight.w700)),
+            ctlButton(Icon(muted?ExpoIcons.volume_off_rounded
+                  :ExpoIcons.volume_up_rounded,color:Colors.white,size:21),
+              muted?'Unmute':'Mute',toggleMute),
+            if(!widget.fullscreen)
+              ctlButton(const MsFullscreenIcon(size:19),
+                'Fullscreen',openFullscreen),
+          ]))),
+      ]));
+  }
+}
+
+/// Fullscreen video surface with the same player controls.
+class MsFullscreenVideo extends StatelessWidget {
+  final String url;
+  const MsFullscreenVideo({super.key,required this.url});
+  @override Widget build(BuildContext c)=>Scaffold(
+    backgroundColor:Colors.black,
+    body:SafeArea(child:Stack(children:[
+      Center(child:MsVideoPlayer(url:url,fullscreen:true)),
+      Positioned(left:6,top:6,child:Material(
+        color:const Color(0x66000000),shape:const CircleBorder(),
+        child:IconButton(icon:const Icon(ExpoIcons.arrow_back,
+            color:Colors.white),
+          tooltip:'Back',onPressed:()=>Navigator.maybePop(c)))),
+    ])));
 }

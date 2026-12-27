@@ -25,7 +25,7 @@ jobs:
             cp android/app/src/main/AndroidManifest.xml /tmp/ms_manifest.xml
             rm -rf android
             flutter create --org com.middleschools --project-name middleschools --platforms=android .
-            # CRASH FIX v0.3.15: flutter create puts MainActivity in
+            # CRASH FIX v0.3.16: flutter create puts MainActivity in
             # com.middleschools.middleschools, but namespace/applicationId
             # are forced to com.middleschools.app and the manifest declares
             # .MainActivity, so Android looked for
@@ -147,14 +147,14 @@ jobs:
       - run: pip install pillow && python3 tool/generate_icon.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test test/widget_test.dart test/design_test.dart test/crypto_test.dart
+      - run: flutter test test/widget_test.dart test/design_test.dart test/crypto_test.dart test/correction7_media_test.dart test/correction7_chat_test.dart
       - name: UI screenshot evidence
         run: |
           flutter test --update-goldens test/screenshot_test.dart
           ls -lh test/goldens/
-          zip -j UI-evidence-v0.3.15.zip test/goldens/*.png
+          zip -j UI-evidence-v0.3.16.zip test/goldens/*.png
       - uses: actions/upload-artifact@v4
-        with: { name: middleschools-ui-evidence, path: UI-evidence-v0.3.15.zip }
+        with: { name: middleschools-ui-evidence, path: UI-evidence-v0.3.16.zip }
       - name: Debug APK
         run: flutter build apk --debug --split-per-abi
       - uses: actions/upload-artifact@v4
@@ -183,7 +183,7 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MiddleSchools-arm64.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MiddleSchools-armeabi.apk
-          gh release create v0.3.15 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.15.zip --title 'MiddleSchools Mobile v0.3.15' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.15 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.15.zip --clobber
+          gh release create v0.3.16 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.16.zip --title 'MiddleSchools Mobile v0.3.16' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.16 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.16.zip --clobber
 
   deploy-backend:
     # Backend deploy from GitHub Actions. Cloudflare token lives ONLY

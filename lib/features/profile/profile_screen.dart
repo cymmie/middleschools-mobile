@@ -96,9 +96,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       Stack(clipBehavior:Clip.none,children:[
         InkWell(onTap:cover.isEmpty?null:()=>showMsImageViewer(c,cover,title:'Cover photo'),
           child:Container(height:150,width:double.infinity,color:MsColors.black,
-            child:cover.isNotEmpty?Image.network(cover,headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,
-              errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter()))
-            :CustomPaint(painter:_CoverPainter()))),
+            child:cover.isEmpty?CustomPaint(painter:_CoverPainter())
+            :isVideoMediaUrl(cover)
+              ? MsLoopingVideo(url:cover,
+                  fallback:CustomPaint(painter:_CoverPainter()))
+              : Image.network(cover,headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,
+                  errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter())))),
         if('${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty)
           Positioned(top:14,right:16,child:Container(
             padding:const EdgeInsets.symmetric(horizontal:11,vertical:6),
@@ -390,4 +393,196 @@ class _CoverPainter extends CustomPainter {
       Paint()..color=MsColors.yellow);
   }
   @override bool shouldRepaint(covariant CustomPainter old)=>false;
+}
+
+/// Another student's profile, opened from a tag/@mention (or any
+/// student reference). Same approved profile layout: cover (video
+/// banner loops muted), avatar (video picture loops muted), name
+/// with badge, school/class, bio and their real posts. Details are
+/// enriched from /api/search when only an id/name is known.
+class UserProfileScreen extends StatefulWidget {
+  final String? userId;
+  final String? name;
+  final Map<String,dynamic>? user;
+  const UserProfileScreen({super.key,this.userId,this.name,this.user});
+  @override State<UserProfileScreen> createState()=>_UserProfileScreenState();
+}
+class _UserProfileScreenState extends State<UserProfileScreen> {
+  Map<String,dynamic> u={};
+  List<dynamic> posts=[];
+  bool loading=true; String? error; bool requested=false;
+  String get uid=>'${widget.userId ?? u['id'] ?? ''}';
+  bool get isMe=>uid.isNotEmpty && uid==ApiClient.instance.myId;
+  @override void initState(){
+    super.initState();
+    if(widget.user!=null) u=Map.of(widget.user!);
+    if(isMe && ApiClient.instance.user!=null) {
+      u={...u,...ApiClient.instance.user!};
+    }
+    if((u['name'] ?? '').toString().isEmpty && widget.name!=null) {
+      u['name']=widget.name;
+    }
+    load();
+  }
+  Future<void> load() async {
+    setState((){loading=true;error=null;});
+    try{
+      final knownName='${u['name'] ?? widget.name ?? ''}'.trim();
+      if(!isMe && knownName.isNotEmpty){
+        try{
+          final r=await ApiClient.instance.getJson(
+            '/api/search?q=${Uri.encodeQueryComponent(knownName)}') as Map;
+          final students=(r['students'] as List?) ??
+            (r['users'] as List?) ?? (r['results'] as List?) ?? [];
+          for(final e in students){
+            if(e is Map){
+              final found=Map<String,dynamic>.from(e);
+              if(uid.isNotEmpty && '${found['id']}'==uid ||
+                 '${found['name']}'.toLowerCase()==knownName.toLowerCase()){
+                u={...u,...found};
+                break;
+              }
+            }
+          }
+        }catch(_){}
+      }
+      try{
+        final p=await ApiClient.instance.getJson('/api/posts?scope=home') as Map;
+        posts=(((p)['posts'] as List?) ?? []).where((e){
+          final m=e as Map;
+          final authorId=m['author'] is Map
+            ? '${(m['author'] as Map)['id']}' : '';
+          return uid.isNotEmpty &&
+            ('${m['uid']}'==uid || authorId==uid);
+        }).toList();
+      }catch(_){}
+    }catch(e){ error='$e'; }
+    if(mounted) setState(()=>loading=false);
+  }
+  Future<void> addFriend() async {
+    try{
+      await ApiClient.instance.postJson('/api/friends/request',
+        {'userId':uid});
+      if(mounted){ setState(()=>requested=true); snack(context,'Request sent'); }
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  @override Widget build(BuildContext c){
+    final name='${u['name'] ?? widget.name ?? 'Student'}';
+    final cover=ApiClient.instance.userMedia(u,'cover');
+    final avatar=ApiClient.instance.userMedia(u,'avatar');
+    final klass='${u['class_level'] ?? u['classLevel'] ?? ''}';
+    final status='${u['friendStatus'] ?? 'none'}';
+    return Scaffold(
+      bottomNavigationBar:const MsBottomNav(selected:4),
+      body:SafeArea(child:loading && u.isEmpty
+        ? Center(child:LoadState(loading:true,error:null,onRetry:load))
+        : RefreshIndicator(onRefresh:load,child:ListView(
+          padding:const EdgeInsets.only(bottom:24),children:[
+          Stack(clipBehavior:Clip.none,children:[
+            InkWell(onTap:cover.isEmpty?null:()=>
+                showMsImageViewer(c,cover,title:'Cover photo'),
+              child:Container(height:150,width:double.infinity,
+                color:MsColors.black,
+                child:cover.isEmpty
+                  ? CustomPaint(painter:_CoverPainter())
+                  : isVideoMediaUrl(cover)
+                    ? MsLoopingVideo(url:cover,
+                        fallback:CustomPaint(painter:_CoverPainter()))
+                    : Image.network(cover,
+                        headers:ApiClient.instance.mediaHeadersFor(cover),
+                        fit:BoxFit.cover,
+                        errorBuilder:(_,__,___)=>
+                          CustomPaint(painter:_CoverPainter())))),
+            Positioned(left:8,top:8,child:Material(
+              color:const Color(0x66000000),shape:const CircleBorder(),
+              child:IconButton(icon:const Icon(ExpoIcons.arrow_back,
+                  color:Colors.white),
+                tooltip:'Back',onPressed:()=>Navigator.maybePop(c)))),
+            if(klass.isNotEmpty)
+              Positioned(top:14,right:16,child:Container(
+                padding:const EdgeInsets.symmetric(horizontal:11,vertical:6),
+                decoration:BoxDecoration(color:const Color(0xCC000000),
+                  borderRadius:BorderRadius.circular(9)),
+                child:Text(klass,style:const TextStyle(color:Colors.white,
+                  fontSize:11,fontWeight:FontWeight.w900,letterSpacing:0.6)))),
+            Positioned(left:18,bottom:-40,child:InkWell(
+              onTap:avatar.isEmpty?null:()=>
+                showMsImageViewer(c,avatar,title:'Profile picture'),
+              customBorder:const CircleBorder(),
+              child:Container(decoration:BoxDecoration(shape:BoxShape.circle,
+                border:Border.all(color:Colors.white,width:4),
+                boxShadow:const[BoxShadow(color:Color(0x2A000000),
+                  blurRadius:16,offset:Offset(0,6))]),
+                child:MsAvatar(name:name,imageUrl:avatar,radius:42)))),
+          ]),
+          const SizedBox(height:50),
+          Padding(padding:const EdgeInsets.symmetric(horizontal:18),
+            child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+              children:[
+            VerifiedName(name:name,size:27,
+              badge:hasVerifiedBadge(u),pink:isPinkBadge(name)),
+            const SizedBox(height:7),
+            if('${u['school'] ?? ''}'.isNotEmpty) Row(children:[
+              const Icon(ExpoIcons.school_outlined,size:16,
+                color:MsColors.muted),
+              const SizedBox(width:5),
+              Expanded(child:Text(
+                '${u['school']}${klass.isNotEmpty?'  \u2022  $klass':''}',
+                style:const TextStyle(fontWeight:FontWeight.w800,
+                  fontSize:13.5))),
+            ]),
+            const SizedBox(height:7),
+            const Row(children:[
+              Icon(ExpoIcons.location_on_rounded,size:15,
+                color:MsColors.yellow),
+              SizedBox(width:4),
+              Text('Saki, Oyo State',style:TextStyle(color:MsColors.muted,
+                fontSize:12.5,fontWeight:FontWeight.w600)),
+            ]),
+            if('${u['bio'] ?? ''}'.isNotEmpty) Padding(
+              padding:const EdgeInsets.only(top:8),
+              child:Text('${u['bio']}')),
+            if(!isMe && uid.isNotEmpty) ...[
+              const SizedBox(height:16),
+              SizedBox(height:42,width:double.infinity,child:
+                status=='friends'
+                  ? OutlinedButton(onPressed:null,
+                      style:OutlinedButton.styleFrom(
+                        side:const BorderSide(color:MsColors.line),
+                        shape:RoundedRectangleBorder(
+                          borderRadius:BorderRadius.circular(11))),
+                      child:const Text('Friends',
+                        style:TextStyle(fontWeight:FontWeight.w900)))
+                  : FilledButton.icon(
+                      onPressed:(requested||status=='requested')
+                        ? null : addFriend,
+                      style:FilledButton.styleFrom(
+                        backgroundColor:MsColors.black,
+                        foregroundColor:Colors.white,
+                        shape:RoundedRectangleBorder(
+                          borderRadius:BorderRadius.circular(11))),
+                      icon:const Icon(ExpoIcons.person_add_outlined,size:17),
+                      label:Text((requested||status=='requested')
+                        ? 'Request sent' : 'Add Friend',
+                        style:const TextStyle(fontWeight:FontWeight.w900)))),
+            ],
+            const SizedBox(height:24),
+            const Text('Posts',style:TextStyle(fontSize:20,
+              fontWeight:FontWeight.w900)),
+            Container(width:42,height:4,margin:const EdgeInsets.only(top:5),
+              decoration:BoxDecoration(color:MsColors.yellow,
+                borderRadius:BorderRadius.circular(2))),
+            const SizedBox(height:14),
+            if(loading) const Center(child:Padding(
+              padding:EdgeInsets.all(18),
+              child:CircularProgressIndicator(color:MsColors.black)))
+            else if(posts.isEmpty) const Text('No posts yet.',
+              style:TextStyle(color:MsColors.muted))
+            else for(final raw in posts) ...[
+              PostCard(post:Map<String,dynamic>.from(raw as Map),
+                onChanged:load),
+              const SizedBox(height:14)],
+          ])),
+        ]))));
+  }
 }

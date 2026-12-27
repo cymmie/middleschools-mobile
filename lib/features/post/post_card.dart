@@ -1,10 +1,11 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../menu/menu_screens.dart';
-import 'package:video_player/video_player.dart';
+import '../profile/profile_screen.dart';
 
 /// Real post card backed by /api/posts data and actions:
 /// like, comments, save, share (copy), report, edit and delete own.
@@ -119,22 +120,80 @@ class _PostCardState extends State<PostCard> {
   }
 
   /// Body text with #hashtags and @mentions picked out bold,
-  /// like the approved post screen.
+  /// like the approved post screen. Tapping a tag/@mention opens
+  /// that student's profile.
   Widget bodyText(BuildContext c,String text){
     final dark=Theme.of(c).brightness==Brightness.dark;
     final base=TextStyle(fontSize:13.5,height:1.38,fontWeight:FontWeight.w600,
       color:dark?Colors.white:const Color(0xFF262626));
-    final spans=<TextSpan>[];
-    final re=RegExp(r'([#@][\w.]+)');
-    var last=0;
-    for(final m in re.allMatches(text)){
-      if(m.start>last) spans.add(TextSpan(text:text.substring(last,m.start)));
-      spans.add(TextSpan(text:m.group(0),
-        style:const TextStyle(fontWeight:FontWeight.w900)));
-      last=m.end;
+    final spans=<TextSpan>[
+      for(final seg in parseMsMentions(text))
+        if(seg.isMention)
+          TextSpan(text:seg.text,
+            style:const TextStyle(fontWeight:FontWeight.w900),
+            recognizer:TapGestureRecognizer()
+              ..onTap=()=>openMention(c,seg))
+        else if(seg.isHashtag)
+          TextSpan(text:seg.text,
+            style:const TextStyle(fontWeight:FontWeight.w900))
+        else
+          TextSpan(text:seg.text),
+    ];
+    return Text.rich(TextSpan(style:base,children:spans));
+  }
+
+  /// Resolve a tapped tag/@mention to a real profile: an id in
+  /// @[Name](id) opens directly; a plain @tag first matches any
+  /// tagged students carried on the post, then /api/search.
+  Future<void> openMention(BuildContext c,MsTextSegment seg) async {
+    if(seg.mentionId!=null && seg.mentionId!.isNotEmpty){
+      Navigator.push(c,MaterialPageRoute(builder:(_)=>UserProfileScreen(
+        userId:seg.mentionId,name:seg.mentionName)));
+      return;
     }
-    if(last<text.length) spans.add(TextSpan(text:text.substring(last)));
-    return SelectableText.rich(TextSpan(style:base,children:spans));
+    final tag=(seg.mentionTag ?? '').toLowerCase();
+    if(tag.isEmpty) return;
+    for(final key in ['tags','tagged','mentions','taggedUsers']){
+      final raw=p[key];
+      if(raw is List){
+        for(final e in raw){
+          if(e is Map){
+            final u=Map<String,dynamic>.from(e);
+            if(msTagForName('${u['name'] ?? ''}')==tag ||
+               '${u['tag'] ?? ''}'.toLowerCase()==tag){
+              Navigator.push(c,MaterialPageRoute(builder:(_)=>
+                UserProfileScreen(user:u,userId:'${u['id'] ?? ''}',
+                  name:'${u['name'] ?? ''}')));
+              return;
+            }
+          }
+        }
+      }
+    }
+    try{
+      final q=tag.replaceAll(RegExp(r'[._]+'),' ');
+      final r=await ApiClient.instance.getJson(
+        '/api/search?q=${Uri.encodeQueryComponent(q)}') as Map;
+      final students=(r['students'] as List?) ??
+        (r['users'] as List?) ?? (r['results'] as List?) ?? [];
+      Map<String,dynamic>? match;
+      for(final e in students){
+        if(e is Map){
+          final u=Map<String,dynamic>.from(e);
+          if(msTagForName('${u['name'] ?? ''}')==tag){ match=u; break; }
+          match ??= u;
+        }
+      }
+      if(!c.mounted) return;
+      final found=match;
+      if(found!=null && msTagForName('${found['name'] ?? ''}')==tag){
+        Navigator.push(c,MaterialPageRoute(builder:(_)=>UserProfileScreen(
+          user:found,userId:'${found['id'] ?? ''}',
+          name:'${found['name'] ?? ''}')));
+      } else {
+        snack(c,'Could not find @$tag');
+      }
+    }catch(e){ if(c.mounted) snack(c,'$e'); }
   }
 
   Widget countAction({required Widget icon,required String count,
@@ -207,19 +266,23 @@ class _PostCardState extends State<PostCard> {
               if (image.isNotEmpty) ...[const SizedBox(height:9),
                 ClipRRect(borderRadius:BorderRadius.circular(14),
                   child:Stack(children:[
-                    AspectRatio(aspectRatio:1.95,child:
-                      RegExp(r'\.(mp4|webm|mov)(\?|$)',caseSensitive:false)
-                          .hasMatch(image)
-                        ? PostVideo(url:image)
-                        : InkWell(
-                            onTap:()=>showMsImageViewer(c,image,title:'Post picture'),
-                            child:Image.network(image,
-                              headers:ApiClient.instance.mediaHeadersFor(image),
-                              fit:BoxFit.cover,width:double.infinity,
-                              loadingBuilder:(_,child,progress)=>progress==null
-                                ?child:const Center(child:CircularProgressIndicator(
-                                    color:MsColors.black)),
-                              errorBuilder:(_,__,___)=>const Center(child:Icon(
+                    // Full media, never cropped: the picture keeps
+                    // its own aspect at full card width and tapping
+                    // opens the fullscreen viewer; video autoplays
+                    // with sound at its own aspect ratio.
+                    isVideoMediaUrl(image)
+                      ? PostVideo(url:image)
+                      : InkWell(
+                          onTap:()=>showMsImageViewer(c,image,title:'Post picture'),
+                          child:Image.network(image,
+                            headers:ApiClient.instance.mediaHeadersFor(image),
+                            fit:BoxFit.contain,width:double.infinity,
+                            loadingBuilder:(_,child,progress)=>progress==null
+                              ?child:const SizedBox(height:220,child:Center(
+                                  child:CircularProgressIndicator(
+                                    color:MsColors.black))),
+                            errorBuilder:(_,__,___)=>const SizedBox(height:160,
+                              child:Center(child:Icon(
                                 ExpoIcons.broken_image_outlined,size:34,
                                 color:MsColors.muted))))),
                     Positioned.fill(child:IgnorePointer(child:DecoratedBox(
@@ -553,44 +616,60 @@ class _PollVoteState extends State<PollVote> {
   }
 }
 
-/// Post video inline, autoplay muted loop like PWA, tap pause/play.
+/// Post video inline: autoplay WITH sound from the start, no
+/// crop, seek/pause/mute/fullscreen controls (MsVideoPlayer).
 /// /media needs the session cookie header or it 401s blank.
-class PostVideo extends StatefulWidget {
+class PostVideo extends StatelessWidget {
   final String url;
   const PostVideo({super.key, required this.url});
-  @override State<PostVideo> createState()=>_PostVideoState();
+  @override Widget build(BuildContext c)=>MsVideoPlayer(url:url);
 }
-class _PostVideoState extends State<PostVideo> {
-  VideoPlayerController? ctl; bool ready=false; bool failed=false;
-  @override void initState(){
-    super.initState();
-    final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
-      httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url)??{});
-    ctl=c;
-    c.initialize().then((_) async {
-      if(!mounted) return;
-      await c.setLooping(true);
-      await c.setVolume(0);
-      await c.play();
-      if(mounted) setState(()=>ready=true);
-    }).catchError((_){ if(mounted) setState(()=>failed=true); });
+
+/// One run of post text: plain, #hashtag, or a tappable
+/// tag/@mention carrying its student id or @tag.
+class MsTextSegment {
+  final String text;
+  final String? mentionId;
+  final String? mentionName;
+  final String? mentionTag;
+  final bool isHashtag;
+  const MsTextSegment(this.text,{this.mentionId,this.mentionName,
+    this.mentionTag,this.isHashtag=false});
+  bool get isMention=>mentionId!=null || mentionTag!=null;
+}
+
+/// The @tag for a student name: "Ogunyinka Mercy" -> ogunyinka.mercy
+String msTagForName(String name)=>name.trim().toLowerCase()
+  .replaceAll(RegExp(r"[^a-z0-9]+"),'.')
+  .replaceAll(RegExp(r'^\.+|\.+$'),'');
+
+/// Split post text into plain/hashtag/mention segments.
+/// Handles @[Name](studentId) and plain @first.last tags; the
+/// bracket form displays as @Name.
+List<MsTextSegment> parseMsMentions(String text){
+  final re=RegExp(r'@\[([^\]]+)\]\(([^)]+)\)|@([\w.]+)|#([\w.]+)');
+  final out=<MsTextSegment>[];
+  var last=0;
+  for(final m in re.allMatches(text)){
+    if(m.start>last) out.add(MsTextSegment(text.substring(last,m.start)));
+    if(m.group(1)!=null){
+      out.add(MsTextSegment('@${m.group(1)}',
+        mentionId:m.group(2),mentionName:m.group(1)));
+    } else if(m.group(3)!=null){
+      // A trailing dot is sentence punctuation, not part of the tag.
+      var tag=m.group(3)!;
+      var suffix='';
+      while(tag.endsWith('.')){ tag=tag.substring(0,tag.length-1); suffix='.$suffix'; }
+      if(tag.isEmpty){ out.add(MsTextSegment(m.group(0)!)); }
+      else {
+        out.add(MsTextSegment('@$tag',mentionTag:tag));
+        if(suffix.isNotEmpty) out.add(MsTextSegment(suffix));
+      }
+    } else {
+      out.add(MsTextSegment(m.group(0)!,isHashtag:true));
+    }
+    last=m.end;
   }
-  @override void dispose(){ ctl?.dispose(); super.dispose(); }
-  @override Widget build(BuildContext c){
-    if(failed) return const Center(child:Icon(
-      ExpoIcons.videocam_off_rounded,size:34,color:MsColors.muted));
-    if(!ready||ctl==null) return const Center(
-      child:CircularProgressIndicator(color:MsColors.black));
-    return GestureDetector(
-      onTap:(){ ctl!.value.isPlaying?ctl!.pause():ctl!.play();
-        setState((){}); },
-      child:Stack(fit:StackFit.expand,children:[
-        FittedBox(fit:BoxFit.cover,child:SizedBox(
-          width:ctl!.value.size.width,height:ctl!.value.size.height,
-          child:VideoPlayer(ctl!))),
-        if(!ctl!.value.isPlaying) const Center(child:CircleAvatar(
-          radius:26,backgroundColor:Color(0x99000000),
-          child:Icon(ExpoIcons.play_arrow,color:Colors.white,size:30))),
-      ]));
-  }
+  if(last<text.length) out.add(MsTextSegment(text.substring(last)));
+  return out;
 }

@@ -20,6 +20,15 @@ class KeyService {
   List<EcKeyPairData> history=[];
   Map<String,List<String>> groupKeys={}; // gid -> raw key b64 list
   bool get ready=>current!=null;
+  /// Shared-secret cache: peerPub+my-key fingerprint -> raw AES key
+  /// bytes. ECDH scalar multiplication runs once per key combo, not
+  /// once per message, so opening a long chat no longer hangs.
+  final Map<String,List<int>> _sharedCache={};
+  /// Winning decrypt combo per peer public key ('myFp|peerPub'), so
+  /// the next message from that peer tries the right keys first.
+  final Map<String,String> _comboByPeer={};
+  /// Diagnostic counter (tests assert cache hits do no scalarMult).
+  int scalarMultCount=0;
   /// True when a server backup exists but did not open with the
   /// login password. Keys are left untouched, never overwritten.
   bool backupLocked=false;
@@ -150,14 +159,22 @@ class KeyService {
     return EcPublicKey(x:pad32(b64ud('${o['x']}')),y:pad32(b64ud('${o['y']}')),
       type:KeyPairType.p256);
   }
-  Future<SecretKey> sharedWith(String otherPubJson,[EcKeyPairData? mine]) async {
-    await ensureLocal();
+  /// Raw shared-secret bytes (WebCrypto ECDH deriveKey AES-GCM uses
+  /// the shared x-coordinate as the key), cached per key combo.
+  Future<List<int>> sharedSecretBytes(String otherPubJson,[EcKeyPairData? mine]) async {
+    if(mine==null) await ensureLocal();
     final k=mine??current!;
     final peer=pubFromJson(otherPubJson);
+    final cacheKey='${fp(k)}|${b64u(peer.x)}.${b64u(peer.y)}';
+    final hit=_sharedCache[cacheKey];
+    if(hit!=null) return hit;
     final shared=_scalarMult(_bytesToInt(k.d),_bytesToInt(peer.x),_bytesToInt(peer.y));
-    // WebCrypto ECDH deriveKey AES-GCM uses shared x-coordinate as key.
-    return SecretKey(_intToBytes(shared[0],32));
+    final bytes=_intToBytes(shared[0],32);
+    _sharedCache[cacheKey]=bytes;
+    return bytes;
   }
+  Future<SecretKey> sharedWith(String otherPubJson,[EcKeyPairData? mine]) async =>
+    SecretKey(await sharedSecretBytes(otherPubJson,mine));
   Future<Map<String,String>> encryptText(SecretKey key,String text) async {
     final iv=randBytes(12);
     final box=await AesGcm.with256bits().encrypt(utf8.encode(text),secretKey:key,nonce:iv);
@@ -178,28 +195,89 @@ class KeyService {
     final box=SecretBox(ct.sublist(0,ct.length-16),nonce:b64ud(iv),mac:Mac(ct.sublist(ct.length-16)));
     return AesGcm.with256bits().decrypt(box,secretKey:key);
   }
-  /// Try current + archived keys against candidate peer public keys,
-  /// plus peer-assisted recovery copy. Throws if undecryptable.
-  Future<String> decryptDm(Map<String,dynamic> m,String? peerPub) async {
+  /// Chat media bytes, exactly like the PWA: AES-GCM with the chat
+  /// key and a fresh 12-byte IV; cipher bytes (tag appended, as
+  /// WebCrypto produces) upload raw to /api/upload-encrypted and
+  /// the payload carries {mediaKey, iv (standard base64), mime}.
+  Future<({List<int> cipher,String iv})> encryptMediaBytes(SecretKey key,List<int> bytes) async {
+    final iv=randBytes(12);
+    final box=await AesGcm.with256bits().encrypt(bytes,secretKey:key,nonce:iv);
+    return (cipher:[...box.cipherText,...box.mac.bytes],iv:base64Encode(iv));
+  }
+  Future<List<int>> decryptMediaBytes(SecretKey key,List<int> cipher,String iv) async {
+    if(cipher.length<=16) throw Exception('media too short');
+    final box=SecretBox(cipher.sublist(0,cipher.length-16),nonce:b64ud(iv),
+      mac:Mac(cipher.sublist(cipher.length-16)));
+    return AesGcm.with256bits().decrypt(box,secretKey:key);
+  }
+  String? _pubX(String pubJson){
+    try{ final o=jsonDecode(pubJson); return o is Map?'${o['x']}':null; }catch(_){ return null; }
+  }
+  /// Decrypt a DM trying the likeliest key combo first: cached
+  /// winning combo for this peer, then direction-likely peer public
+  /// key (recipient key for my messages, sender key for theirs)
+  /// against current + archived keys, then remaining public keys,
+  /// then the peer-assisted recovery copy. Local + history keys are
+  /// always tried, including while backupLocked; keys are additive
+  /// and never overwritten. Returns the plaintext and the shared
+  /// secret that opened it (empty for recovery copies, whose media
+  /// was encrypted under the original chat key, not the helper's).
+  /// Throws if undecryptable.
+  Future<({String plain,List<int> secret})> decryptDmDetailed(
+      Map<String,dynamic> m,String? peerPub) async {
     if(current==null) await loadLocal();
-    if(current==null && history.isEmpty) throw Exception('no local key');
     final mine=<EcKeyPairData>[if(current!=null)current!, ...history];
-    if(m['recoveryCiphertext']!=null && m['recoveryHelperPublicKey']!=null){
-      for(final k in mine){
-        try{ return await decryptText(await sharedWith('${m['recoveryHelperPublicKey']}',k),
-          '${m['recoveryCiphertext']}','${m['recoveryIv']}'); }catch(_){}
+    if(mine.isEmpty) throw Exception('no local key');
+    final fromMe=m['fromMe']==true;
+    final pubs=<String>[];
+    void addPub(dynamic v){
+      if(v==null) return; final s='$v';
+      if(s.isNotEmpty && s!='null' && !pubs.contains(s)) pubs.add(s);
+    }
+    addPub(fromMe?m['recipientPublicKey']:m['senderPublicKey']);
+    addPub(peerPub);
+    addPub(fromMe?m['senderPublicKey']:m['recipientPublicKey']);
+    for(final e in ((m['peerPublicKeys'] as List?)??[])) addPub(e);
+    final peerKey=pubs.isEmpty?'':pubs.first;
+    final combos=<({EcKeyPairData k,String pub})>[];
+    void addCombo(EcKeyPairData k,String pub){
+      // My own public key paired with my own private key is never
+      // the chat key (unless it is the only candidate, e.g. notes
+      // to self), so skip that wasted scalar multiplication.
+      if(pubs.length>1 && _pubX(pub)==fp(k)) return;
+      if(!combos.any((c)=>fp(c.k)==fp(k)&&c.pub==pub)) combos.add((k:k,pub:pub));
+    }
+    final cached=_comboByPeer[peerKey];
+    if(cached!=null){
+      final parts=cached.split('|');
+      if(parts.length==2){
+        for(final k in mine) if(fp(k)==parts[0]) addCombo(k,parts[1]);
       }
     }
-    final pubs=<String>{...[m['senderPublicKey'],m['recipientPublicKey'],peerPub]
-      .where((e)=>e!=null).map((e)=>'$e'),
-      ...(((m['peerPublicKeys'] as List?)??[]).map((e)=>'$e'))};
-    for(final k in mine){
-      for(final pub in pubs){
-        try{ return await decryptText(await sharedWith(pub,k),'${m['ciphertext']}','${m['iv']}'); }catch(_){}
+    for(final pub in pubs) for(final k in mine) addCombo(k,pub);
+    for(final c in combos){
+      try{
+        final secret=await sharedSecretBytes(c.pub,c.k);
+        final plain=await decryptText(SecretKey(secret),
+          '${m['ciphertext']}','${m['iv']}');
+        if(peerKey.isNotEmpty) _comboByPeer[peerKey]='${fp(c.k)}|${c.pub}';
+        return (plain:plain,secret:secret);
+      }catch(_){}
+    }
+    if(m['recoveryCiphertext']!=null && m['recoveryHelperPublicKey']!=null){
+      for(final k in mine){
+        try{
+          final secret=await sharedSecretBytes('${m['recoveryHelperPublicKey']}',k);
+          final plain=await decryptText(SecretKey(secret),
+            '${m['recoveryCiphertext']}','${m['recoveryIv']}');
+          return (plain:plain,secret:const <int>[]);
+        }catch(_){}
       }
     }
     throw Exception('undecryptable');
   }
+  Future<String> decryptDm(Map<String,dynamic> m,String? peerPub) async =>
+    (await decryptDmDetailed(m,peerPub)).plain;
   Future<void> saveGroupKey(String gid,List<int> raw) async {
     final list=groupKeys.putIfAbsent(gid,()=>[]);
     final enc=base64Encode(raw);
@@ -209,7 +287,6 @@ class KeyService {
 
   // ---- P-256 arithmetic ----
   static final _p=BigInt.parse('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff',radix:16);
-  static final _a=BigInt.parse('ffffffff00000001000000000000000000000000fffffffffffffffffffffffc',radix:16);
   static final _n=BigInt.parse('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551',radix:16);
   static final _gx=BigInt.parse('6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296',radix:16);
   static final _gy=BigInt.parse('4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5',radix:16);
@@ -217,29 +294,52 @@ class KeyService {
   List<int> _intToBytes(BigInt v,int len){ final out=List<int>.filled(len,0);
     var t=v; for(var i=len-1;i>=0;i--){ out[i]=(t&BigInt.from(0xff)).toInt(); t=t>>8; } return out; }
   BigInt _mod(BigInt v)=>((v%_p)+_p)%_p;
-  List<BigInt>? _add(List<BigInt>? p1,List<BigInt>? p2){
-    if(p1==null) return p2; if(p2==null) return p1;
-    final x1=p1[0],y1=p1[1],x2=p2[0],y2=p2[1];
-    BigInt slope;
-    if(x1==x2){
-      if(_mod(y1+y2)==BigInt.zero) return null;
-      slope=_mod((BigInt.from(3)*x1*x1+_a)*_mod(BigInt.two*y1).modInverse(_p));
-    } else {
-      slope=_mod((y2-y1)*_mod(x2-x1).modInverse(_p));
-    }
-    final x3=_mod(slope*slope-x1-x2);
-    final y3=_mod(slope*(x1-x3)-y1);
-    return [x3,y3];
+  // Jacobian coordinates (X,Y,Z) with x=X/Z^2, y=Y/Z^3: one modular
+  // inverse at the end instead of one per point addition. The old
+  // affine version ran a modInverse for every bit, which is what
+  // made chat open hang. Same curve, same keys, far faster.
+  List<BigInt> _jacDouble(List<BigInt> pt){
+    final x=pt[0],y=pt[1],z=pt[2];
+    if(z==BigInt.zero||y==BigInt.zero)
+      return [BigInt.zero,BigInt.one,BigInt.zero];
+    final delta=_mod(z*z),gamma=_mod(y*y),beta=_mod(x*gamma);
+    // a=-3 on P-256, so alpha=3*(x-z^2)*(x+z^2).
+    final alpha=_mod(BigInt.from(3)*_mod(x-delta)*_mod(x+delta));
+    final x3=_mod(alpha*alpha-BigInt.from(8)*beta);
+    final z3=_mod(_mod(y+z)*_mod(y+z)-gamma-delta);
+    final y3=_mod(alpha*_mod(BigInt.from(4)*beta-x3)-BigInt.from(8)*gamma*gamma);
+    return [x3,y3,z3];
+  }
+  List<BigInt> _jacAdd(List<BigInt> p1,List<BigInt> p2){
+    if(p1[2]==BigInt.zero) return p2;
+    if(p2[2]==BigInt.zero) return p1;
+    final x1=p1[0],y1=p1[1],z1=p1[2],x2=p2[0],y2=p2[1],z2=p2[2];
+    final z1z1=_mod(z1*z1),z2z2=_mod(z2*z2);
+    final u1=_mod(x1*z2z2),u2=_mod(x2*z1z1);
+    final s1=_mod(y1*z2*z2z2),s2=_mod(y2*z1*z1z1);
+    final h=_mod(u2-u1),r=_mod(BigInt.two*(s2-s1));
+    if(h==BigInt.zero)
+      return r==BigInt.zero?_jacDouble(p1)
+        :[BigInt.zero,BigInt.one,BigInt.zero];
+    final i=_mod(BigInt.from(4)*h*h),j=_mod(h*i),v=_mod(u1*i);
+    final x3=_mod(r*r-j-BigInt.two*v);
+    final y3=_mod(r*_mod(v-x3)-BigInt.two*s1*j);
+    final z3=_mod(_mod(_mod(z1+z2)*_mod(z1+z2)-z1z1-z2z2)*h);
+    return [x3,y3,z3];
   }
   List<BigInt> _scalarMult(BigInt k,BigInt x,BigInt y){
-    List<BigInt>? result; List<BigInt>? addend=[x,y];
+    scalarMultCount++;
+    var result=<BigInt>[BigInt.zero,BigInt.one,BigInt.zero];
+    var addend=<BigInt>[x,y,BigInt.one];
     var scalar=k;
     while(scalar>BigInt.zero){
-      if((scalar&BigInt.one)==BigInt.one) result=_add(result,addend);
-      addend=_add(addend,addend);
+      if((scalar&BigInt.one)==BigInt.one) result=_jacAdd(result,addend);
+      addend=_jacDouble(addend);
       scalar=scalar>>1;
     }
-    if(result==null) throw Exception('invalid EC point');
-    return result;
+    if(result[2]==BigInt.zero) throw Exception('invalid EC point');
+    final zi=result[2].modInverse(_p);
+    final zi2=_mod(zi*zi);
+    return [_mod(result[0]*zi2),_mod(result[1]*zi2*zi)];
   }
 }
