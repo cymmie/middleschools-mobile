@@ -1611,26 +1611,59 @@ class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key});
   @override State<ChatsScreen> createState()=>_ChatsScreenState();
 }
-class _ChatsScreenState extends State<ChatsScreen> {
+class _ChatsScreenState extends State<ChatsScreen>
+    with WidgetsBindingObserver {
   List<dynamic> dm=[]; List<dynamic> groups=[];
   bool loading=false; String? error; String query='';
   StreamSubscription<Map<String,dynamic>>? _pushSub;
-  @override void initState(){super.initState();_init();}
-  @override void dispose(){_pushSub?.cancel();super.dispose();}
+  Timer? _syncTimer; bool _syncing=false;
+  @override void initState(){
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    shellTab.addListener(_onShellTab);
+    _init();
+  }
+  @override void dispose(){
+    WidgetsBinding.instance.removeObserver(this);
+    shellTab.removeListener(_onShellTab);
+    _syncTimer?.cancel(); _pushSub?.cancel(); super.dispose();
+  }
+  // Realtime without manual refresh (Zenas 2026-12-27): a text
+  // push syncs the list at once; opening the Chats tab or coming
+  // back to the app syncs silently; while the app is in front a
+  // light silent sync keeps the list and the bottom unread
+  // number current even if a push was missed. Nothing polls in
+  // the background (Lite rule): the timer only runs resumed.
+  void _onShellTab(){ if(shellTab.value==3) load(silent:true); }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.resumed) load(silent:true);
+  }
+  void _publishUnread()=>chatsUnread.value=msChatsUnreadTotal(dm,groups);
   Future<void> _init() async {
     final cached=await LocalCache.get('chats_${ApiClient.instance.myId}');
     if(cached is Map && mounted) setState((){
-      dm=(cached['dm'] as List?)??[]; groups=(cached['groups'] as List?)??[];});
+      dm=(cached['dm'] as List?)??[]; groups=(cached['groups'] as List?)??[];
+      _publishUnread();});
     _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
+    _syncTimer=Timer.periodic(const Duration(seconds:12),(_){
+      if(mounted &&
+          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
+        load(silent:true);
+      }
+    });
     await load(silent:true);
   }
   Future<void> load({bool silent=false}) async {
+    if(_syncing) return;
+    _syncing=true;
     try{ final r=await ApiClient.instance.getJson('/api/chats/list');
       dm=((r as Map)['dm'] as List?)??[]; groups=(r['groups'] as List?)??[];
+      _publishUnread();
       await LocalCache.put('chats_${ApiClient.instance.myId}',
         {'dm':dm,'groups':groups});
       error=null;
     }catch(e){ if(dm.isEmpty&&groups.isEmpty) error='$e'; }
+    _syncing=false;
     if(mounted) setState(()=>loading=false);
   }
   String chatTime(dynamic ms){
@@ -1646,12 +1679,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
     return ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d.weekday-1];
   }
   Widget chatRow(Map<String,dynamic> m,{required bool group})=>InkWell(
-    onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>group
+    onTap:() async {
+      await Navigator.push(context,MaterialPageRoute(builder:(_)=>group
       ? GroupScreen(groupId:'${m['id']}',name:'${m['name']}')
       : DmScreen(userId:'${m['id']}',name:'${m['name']}',
           publicKey:m['publicKey'] as String?,
           avatar:ApiClient.instance.userMedia(m,'avatar'),online:m['online']==true,
-          verified:hasVerifiedBadge(m),pinkBadge:isPinkBadge('${m['name']}')))),
+          verified:hasVerifiedBadge(m),pinkBadge:isPinkBadge('${m['name']}'))));
+      if(mounted) load(silent:true);
+    },
     onLongPress:group?null:()=>showActionSheet(context,[
       (ExpoIcons.copy,'Copy name',()=>copyText(context,'${m['name']}')),
       (ExpoIcons.block,'Block',() async {

@@ -239,7 +239,8 @@ class MsBottomNav extends StatelessWidget {
   @override Widget build(BuildContext c) {
     // Expo Ionicons exactly as approved: home-outline, school
     // (building), book-outline for Class, chatbubble-ellipses
-    // with red dot for Chats, person-circle-outline for Profile.
+    // for Chats with the unread number (never a plain dot,
+    // Zenas 2026-12-27), person-circle-outline for Profile.
     const items=[(ExpoIcons.home_outlined,ExpoIcons.home,'Home'),
       (ExpoIcons.school_building_outline,ExpoIcons.school_building,'School'),
       (ExpoIcons.menu_book_outlined,ExpoIcons.menu_book,'Class'),
@@ -266,10 +267,21 @@ class MsBottomNav extends StatelessWidget {
               child:Stack(clipBehavior:Clip.none,children:[
                 Icon(selected==i?items[i].$2:items[i].$1,size:22,
                   color:selected==i?ink:const Color(0xFF444444)),
-                if(i==3) Positioned(right:-3,top:-2,child:Container(
-                  width:7,height:7,decoration:BoxDecoration(
-                    color:MsColors.red,shape:BoxShape.circle,
-                    border:Border.all(color:Colors.white,width:1.4)))),
+                if(i==3) ValueListenableBuilder<int>(
+                  valueListenable:chatsUnread,
+                  builder:(_,count,__)=>count<=0
+                    ? const SizedBox.shrink()
+                    : Positioned(right:-9,top:-5,child:Container(
+                        constraints:const BoxConstraints(minWidth:17),
+                        padding:const EdgeInsets.symmetric(horizontal:4,vertical:1),
+                        decoration:BoxDecoration(color:MsColors.red,
+                          borderRadius:BorderRadius.circular(9),
+                          border:Border.all(color:Colors.white,width:1.4)),
+                        child:Text(count>99?'99+':'$count',
+                          textAlign:TextAlign.center,
+                          style:const TextStyle(color:Colors.white,
+                            fontSize:9.5,fontWeight:FontWeight.w900,
+                            height:1.15)))),
               ])),
             const SizedBox(height:1),
             Text(items[i].$3,style:TextStyle(fontSize:10.5,

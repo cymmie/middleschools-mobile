@@ -59,3 +59,18 @@ ringing already works and is untouched except shared FCM plumbing.
   message, heads-up sound, tap routing from killed state, and
   no duplicate alert on PWA + mobile for the same event. CI and
   source tests are not phone proof.
+
+## Add-on approved same round: chat realtime + unread number
+- Zenas 2026-12-27 19:16 Lagos: refreshing in the chat section
+  to know there is a message; bottom Chats icon must show the
+  number of texts, not a dot.
+- Chats list now syncs silently with no manual refresh: text
+  push event, opening the Chats tab, returning to the app, and
+  a 12-second silent sync only while the app is in front
+  (nothing polls in the background, Lite rule). Returning from
+  a conversation reloads the list so read state clears at once.
+- Bottom navigation Chats badge is the total unread number
+  (DM + group, 99+ cap), hidden at zero, updated on every sync
+  from cache and server. The fixed red dot is gone.
+- `test/chats_unread_test.dart`: total sums both key spellings;
+  bottom nav shows 7, then 99+, then nothing at zero.

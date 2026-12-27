@@ -5,6 +5,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 0 Home, 1 School, 2 Class, 3 Chats, 4 Profile (Friends is inside
 /// Profile, never a bottom tab).
 final shellTab = ValueNotifier<int>(0);
+/// Total unread texts (DM + group) for the bottom Chats badge.
+/// Zenas 2026-12-27: number of texts there, never a plain dot.
+/// Updated by ChatsScreen on every silent sync / push event.
+final chatsUnread = ValueNotifier<int>(0);
+/// Sum unread/unreadCount across chat-list rows (dm + groups).
+int msChatsUnreadTotal(Iterable<dynamic> dm, Iterable<dynamic> groups) {
+  var total = 0;
+  for (final raw in [...dm, ...groups]) {
+    if (raw is Map) {
+      final v = raw['unread'] ?? raw['unreadCount'] ?? 0;
+      total += v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+    }
+  }
+  return total < 0 ? 0 : total;
+}
 class MsColors {
   static const black = Color(0xFF0B0B0B);
   static const white = Colors.white;
