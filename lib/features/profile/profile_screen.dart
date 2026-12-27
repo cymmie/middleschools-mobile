@@ -286,8 +286,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
                 ]))),
           ],
-        ])),
-        const SizedBox(height:16),
+        ]),
+        const SizedBox(height:22),
         Column(
           crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[
