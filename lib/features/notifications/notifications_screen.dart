@@ -3,6 +3,88 @@ import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../chats/chats_screen.dart';
+import '../giveaway/giveaway_screen.dart';
+import '../menu/menu_screens.dart';
+import '../post/post_card.dart';
+import '../profile/profile_screen.dart';
+
+/// Correction 9: where a tapped notification goes. Friend
+/// requests open the student's profile, calls open that chat
+/// conversation, likes/comments/mentions open the post, badge
+/// opens Premium, giveaway/event/club open their sections.
+String notificationDestination(String kind,{String? postId,
+    String? actorId}) {
+  final k=kind.toLowerCase();
+  if(k.contains('friend')) return 'profile';
+  if(k.contains('call')) return 'chat';
+  if(k.contains('badge')||k.contains('premium')) return 'premium';
+  if(k.contains('giveaway')) return 'giveaway';
+  if(k.contains('event')) return 'events';
+  if(k.contains('club')) return 'clubs';
+  if((k.contains('like')||k.contains('reaction')||
+      k.contains('comment')||k.contains('mention')) &&
+      (postId??'').isNotEmpty) return 'post';
+  if((postId??'').isNotEmpty) return 'post';
+  if((actorId??'').isNotEmpty) return 'profile';
+  return 'none';
+}
+
+/// Real notification settings, opened from the gear on the
+/// Notifications screen. Every switch persists on the phone and
+/// gates push display through AppSettings.allowsNotification.
+class NotificationSettingsScreen extends StatefulWidget {
+  const NotificationSettingsScreen({super.key});
+  @override State<NotificationSettingsScreen> createState()=>
+    _NotificationSettingsScreenState();
+}
+class _NotificationSettingsScreenState
+    extends State<NotificationSettingsScreen> {
+  final settings=AppSettings.instance;
+  Widget toggle(String title,String sub,bool value,
+      void Function(bool) set)=>ListTile(
+    title:Text(title,style:const TextStyle(
+      fontWeight:FontWeight.w900,fontSize:14.5)),
+    subtitle:Text(sub,style:const TextStyle(
+      color:MsColors.muted,fontSize:12)),
+    trailing:Switch(value:value,activeThumbColor:Colors.white,
+      activeTrackColor:MsColors.green,
+      inactiveTrackColor:const Color(0xFFE3E3E0),
+      inactiveThumbColor:Colors.white,
+      onChanged:(v) async { set(v); await settings.save();
+        if(mounted) setState((){}); }));
+  @override Widget build(BuildContext c)=>Scaffold(
+    appBar:AppBar(
+      leading:IconButton(icon:const Icon(
+          ExpoIcons.arrow_back_ios_new,size:18),
+        onPressed:()=>Navigator.maybePop(c)),
+      title:const Text('Notification settings',
+        style:TextStyle(fontWeight:FontWeight.w900,fontSize:20))),
+    body:ListView(padding:const EdgeInsets.fromLTRB(14,8,14,16),
+      children:[
+      MsCard(padding:EdgeInsets.zero,child:Column(children:[
+        toggle('Notifications','Allow MiddleSchools notifications',
+          settings.notifications,(v)=>settings.notifications=v),
+        const Divider(height:1,indent:16,endIndent:16),
+        toggle('Messages','New chat messages',
+          settings.notifyMessages,(v)=>settings.notifyMessages=v),
+        const Divider(height:1,indent:16,endIndent:16),
+        toggle('Calls','Incoming voice and video calls',
+          settings.notifyCalls,(v)=>settings.notifyCalls=v),
+        const Divider(height:1,indent:16,endIndent:16),
+        toggle('Friend requests','Requests and accepted friends',
+          settings.notifyFriendRequests,
+          (v)=>settings.notifyFriendRequests=v),
+        const Divider(height:1,indent:16,endIndent:16),
+        toggle('Likes and comments','Likes, comments and mentions',
+          settings.notifyLikesComments,
+          (v)=>settings.notifyLikesComments=v),
+        const Divider(height:1,indent:16,endIndent:16),
+        toggle('School','Events, announcements and giveaway',
+          settings.notifySchool,(v)=>settings.notifySchool=v),
+      ])),
+    ]));
+}
 
 /// Approved Notifications UI, unchanged: logo header, filter chips
 /// All Likes Comments Friends School, pale yellow unread cards with
@@ -44,9 +126,44 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if(k.contains('like')||k.contains('reaction')) return (ExpoIcons.favorite,MsColors.red);
     if(k.contains('comment')) return (ExpoIcons.mode_comment,MsColors.green);
     if(k.contains('friend')) return (ExpoIcons.person_add,MsColors.green);
+    if(k.contains('call')) return (ExpoIcons.call_rounded,MsColors.green);
     if(k.contains('badge')||k.contains('premium')) return (ExpoIcons.workspace_premium,MsColors.yellow);
     if(k.contains('assignment')) return (ExpoIcons.description,MsColors.red);
     return (ExpoIcons.campaign,MsColors.yellow);
+  }
+  void open(Map<String,dynamic> n,Map<String,dynamic> actor) {
+    final dest=notificationDestination('${n['kind'] ?? ''}',
+      postId:'${n['postId'] ?? n['post_id'] ?? ''}',
+      actorId:'${actor['id'] ?? ''}');
+    switch(dest){
+      case 'profile': openUserProfile(context,actor); break;
+      case 'chat':
+        Navigator.push(context,MaterialPageRoute(builder:(_)=>
+          DmScreen(userId:'${actor['id']}',
+            name:'${actor['name'] ?? 'Student'}',
+            avatar:'${actor['avatar'] ?? ''}',
+            verified:hasVerifiedBadge(actor),
+            pinkBadge:isPinkBadge('${actor['name'] ?? ''}'))));
+        break;
+      case 'post':
+        Navigator.push(context,MaterialPageRoute(builder:(_)=>
+          CommentsScreen(
+            postId:'${n['postId'] ?? n['post_id']}')));
+        break;
+      case 'premium':
+        Navigator.push(context,MaterialPageRoute(builder:(_)=>
+          const PremiumScreen())); break;
+      case 'giveaway':
+        Navigator.push(context,MaterialPageRoute(builder:(_)=>
+          const GiveawayScreen())); break;
+      case 'events':
+        Navigator.push(context,MaterialPageRoute(builder:(_)=>
+          const EventsScreen())); break;
+      case 'clubs':
+        Navigator.push(context,MaterialPageRoute(builder:(_)=>
+          const ClubsScreen())); break;
+      default: break;
+    }
   }
   Future<void> respond(Map<String,dynamic> n,bool accept) async {
     final actor=n['actor'] is Map?Map<String,dynamic>.from(n['actor'] as Map):{};
@@ -80,7 +197,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           const SizedBox(width:8),
           Stack(children:[
             MsIconButton(icon:ExpoIcons.settings_outlined,
-              onTap:()=>snack(c,'Notification settings are in Settings.')),
+              onTap:()=>Navigator.push(c,MaterialPageRoute(
+                builder:(_)=>const NotificationSettingsScreen()))),
             Positioned(right:6,top:6,child:Container(width:7,height:7,
               decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
                 border:Border.all(color:Colors.white,width:1.5)))),
@@ -133,14 +251,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 final actionable=n['actionable']==true;
                 final thumb='${n['image'] ?? n['postImage'] ?? n['thumbnail'] ?? ''}';
                 final bodyText='${n['text'] ?? n['message'] ?? kind}';
-                return Container(
+                return InkWell(onTap:()=>open(n,actor),
+                  borderRadius:BorderRadius.circular(16),
+                  child:Container(
                   padding:const EdgeInsets.all(11),
                   decoration:msCardDecoration(c,radius:16,
                     color:unread?const Color(0xFFFFF3D6):null),
                   child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                     Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
                       Stack(children:[
-                        MsAvatar(name:name,imageUrl:'${actor['avatar'] ?? ''}',radius:24),
+                        InkWell(onTap:()=>openUserProfile(c,actor),
+                          customBorder:const CircleBorder(),
+                          child:MsAvatar(name:name,imageUrl:'${actor['avatar'] ?? ''}',radius:24)),
                         Positioned(right:0,bottom:0,child:Container(
                           width:21,height:21,
                           decoration:BoxDecoration(color:badge.$2,shape:BoxShape.circle,
@@ -150,7 +272,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       ]),
                       const SizedBox(width:10),
                       Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                        SelectableText.rich(TextSpan(children:[
+                        Text.rich(TextSpan(children:[
                           if(bodyText.startsWith(name)) ...[
                             TextSpan(text:name,style:const TextStyle(
                               fontSize:14.5,height:1.25,fontWeight:FontWeight.w900)),
@@ -199,7 +321,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               padding:const EdgeInsets.symmetric(vertical:9),
                               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(999))),
                             onPressed:()=>respond(n,true),
-                            child:const Text('Accept',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5))))),
+                            child:const Text('Confirm',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5))))),
                         const SizedBox(width:10),
                         Expanded(child:OutlinedButton(
                           style:OutlinedButton.styleFrom(foregroundColor:MsColors.black,
@@ -208,9 +330,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             side:const BorderSide(color:MsColors.line),
                             shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(999))),
                           onPressed:()=>respond(n,false),
-                          child:const Text('Decline',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)))),
+                          child:const Text('Remove',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)))),
                       ])),
-                  ]));
+                  ])));
               }),const SizedBox(height:9)],
               const SizedBox(height:6),
               const Center(child:Text("You're all caught up",

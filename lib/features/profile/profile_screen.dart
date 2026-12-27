@@ -11,6 +11,18 @@ import '../create_post/create_post_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+/// Correction 10: tapping a student's avatar or name anywhere
+/// (Home, School, Class, comments, chat, notifications) opens
+/// that student's profile, exactly like the PWA.
+void openUserProfile(BuildContext context, Map<String,dynamic> user) {
+  final id='${user['id'] ?? user['uid'] ?? user['user_id'] ?? ''}';
+  final name='${user['name'] ?? ''}';
+  if(id.isEmpty && name.isEmpty) return;
+  Navigator.push(context,MaterialPageRoute(builder:(_)=>
+    UserProfileScreen(user:user,userId:id.isEmpty?null:id,
+      name:name.isEmpty?null:name)));
+}
+
 /// Profile tab. Friends live inside Profile. Side menu button is
 /// provided by the host shell only on this tab.
 class ProfileScreen extends StatefulWidget {

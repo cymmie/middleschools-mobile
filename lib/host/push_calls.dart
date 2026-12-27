@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../features/calls/call_screen.dart';
 import 'api_client.dart';
+import 'theme.dart';
 
 /// Native push + ringing. FCM uses the public Firebase config only;
 /// the service account stays in Cloudflare. If Firebase Android app
@@ -35,13 +36,16 @@ class PushCalls {
         final d=m.data;
         events.add(Map<String,dynamic>.from(d));
         showNotification(m.notification?.title??'MiddleSchools',
-          m.notification?.body??d['body']??'New message');
+          m.notification?.body??d['body']??'New message',
+          kind:'${d['kind'] ?? 'message'}');
       });
       FirebaseMessaging.onMessageOpenedApp.listen((m)=>
         events.add(Map<String,dynamic>.from(m.data)));
     }catch(_){ /* FCM Android config pending; poll fallback below. */ }
   }
-  static Future<void> showNotification(String title,String body) async {
+  static Future<void> showNotification(String title,String body,
+      {String kind='message'}) async {
+    if(!AppSettings.instance.allowsNotification(kind)) return;
     try{ await _local.show(title.hashCode,title,body,const NotificationDetails(
       android:AndroidNotificationDetails('middleschools','MiddleSchools',
         importance:Importance.max,priority:Priority.high,
@@ -60,7 +64,7 @@ class PushCalls {
         if(call is Map && '${call['meetingId']}'!=_ringingId){
           _ringingId='${call['meetingId']}';
           await showNotification('${call['callerName'] ?? 'MiddleSchools'} is calling',
-            '${call['text'] ?? 'Incoming premium call'}');
+            '${call['text'] ?? 'Incoming premium call'}',kind:'call');
           if(context.mounted){
             await Navigator.push(context,MaterialPageRoute(builder:(_)=>CallScreen(
               peerName:'${call['callerName'] ?? 'Premium call'}',

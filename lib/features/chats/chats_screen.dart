@@ -15,6 +15,7 @@ import '../../host/cache_sync.dart';
 import '../menu/menu_screens.dart';
 import '../calls/call_screen.dart';
 import '../friends/friends_screen.dart';
+import '../profile/profile_screen.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image_picker/image_picker.dart';
@@ -1321,9 +1322,15 @@ class _DmScreenState extends State<DmScreen> {
               constraints:const BoxConstraints(minWidth:36,minHeight:36),
               padding:EdgeInsets.zero,
               onPressed:()=>Navigator.maybePop(c)),
-            MsAvatar(name:widget.name,imageUrl:widget.avatar,radius:19,online:peerOnline),
+            InkWell(onTap:()=>openUserProfile(c,{'id':widget.userId,
+                'name':widget.name,'avatar':widget.avatar}),
+              customBorder:const CircleBorder(),
+              child:MsAvatar(name:widget.name,imageUrl:widget.avatar,radius:19,online:peerOnline)),
             const SizedBox(width:10),
-            Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
+            Expanded(child:InkWell(onTap:()=>openUserProfile(c,
+                {'id':widget.userId,'name':widget.name,
+                 'avatar':widget.avatar}),
+              child:Column(mainAxisAlignment:MainAxisAlignment.center,
               crossAxisAlignment:CrossAxisAlignment.start,children:[
                 VerifiedName(name:widget.name,size:15.5,
                   badge:widget.verified||isPinkBadge(widget.name)||widget.name=='Ogunyinka Mercy',
@@ -1335,7 +1342,7 @@ class _DmScreenState extends State<DmScreen> {
                   Text(peerOnline?'online - encrypted':'encrypted',
                     style:const TextStyle(color:MsColors.muted,fontSize:11.5)),
                 ]),
-              ])),
+              ]))),
             IconButton(icon:const Icon(ExpoIcons.call_outlined,size:21),
               visualDensity:VisualDensity.compact,
               constraints:const BoxConstraints(minWidth:36,minHeight:36),
@@ -1701,9 +1708,14 @@ class _GroupScreenState extends State<GroupScreen> {
                     boxShadow:const[BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
                   child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
                     if(!own && '${m['senderName'] ?? ''}'.isNotEmpty) ...[
-                      VerifiedName(name:'${m['senderName']}',size:12.5,
-                        badge:hasVerifiedBadge({...m,'name':'${m['senderName']}'}),
-                        pink:isPinkBadge('${m['senderName']}')),
+                      InkWell(onTap:()=>openUserProfile(c,{
+                          'id':m['senderId'] ?? m['sender_id'] ??
+                            m['user_id'] ?? m['uid'],
+                          'name':'${m['senderName']}',
+                          'avatar':m['senderAvatar'] ?? m['avatar']}),
+                        child:VerifiedName(name:'${m['senderName']}',size:12.5,
+                          badge:hasVerifiedBadge({...m,'name':'${m['senderName']}'}),
+                          pink:isPinkBadge('${m['senderName']}'))),
                       const SizedBox(height:3)],
                     if(plain==null) Row(mainAxisSize:MainAxisSize.min,children:[
                       Icon(ExpoIcons.schedule,size:15,color:own?Colors.white70:MsColors.muted),

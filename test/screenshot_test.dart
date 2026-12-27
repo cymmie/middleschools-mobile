@@ -175,6 +175,8 @@ Map<String, dynamic> _fakePayload(String path) {
       return {'notifications': [
         note('friend_request', 'Aisha Bello sent you a friend request',
             'Aisha Bello', actionable: true, mins: 8),
+        note('call', 'Zenas Ayansipe is voice calling you',
+            'Zenas Ayansipe', mins: 20),
         note('like', 'Mercy Ogunyinka liked your post', 'Mercy Ogunyinka',
             mins: 32),
         note('comment', 'Nathan Adeyemi commented on your post',
@@ -571,6 +573,7 @@ void main() {
     'promote': const PromoteScreen(postId:'evidence1'),
     'events': const EventsScreen(),
     'notifications': const NotificationsScreen(),
+    'notification-settings': const NotificationSettingsScreen(),
     'giveaway': const GiveawayScreen(),
     'settings': SettingsScreen(onSignedOut:(){}),
     'storage': StorageDataScreen(cacheBytes:4550000000,fmt:(b)=>'4.55 GB',onClear:()async{},onBackup:()async{}),

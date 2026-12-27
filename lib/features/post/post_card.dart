@@ -270,12 +270,15 @@ class _PostCardState extends State<PostCard> {
           child:Padding(padding:EdgeInsets.fromLTRB(14,11,14,scoped?2:4),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[
-                MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}',radius:18),
+                InkWell(onTap:()=>openUserProfile(c,a),
+                  customBorder:const CircleBorder(),
+                  child:MsAvatar(name:name,imageUrl:'${a['avatar'] ?? ''}',radius:18)),
                 const SizedBox(width:9),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  VerifiedName(name:name,size:14.5,
-                    badge:hasVerifiedBadge({...a,'name':name}),
-                    pink:isPinkBadge(name)),
+                  InkWell(onTap:()=>openUserProfile(c,a),
+                    child:VerifiedName(name:name,size:14.5,
+                      badge:hasVerifiedBadge({...a,'name':name}),
+                      pink:isPinkBadge(name))),
                   if(meta.isNotEmpty) Padding(padding:const EdgeInsets.only(top:1),
                     child:Text(meta,maxLines:1,overflow:TextOverflow.ellipsis,
                       style:const TextStyle(color:MsColors.muted,fontSize:11.5,
@@ -486,7 +489,13 @@ class _CommentsScreenState extends State<CommentsScreen> {
               final likes=m['likes'] ?? m['like_count'] ?? 0;
               return Padding(padding:const EdgeInsets.only(bottom:12),child:Row(
                 crossAxisAlignment:CrossAxisAlignment.start,children:[
-                MsAvatar(name:name,imageUrl:'${author['avatar'] ?? m['avatar'] ?? ''}',radius:17),
+                InkWell(onTap:()=>openUserProfile(c,{
+                    ...author,
+                    'id':author['id'] ?? m['user_id'] ?? m['uid'],
+                    'name':name,
+                    'avatar':author['avatar'] ?? m['avatar']}),
+                  customBorder:const CircleBorder(),
+                  child:MsAvatar(name:name,imageUrl:'${author['avatar'] ?? m['avatar'] ?? ''}',radius:17)),
                 const SizedBox(width:8),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
@@ -495,9 +504,14 @@ class _CommentsScreenState extends State<CommentsScreen> {
                       borderRadius:BorderRadius.circular(14)),
                     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                       Row(children:[
-                        Flexible(child:VerifiedName(name:name,size:12.5,
-                          badge:hasVerifiedBadge({...author,'name':name}),
-                          pink:isPinkBadge(name))),
+                        Flexible(child:InkWell(onTap:()=>openUserProfile(c,{
+                            ...author,
+                            'id':author['id'] ?? m['user_id'] ?? m['uid'],
+                            'name':name,
+                            'avatar':author['avatar'] ?? m['avatar']}),
+                          child:VerifiedName(name:name,size:12.5,
+                            badge:hasVerifiedBadge({...author,'name':name}),
+                            pink:isPinkBadge(name)))),
                         const SizedBox(width:7),
                         Text(timeAgo(m['created_at'] ?? m['createdAt']),
                           style:const TextStyle(color:MsColors.muted,fontSize:10.5,

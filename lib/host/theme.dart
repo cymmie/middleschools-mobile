@@ -79,6 +79,28 @@ class AppSettings extends ChangeNotifier {
   String autoDownload = 'wifi'; // wifi | mobile | never
   bool saveToGallery = true;
   bool notifications = true;
+  bool notifyMessages = true;
+  bool notifyCalls = true;
+  bool notifyFriendRequests = true;
+  bool notifyLikesComments = true;
+  bool notifySchool = true;
+  /// Real gate used by push display: master switch plus the
+  /// per-kind switch the student set in Notification settings.
+  bool allowsNotification(String kind) {
+    if (!notifications) return false;
+    final k = kind.toLowerCase();
+    if (k.contains('call')) return notifyCalls;
+    if (k.contains('friend')) return notifyFriendRequests;
+    if (k.contains('like') || k.contains('reaction') ||
+        k.contains('comment') || k.contains('mention')) {
+      return notifyLikesComments;
+    }
+    if (k.contains('school') || k.contains('event') ||
+        k.contains('announce') || k.contains('assignment') ||
+        k.contains('badge') || k.contains('giveaway') ||
+        k.contains('club')) return notifySchool;
+    return notifyMessages;
+  }
   ThemeMode get themeMode => themeChoice == 'dark' ? ThemeMode.dark
       : themeChoice == 'light' ? ThemeMode.light : ThemeMode.system;
   Future<void> restore() async {
@@ -89,6 +111,11 @@ class AppSettings extends ChangeNotifier {
     autoDownload = p.getString('auto_download') ?? 'wifi';
     saveToGallery = p.getBool('save_to_gallery') ?? true;
     notifications = p.getBool('notifications') ?? true;
+    notifyMessages = p.getBool('notify_messages') ?? true;
+    notifyCalls = p.getBool('notify_calls') ?? true;
+    notifyFriendRequests = p.getBool('notify_friend_requests') ?? true;
+    notifyLikesComments = p.getBool('notify_likes_comments') ?? true;
+    notifySchool = p.getBool('notify_school') ?? true;
     notifyListeners();
   }
   Future<void> cycleTheme() async {
@@ -104,6 +131,11 @@ class AppSettings extends ChangeNotifier {
     await p.setString('auto_download', autoDownload);
     await p.setBool('save_to_gallery', saveToGallery);
     await p.setBool('notifications', notifications);
+    await p.setBool('notify_messages', notifyMessages);
+    await p.setBool('notify_calls', notifyCalls);
+    await p.setBool('notify_friend_requests', notifyFriendRequests);
+    await p.setBool('notify_likes_comments', notifyLikesComments);
+    await p.setBool('notify_school', notifySchool);
     notifyListeners();
   }
 }
