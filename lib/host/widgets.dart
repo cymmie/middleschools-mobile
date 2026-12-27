@@ -282,9 +282,9 @@ class MsIconButton extends StatelessWidget {
 /// as a blank Image.network.
 enum MsMediaKind { none, image, video }
 MsMediaKind msMediaKind(String? url) {
-  final u=(url ?? '').trim();
+  final u=(url ?? '').trim().split('?').first.split('#').first;
   if(u.isEmpty || u=='null') return MsMediaKind.none;
-  if(RegExp(r'\.(mp4|webm|mov)(\?|#|$)',caseSensitive:false).hasMatch(u)) {
+  if(RegExp(r'\.(mp4|webm|mov)$',caseSensitive:false).hasMatch(u)) {
     return MsMediaKind.video;
   }
   return MsMediaKind.image;
