@@ -24,6 +24,7 @@ KeyService _ksWithTestKey() {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  plainProtocolTests();
 
   test('text payload matches PWA shape and round-trips', () {
     final sent = textPayload('Hello class');
@@ -172,5 +173,69 @@ void main() {
     expect(enc.cipher.length, plain.length + 16); // GCM tag appended
     expect(base64Decode(enc.iv).length, 12); // standard base64 IV
     expect(await ks.decryptMediaBytes(key, enc.cipher, enc.iv), plain);
+  });
+}
+
+// v0.3.17 plain migration: new DM/group payloads travel readable,
+// old encrypted rows still route to archived-key decrypt.
+void plainProtocolTests() {
+  test('plain DM/group bodies carry payload JSON, no ciphertext', () {
+    final payload = textPayload('hello', reply: (name: 'Mercy', text: 'hi'));
+    final dm = plainDmBody('u2', payload);
+    expect(dm['to'], 'u2');
+    expect(dm['plain'], payload);
+    expect(dm['plainText'], payload);
+    expect(dm['encrypted'], false);
+    expect(dm.containsKey('ciphertext'), isFalse);
+    expect(dm.containsKey('iv'), isFalse);
+    final group = plainGroupBody(stickerPayload('books', forwarded: 1));
+    expect(jsonDecode(group['plain'] as String),
+        {'kind': 'sticker', 'sticker': 'books', 'forwarded': 1});
+    expect(group['encrypted'], false);
+  });
+
+  test('plain media payload has url and no iv', () {
+    final voice = mediaPayload(
+        kind: 'audio',
+        mediaKey: 'uploads/u1/chat-a.m4a',
+        url: '/media/uploads/u1/chat-a.m4a',
+        mime: 'audio/mp4',
+        duration: 4.24,
+        caption: 'listen');
+    final decoded = jsonDecode(voice) as Map;
+    expect(decoded.containsKey('iv'), isFalse);
+    expect(decoded['url'], '/media/uploads/u1/chat-a.m4a');
+    final p = parseChatPayload(voice);
+    expect(p.isPlainMedia, isTrue);
+    expect(p.isEncryptedMedia, isFalse);
+    expect(p.mediaUrl, '/media/uploads/u1/chat-a.m4a');
+    expect(p.duration, 4.2);
+    final image = parseChatPayload(mediaPayload(
+        kind: 'image', mediaKey: 'uploads/u1/chat-b.jpg',
+        mime: 'image/jpeg'));
+    expect(image.isPlainMedia, isTrue);
+    expect(image.mediaUrl, '/media/uploads/u1/chat-b.jpg');
+  });
+
+  test('plainFromServer accepts every plain shape, rejects old rows', () {
+    const payload = '{"kind":"text","text":"hi"}';
+    expect(plainFromServer({'plain': payload}), payload);
+    expect(plainFromServer({'plainText': payload}), payload);
+    expect(plainFromServer({'plain_text': payload}), payload);
+    expect(plainFromServer({'payload': payload}), payload);
+    expect(plainFromServer({'payload': {'kind': 'text', 'text': 'hi'}}),
+        payload);
+    expect(
+        plainFromServer(
+            {'ciphertext': payload, 'iv': 'plain', 'encrypted': false}),
+        payload);
+    expect(plainFromServer({'ciphertext': payload, 'iv': ''}), payload);
+    // Old encrypted row: base64 ciphertext + iv, no plain field.
+    final old = {'ciphertext': 'dA5F4UAWMCm8faX1mwG3gz', 'iv': 'AQIDBAUGBwgJCgsM'};
+    expect(plainFromServer(old), isNull);
+    expect(isOldEncrypted(old), isTrue);
+    expect(isOldEncrypted({'plain': payload, 'encrypted': false}), isFalse);
+    expect(isOldEncrypted({'deleted': true, 'ciphertext': '', 'iv': ''}),
+        isFalse);
   });
 }

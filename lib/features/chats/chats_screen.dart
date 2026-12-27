@@ -29,14 +29,19 @@ import 'package:http/http.dart' as http;
 
 
 /// Chat payloads match the PWA exactly (app.js/app2.js sendPayload,
-/// sendChatImage, toggleRecord, messageBubble). The encrypted
-/// message text is JSON: {kind:'text',text}, {kind:'sticker',
-/// sticker:id}, and for media {kind:'image'|'audio'|'video',
-/// mediaKey, iv, mime} where the media bytes themselves are
-/// AES-GCM encrypted with the chat key and uploaded raw to
-/// /api/upload-encrypted. Voice adds duration (and PWA peaks).
-/// Old mobile MS_MEDIA:/MS_STICKER: markers still render, but are
-/// never sent any more, so the PWA no longer shows them raw.
+/// sendChatImage, toggleRecord, messageBubble): JSON {kind:'text',
+/// text}, {kind:'sticker',sticker:id}, media {kind:'image'|'audio'|
+/// 'video'|'file',url,mediaKey,mime,...}. Voice adds duration (and
+/// PWA peaks). Reply is embedded reply:{name,text}; forwarded is a
+/// count. Since v0.3.17 new DM/group messages are sent PLAIN (not
+/// encrypted): POST body {plain:<payload JSON string>,
+/// plainText:<same>, encrypted:false} and media bytes upload plain
+/// via /api/upload kind=chat. No chat key, peer public key or group
+/// wrap is needed to send, so a new message is instant. The
+/// end-to-end encrypted label stays on screen as directed. OLD
+/// encrypted rows (ciphertext+iv, media with iv) still decrypt with
+/// the archived keys exactly as before; keys are never touched,
+/// rotated or dropped. See docs/plain-chat-protocol.md.
 const stickerEmojiIds=['beaming','birthday-cake','blowing-kiss','books','cat',
   'clapping','cold','crying','exploding-head','fire','flushed','football',
   'glowing-star','graduation-cap','grinning','handshake','heart-eyes','hot',
@@ -69,15 +74,53 @@ String stickerPayload(String id,{ReplyQuote? reply,int forwarded=0})=>
     if(_replyJson(reply)!=null)'reply':_replyJson(reply),
     if(forwarded>0)'forwarded':forwarded});
 String mediaPayload({required String kind,required String mediaKey,
-    required String iv,required String mime,double? duration,String? name,
-    String? caption,ReplyQuote? reply,int forwarded=0})=>
-  jsonEncode({'kind':kind,'mediaKey':mediaKey,'iv':iv,
+    String iv='',required String mime,double? duration,String? name,
+    String url='',String? caption,ReplyQuote? reply,int forwarded=0})=>
+  jsonEncode({'kind':kind,'mediaKey':mediaKey,
+  if(iv.isNotEmpty)'iv':iv,
+  if(url.isNotEmpty)'url':url,
   'mime':mime,
   if(duration!=null)'duration':(duration*10).round()/10,
   if(name!=null&&name.isNotEmpty)'name':name,
   if(caption!=null&&caption.trim().isNotEmpty)'caption':caption.trim(),
   if(_replyJson(reply)!=null)'reply':_replyJson(reply),
   if(forwarded>0)'forwarded':forwarded});
+/// Canonical plain send bodies (v0.3.17). The payload JSON string
+/// travels readable so the backend can monitor/safeguard students;
+/// encrypted:false marks the row plain. plainText is an alias for
+/// backends that read that name; plain is canonical.
+Map<String,dynamic> plainDmBody(String to,String payload)=>{'to':to,
+  'plain':payload,'plainText':payload,'encrypted':false};
+Map<String,dynamic> plainGroupBody(String payload)=>{'plain':payload,
+  'plainText':payload,'encrypted':false};
+/// Plain payload carried by a server message row, or null when the
+/// row is an OLD encrypted message (ciphertext+iv) that must go
+/// through archived-key decrypt. Accepts every plain shape the
+/// backend may return: plain / plainText / plain_text string,
+/// payload as string or object, text when encrypted is false, and
+/// ciphertext-as-plain when iv is empty/'plain'/'none'.
+String? plainFromServer(Map<String,dynamic> m){
+  for(final k in ['plain','plainText','plain_text']){
+    final v=m[k];
+    if(v is String&&v.isNotEmpty) return v;
+    if(v is Map) return jsonEncode(v);
+  }
+  final payload=m['payload'];
+  if(payload is String&&payload.isNotEmpty) return payload;
+  if(payload is Map) return jsonEncode(payload);
+  final iv='${m['iv'] ?? ''}'.trim().toLowerCase();
+  final ct=m['ciphertext'];
+  if(ct is String&&ct.isNotEmpty&&
+      (iv.isEmpty||iv=='plain'||iv=='none'||m['encrypted']==false))
+    return ct;
+  if(m['encrypted']==false&&m['text'] is String&&
+      (m['text'] as String).isNotEmpty) return m['text'] as String;
+  return null;
+}
+/// True for an old encrypted row still needing archived-key decrypt.
+bool isOldEncrypted(Map<String,dynamic> m)=>
+  plainFromServer(m)==null&&'${m['ciphertext'] ?? ''}'.isNotEmpty&&
+  '${m['iv'] ?? ''}'.isNotEmpty;
 /// WhatsApp-style forwarded label for a bubble.
 String forwardedLabel(int count)=>count<=0?''
   :count>=5?'Forwarded many times':'Forwarded';
@@ -86,6 +129,7 @@ class ChatPayload {
   final String kind; // text|sticker|image|audio|video|file|unavailable|legacy-media|legacy-sticker
   final String text; final String stickerId; final String mediaKey;
   final String iv; final String mime; final double? duration;
+  final String url;
   final List<double> peaks; final String name; final String caption;
   final String legacyUrl; final String legacyKind;
   final String replyName; final String replyText; final String raw;
@@ -94,10 +138,16 @@ class ChatPayload {
     this.stickerId='',this.mediaKey='',this.iv='',this.mime='',
     this.duration,this.peaks=const[],this.name='',this.caption='',
     this.legacyUrl='',this.legacyKind='',this.replyName='',this.replyText='',
-    this.forwarded=0});
-  bool get isEncryptedMedia=>
-    (kind=='image'||kind=='audio'||kind=='video'||kind=='file')&&
-    mediaKey.isNotEmpty&&iv.isNotEmpty;
+    this.url='',this.forwarded=0});
+  bool get isMediaKind=>
+    kind=='image'||kind=='audio'||kind=='video'||kind=='file';
+  /// Old media: bytes AES-GCM encrypted, iv present. Decrypt only.
+  bool get isEncryptedMedia=>isMediaKind&&mediaKey.isNotEmpty&&iv.isNotEmpty;
+  /// New plain media: readable bytes at url (or /media/<mediaKey>).
+  bool get isPlainMedia=>isMediaKind&&iv.isEmpty&&
+    (url.isNotEmpty||mediaKey.isNotEmpty);
+  String get mediaUrl=>url.isNotEmpty?url
+    :mediaKey.isNotEmpty?'/media/$mediaKey':'';
 }
 ChatPayload parseChatPayload(String plain){
   if(plain.startsWith('MS_STICKER:')){
@@ -125,7 +175,8 @@ ChatPayload parseChatPayload(String plain){
         : const <String,dynamic>{};
       ChatPayload make(String kind)=>ChatPayload(kind:kind,raw:plain,
         text:'${m['text'] ?? ''}',stickerId:'${m['sticker'] ?? ''}',
-        mediaKey:'${m['mediaKey'] ?? ''}',iv:'${m['iv'] ?? ''}',
+        mediaKey:'${m['mediaKey'] ?? m['key'] ?? ''}',iv:'${m['iv'] ?? ''}',
+        url:'${m['url'] ?? m['mediaUrl'] ?? ''}',
         mime:'${m['mime'] ?? ''}',
         duration:m['duration'] is num?(m['duration'] as num).toDouble():null,
         peaks:((m['peaks'] as List?)??[]).whereType<num>()
@@ -219,7 +270,7 @@ Future<PickedMedia?> pickChatMedia(BuildContext c) async {
         crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('Attach',style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
         const SizedBox(height:4),
-        const Text('Picture, video or file. It travels inside the encrypted message.',
+        const Text('Picture, video or file. It travels inside the message.',
           style:TextStyle(color:MsColors.muted,fontSize:12)),
         const SizedBox(height:12),
         Row(children:[
@@ -272,31 +323,43 @@ String mediaMarker(Map<String,dynamic> up,PickedMedia m,{String caption=''}){
   return 'MS_MEDIA:${jsonEncode({'url':url,'kind':m.kind,'mime':m.mime,
     if(caption.trim().isNotEmpty)'caption':caption.trim()})}';
 }
-/// Encrypt picked media with the chat key and upload the cipher
-/// bytes raw to /api/upload-encrypted, exactly like the PWA
-/// (sendChatImage/toggleRecord). Returns the payload JSON string
-/// to encrypt as the message text. Voice mime is audio/mp4.
-Future<String> uploadEncryptedChatMedia(SecretKey key,PickedMedia m,
+/// Upload picked media PLAIN (v0.3.17): image/video/voice go
+/// through /api/upload kind=chat (returns key+url, readable bytes
+/// in R2 so safeguarding can review them). Generic files are not
+/// accepted by /api/upload yet, so their plain bytes go raw to the
+/// legacy raw-upload endpoint, which stores them readable under
+/// the returned key; the payload carries url=/media/<key> and no
+/// iv either way. Returns the plain payload JSON string to send.
+Future<String> uploadPlainChatMedia(PickedMedia m,
     {String caption='',ReplyQuote? reply,int forwarded=0}) async {
   final bytes=await File(m.path).readAsBytes();
   if(bytes.length>5900000)
     throw Exception('That file is too big to send in chat (about 6MB max).');
-  final enc=await KeyService.instance.encryptMediaBytes(key,bytes);
-  final res=await http.post(
-    Uri.parse('${ApiClient.base}/api/upload-encrypted'),
-    headers:{'Content-Type':'application/octet-stream',
-      if(ApiClient.instance.signedIn)'Cookie':ApiClient.instance.cookie!},
-    body:enc.cipher).timeout(const Duration(seconds:60));
-  dynamic data;
-  try{ data=jsonDecode(res.body); }catch(_){ data={}; }
-  if(res.statusCode<200||res.statusCode>=300)
-    throw Exception(data is Map&&data['error']!=null
-      ? '${data['error']}' : 'Upload failed (${res.statusCode}).');
-  final mediaKey='${(data as Map)['key'] ?? ''}';
-  if(mediaKey.isEmpty) throw Exception('Upload failed.');
   final kind=m.kind=='image'?'image':m.kind=='audio'?'audio'
     :m.kind=='video'?'video':'file';
-  return mediaPayload(kind:kind,mediaKey:mediaKey,iv:enc.iv,mime:m.mime,
+  String mediaKey=''; String url='';
+  if(kind=='file'){
+    final res=await http.post(
+      Uri.parse('${ApiClient.base}/api/upload-encrypted'),
+      headers:{'Content-Type':'application/octet-stream',
+        if(ApiClient.instance.signedIn)'Cookie':ApiClient.instance.cookie!},
+      body:bytes).timeout(const Duration(seconds:60));
+    dynamic data;
+    try{ data=jsonDecode(res.body); }catch(_){ data={}; }
+    if(res.statusCode<200||res.statusCode>=300)
+      throw Exception(data is Map&&data['error']!=null
+        ? '${data['error']}' : 'Upload failed (${res.statusCode}).');
+    mediaKey='${(data as Map)['key'] ?? ''}';
+    if(mediaKey.isEmpty) throw Exception('Upload failed.');
+    url='/media/$mediaKey';
+  }else{
+    final up=await ApiClient.instance.uploadMedia(m.path,'chat',m.mime);
+    mediaKey='${up['key'] ?? ''}';
+    url='${up['url'] ?? ''}';
+    if(url.isEmpty&&mediaKey.isNotEmpty) url='/media/$mediaKey';
+    if(url.isEmpty) throw Exception('Upload failed.');
+  }
+  return mediaPayload(kind:kind,mediaKey:mediaKey,url:url,mime:m.mime,
     duration:m.duration,name:kind=='file'?m.name:null,
     caption:caption,reply:reply,forwarded:forwarded);
 }
@@ -375,13 +438,22 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
           child:Icon(ExpoIcons.emoji_emotions_outlined,size:44)));
       break;
     case 'image':
-      content=_EncryptedImage(payload:p,decryptor:decryptor,own:own);
+      // Plain media (no iv) renders straight from its URL; old
+      // encrypted media still decrypts with archived keys.
+      content=p.isPlainMedia
+        ? _plainImage(c,p,own)
+        : _EncryptedImage(payload:p,decryptor:decryptor,own:own);
       break;
     case 'audio':
-      content=_EncryptedVoice(payload:p,decryptor:decryptor,own:own);
+      content=p.isPlainMedia
+        ? VoiceBubble(url:ApiClient.instance.mediaUrl(p.mediaUrl),
+            own:own,duration:p.duration,peaks:p.peaks)
+        : _EncryptedVoice(payload:p,decryptor:decryptor,own:own);
       break;
     case 'video':
-      content=_EncryptedVideo(payload:p,decryptor:decryptor,own:own);
+      content=p.isPlainMedia
+        ? _PlainVideo(payload:p,own:own)
+        : _EncryptedVideo(payload:p,decryptor:decryptor,own:own);
       break;
     case 'file':
       content=ListTile(contentPadding:EdgeInsets.zero,dense:true,
@@ -392,6 +464,21 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
         subtitle:Text('File - tap to open',
           style:TextStyle(color:own?Colors.white60:MsColors.muted)),
         onTap:() async {
+          if(p.isPlainMedia){
+            final url=ApiClient.instance.mediaUrl(p.mediaUrl);
+            try{
+              final res=await http.get(Uri.parse(url),
+                headers:ApiClient.instance.mediaHeadersFor(url))
+                .timeout(const Duration(seconds:30));
+              if(res.statusCode!=200) throw Exception('file');
+              final f=await _writeTempMedia(p,res.bodyBytes,'bin');
+              await launchUrl(Uri.file(f.path),
+                mode:LaunchMode.externalApplication);
+            }catch(_){
+              if(c.mounted) snack(c,'File could not be opened on this device.');
+            }
+            return;
+          }
           final bytes=decryptor==null?null:await decryptor(p);
           if(bytes==null){ if(c.mounted) snack(c,'File could not be opened on this device.'); return; }
           final f=await _writeTempMedia(p,bytes,'bin');
@@ -480,6 +567,61 @@ Widget _legacyMediaBubble(BuildContext c,ChatPayload p,bool own){
     subtitle:Text(p.legacyKind=='video'?'Video - tap to play':'File - tap to open',
       style:TextStyle(color:own?Colors.white60:MsColors.muted)),
     onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication));
+}
+Widget _plainImage(BuildContext c,ChatPayload p,bool own){
+  final url=ApiClient.instance.mediaUrl(p.mediaUrl);
+  return InkWell(
+    onTap:()=>showMsImageViewer(c,url),
+    borderRadius:BorderRadius.circular(12),
+    child:ClipRRect(borderRadius:BorderRadius.circular(12),
+      child:Image.network(url,
+        headers:ApiClient.instance.mediaHeadersFor(url),
+        width:232,height:190,fit:BoxFit.cover,
+        errorBuilder:(_,__,___)=>SizedBox(width:232,height:190,
+          child:Icon(ExpoIcons.broken_image_outlined,size:34,
+            color:own?Colors.white60:MsColors.muted)))));
+}
+/// Plain (non-encrypted) chat video: streams from its media URL.
+class _PlainVideo extends StatefulWidget {
+  final ChatPayload payload; final bool own;
+  const _PlainVideo({required this.payload,required this.own});
+  @override State<_PlainVideo> createState()=>_PlainVideoState();
+}
+class _PlainVideoState extends State<_PlainVideo> {
+  VideoPlayerController? controller; bool failed=false;
+  @override void initState(){ super.initState(); _resolve(); }
+  Future<void> _resolve() async {
+    final url=ApiClient.instance.mediaUrl(widget.payload.mediaUrl);
+    final ctl=VideoPlayerController.networkUrl(Uri.parse(url),
+      httpHeaders:ApiClient.instance.mediaHeadersFor(url)??{});
+    try{
+      await ctl.initialize();
+      if(!mounted){ await ctl.dispose(); return; }
+      setState(()=>controller=ctl);
+    }catch(_){ await ctl.dispose(); if(mounted) setState(()=>failed=true); }
+  }
+  @override void dispose(){ controller?.dispose(); super.dispose(); }
+  @override Widget build(BuildContext c){
+    final ctl=controller;
+    if(ctl==null)
+      return SizedBox(width:232,height:160,child:Center(child:Icon(
+        failed?ExpoIcons.broken_image_outlined:ExpoIcons.play_circle_outline,
+        size:38,color:widget.own?Colors.white60:MsColors.muted)));
+    final size=ctl.value.size;
+    final ratio=size.height==0?16/9:size.width/size.height;
+    return InkWell(
+      onTap:()=>setState(()=>ctl.value.isPlaying?ctl.pause():ctl.play()),
+      borderRadius:BorderRadius.circular(12),
+      child:ClipRRect(borderRadius:BorderRadius.circular(12),
+        child:SizedBox(width:232,height:232/ratio,child:Stack(
+          alignment:Alignment.center,children:[
+          VideoPlayer(ctl),
+          if(!ctl.value.isPlaying) Container(width:48,height:48,
+            decoration:const BoxDecoration(color:Color(0x99000000),
+              shape:BoxShape.circle),
+            child:const Icon(ExpoIcons.play_arrow,color:Colors.white,size:28)),
+        ]))));
+  }
 }
 class _EncryptedImage extends StatelessWidget {
   final ChatPayload payload; final ChatMediaDecryptor? decryptor; final bool own;
@@ -1203,12 +1345,10 @@ class _ForwardSheetState extends State<ForwardSheet> {
           itemBuilder:(_,i){
             final f=widget.friends[i];
             final id='${f['id']}';
-            final hasKey=f['publicKey']!=null &&
-              '${f['publicKey']}'.isNotEmpty;
             final picked=selected.contains(id);
             return InkWell(
-              onTap:hasKey?()=>setState(()=>
-                picked?selected.remove(id):selected.add(id)):null,
+              onTap:()=>setState(()=>
+                picked?selected.remove(id):selected.add(id)),
               borderRadius:BorderRadius.circular(14),
               child:Padding(padding:const EdgeInsets.symmetric(
                   horizontal:4,vertical:7),
@@ -1223,8 +1363,7 @@ class _ForwardSheetState extends State<ForwardSheet> {
                     VerifiedName(name:'${f['name']}',size:14.5,
                       badge:hasVerifiedBadge(f),
                       pink:isPinkBadge('${f['name']}')),
-                    Text(hasKey?'${f['school'] ?? ''}'
-                        :'Has not opened encrypted chat yet',
+                    Text('${f['school'] ?? ''}',
                       maxLines:1,overflow:TextOverflow.ellipsis,
                       style:const TextStyle(color:MsColors.muted,
                         fontSize:12)),
@@ -1281,20 +1420,26 @@ Future<List<Map<String,dynamic>>?> showForwardSheet(BuildContext c){
       }));
 }
 
-/// Re-encrypt a plain payload to each chosen friend with the
-/// forwarded count raised by one. Encrypted media is decrypted
-/// on this device, written to a temp file and re-uploaded
-/// encrypted under each target chat key, keeping caption,
-/// kind, mime and duration. The quoted reply is not carried,
-/// like WhatsApp. Returns how many friends received it.
+/// Forward PLAIN to each chosen friend with the forwarded count
+/// raised by one (v0.3.17). Plain media forwards by its existing
+/// URL, instantly, no re-upload. OLD encrypted media is decrypted
+/// on this device with archived keys, uploaded plain once, then
+/// forwarded by URL. The quoted reply is not carried, like
+/// WhatsApp. No friend public key is needed any more. Returns how
+/// many friends received it.
 Future<int> forwardPayloadToFriends(ChatPayload p,
     List<Map<String,dynamic>> friends,
     ChatMediaDecryptor? decryptor) async {
   final count=p.forwarded+1;
-  PickedMedia? mediaFile;
-  if(p.isEncryptedMedia||p.kind=='legacy-media'){
-    List<int>? bytes;
-    String kind; String mime; String name;
+  if(p.kind=='unavailable') return 0;
+  final String payload;
+  if(p.isPlainMedia){
+    payload=mediaPayload(kind:p.kind,mediaKey:p.mediaKey,url:p.mediaUrl,
+      mime:p.mime,duration:p.duration,
+      name:p.kind=='file'&&p.name.isNotEmpty?p.name:null,
+      caption:p.caption,forwarded:count);
+  }else if(p.isEncryptedMedia||p.kind=='legacy-media'){
+    List<int>? bytes; String kind; String mime; String name;
     if(p.isEncryptedMedia){
       bytes=decryptor==null?null:await decryptor(p);
       kind=p.kind; mime=p.mime;
@@ -1320,38 +1465,26 @@ Future<int> forwardPayloadToFriends(ChatPayload p,
     final f=File('${dir.path}/fwd_${DateTime.now().microsecondsSinceEpoch}'
       '.${_mediaExt(mime,'bin')}');
     await f.writeAsBytes(bytes,flush:true);
-    mediaFile=(path:f.path,name:name,mime:mime,kind:kind,
-      duration:p.duration);
-  }else if(p.kind=='unavailable'){
-    return 0;
+    try{
+      payload=await uploadPlainChatMedia(
+        (path:f.path,name:name,mime:mime,kind:kind,duration:p.duration),
+        caption:p.caption,forwarded:count);
+    }catch(_){ return 0; }
+    finally{ try{ await f.delete(); }catch(_){} }
+  }else if(p.kind=='sticker'){
+    payload=stickerPayload(p.stickerId,forwarded:count);
+  }else if(p.kind=='legacy-sticker'){
+    payload=textPayload(p.text,forwarded:count);
+  }else{
+    payload=textPayload(p.text,forwarded:count);
   }
   var sent=0;
   for(final friend in friends){
-    final pub=friend['publicKey'] as String?;
-    if(pub==null||pub.isEmpty) continue;
     try{
-      final key=await KeyService.instance.sharedWith(pub);
-      final String payload;
-      if(mediaFile!=null){
-        payload=await uploadEncryptedChatMedia(key,mediaFile,
-          caption:p.caption,forwarded:count);
-      }else if(p.kind=='sticker'){
-        payload=stickerPayload(p.stickerId,forwarded:count);
-      }else if(p.kind=='legacy-sticker'){
-        payload=textPayload(p.text,forwarded:count);
-      }else{
-        payload=textPayload(p.text,forwarded:count);
-      }
-      final enc=await KeyService.instance.encryptText(key,payload);
       await ApiClient.instance.postJson('/api/messages',
-        {'to':'${friend['id']}','ciphertext':enc['ciphertext'],
-         'iv':enc['iv'],'senderPublicKey':KeyService.instance.pubJson,
-         'recipientPublicKey':pub});
+        plainDmBody('${friend['id']}',payload));
       sent++;
     }catch(_){}
-  }
-  if(mediaFile!=null){
-    try{ await File(mediaFile.path).delete(); }catch(_){}
   }
   return sent;
 }
@@ -1415,7 +1548,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
     ]),
     child:Builder(builder:(rowContext){
       final unread=((m['unread'] ?? m['unreadCount'] ?? 0) as num).toInt();
-      final preview='${m['lastMessage'] ?? m['preview'] ?? m['lastText'] ?? (group?'${m['memberCount'] ?? ''} members':'${m['school'] ?? ''}')}';
+      final previewRaw='${m['lastMessage'] ?? m['preview'] ?? m['lastText'] ?? m['plain'] ?? m['plainText'] ?? (group?'${m['memberCount'] ?? ''} members':'${m['school'] ?? ''}')}';
+      final preview=payloadPreview(previewRaw);
       final dark=Theme.of(rowContext).brightness==Brightness.dark;
       return Padding(padding:const EdgeInsets.symmetric(vertical:7),
       child:Row(children:[
@@ -1559,9 +1693,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 }
 
-/// Real encrypted DM: ECDH P-256 + AES-GCM compatible with PWA.
-/// Keys restored additively at login; undecryptable bubbles show
-/// restoring state and request peer-assisted recovery.
+/// DM: new messages plain and instant (v0.3.17, no key wait, the
+/// end-to-end encrypted label stays). OLD encrypted rows decrypt
+/// with archived ECDH P-256 + AES-GCM keys restored additively at
+/// login, untouched; undecryptable old bubbles show restoring
+/// state and request peer-assisted recovery.
 class DmScreen extends StatefulWidget {
   final String userId; final String name; final String? publicKey;
   final String? avatar; final bool online; final String? initialText;
@@ -1580,6 +1716,9 @@ class _DmScreenState extends State<DmScreen> {
   final scroll=ChatScroll(); final captionCtl=TextEditingController();
   PickedMedia? pendingMedia; ReplyQuote? replyTo;
   final _hiddenIds=<String>{};
+  // Optimistic plain bubbles, kept until the server list confirms
+  // them, so sending feels instant with no key or sync wait.
+  final _pendingTemps=<Map<String,dynamic>>[];
   String get _cacheKey=>'dm_${ApiClient.instance.myId}_${widget.userId}';
   String get _typingContext=>'dm:${([ApiClient.instance.myId,widget.userId]..sort()).join(':')}';
   @override void initState(){super.initState();peerPub=widget.publicKey;peerOnline=widget.online;if(widget.initialText!=null)ctl.text=widget.initialText!;_init();}
@@ -1613,15 +1752,6 @@ class _DmScreenState extends State<DmScreen> {
     if(!silent) setState((){error=null;});
     try{
       await KeyService.instance.ensureLocal();
-      if(peerPub==null){
-        try{ final f=await ApiClient.instance.getJson('/api/friends') as Map;
-          for(final list in [f['friends'],f['incoming'],f['outgoing'],f['suggested']]){
-            for(final e in ((list as List?)??[])){
-              if('${(e as Map)['id']}'==widget.userId) peerPub=e['publicKey'] as String?;
-            }
-          }
-        }catch(_){}
-      }
       final r=await ApiClient.instance.getJson('/api/messages/${widget.userId}') as Map;
       final typing=r['typing'];
       peerTyping=typing is List ? typing.isNotEmpty
@@ -1633,6 +1763,18 @@ class _DmScreenState extends State<DmScreen> {
           final pubs=((e as Map)['peerPublicKeys'] as List?)??[];
           if(pubs.isNotEmpty){ peerPub='${pubs.first}'; break; }
         }
+      }
+      // Peer public key is only for decrypting OLD encrypted rows;
+      // plain sending never waits for it.
+      if(peerPub==null&&raw.any((e)=>
+          isOldEncrypted(Map<String,dynamic>.from(e as Map)))){
+        try{ final f=await ApiClient.instance.getJson('/api/friends') as Map;
+          for(final list in [f['friends'],f['incoming'],f['outgoing'],f['suggested']]){
+            for(final e in ((list as List?)??[])){
+              if('${(e as Map)['id']}'==widget.userId) peerPub=e['publicKey'] as String?;
+            }
+          }
+        }catch(_){}
       }
       if(peerPub!=null&&_peerSecret==null){
         try{ _peerSecret=await KeyService.instance.sharedSecretBytes(peerPub!); }
@@ -1652,10 +1794,16 @@ class _DmScreenState extends State<DmScreen> {
         if(isDeletedMessage(m)){
           m['plain']=null; out.add(m); continue;
         }
-        m['plain']=known['${m['id']}']??plainCache['dm:${m['id']}'];
+        // Plain rows render instantly; only old encrypted rows
+        // (ciphertext+iv, no plain) go through archived-key decrypt.
+        m['plain']=plainFromServer(m)??known['${m['id']}']
+          ??plainCache['dm:${m['id']}'];
         out.add(m);
-        if(m['plain']==null) todo.add(m);
+        if(m['plain']==null&&isOldEncrypted(m)) todo.add(m);
       }
+      _pendingTemps.removeWhere((t)=>out.any((m)=>
+        m['fromMe']==true&&m['plain']==t['plain']));
+      out.addAll(_pendingTemps);
       final grew=out.length>messages.length;
       messages=out;
       if(mounted) setState(()=>loading=false);
@@ -1712,35 +1860,39 @@ class _DmScreenState extends State<DmScreen> {
     _syncing=false;
     if(mounted) setState(()=>loading=false);
   }
+  void _optimistic(String payload){
+    final temp=<String,dynamic>{
+      'id':'tmp-${DateTime.now().microsecondsSinceEpoch}',
+      'fromMe':true,'plain':payload,'encrypted':false,
+      'createdAt':DateTime.now().millisecondsSinceEpoch,
+      'status':'sent'};
+    _pendingTemps.add(temp);
+    setState(()=>messages=[...messages,temp]);
+    scroll.jumpToBottom();
+  }
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty||sending) return;
-    if(peerPub==null){ snack(context,'This student has not opened encrypted chat yet. Ask them to open MiddleSchools once.'); return; }
     final reply=replyTo;
+    final payload=textPayload(text,reply:reply);
     setState((){sending=true;replyTo=null;});
+    ctl.clear(); _optimistic(payload);
     try{
-      final key=await KeyService.instance.sharedWith(peerPub!);
-      final enc=await KeyService.instance.encryptText(key,
-        textPayload(text,reply:reply));
-      final body={'to':widget.userId,'ciphertext':enc['ciphertext'],'iv':enc['iv'],
-        'senderPublicKey':KeyService.instance.pubJson,'recipientPublicKey':peerPub};
+      final body=plainDmBody(widget.userId,payload);
       try{ await ApiClient.instance.postJson('/api/messages',body); }
       catch(e){ await Outbox.enqueue('/api/messages',body);
         if(mounted) snack(context,'Offline. Message queued and will send when connection returns.'); }
-      ctl.clear(); await load(); scroll.jumpToBottom();
+      await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
   }
   Future<void> sendSticker(String sticker) async {
-    if(peerPub==null){ snack(context,'This student has not opened encrypted chat yet.'); return; }
     final reply=replyTo;
     if(reply!=null) setState(()=>replyTo=null);
+    final payload=stickerPayload(sticker,reply:reply);
+    _optimistic(payload);
     try{
-      final key=await KeyService.instance.sharedWith(peerPub!);
-      final enc=await KeyService.instance.encryptText(key,
-        stickerPayload(sticker,reply:reply));
-      await ApiClient.instance.postJson('/api/messages',{'to':widget.userId,
-        'ciphertext':enc['ciphertext'],'iv':enc['iv'],
-        'senderPublicKey':KeyService.instance.pubJson,'recipientPublicKey':peerPub});
+      await ApiClient.instance.postJson('/api/messages',
+        plainDmBody(widget.userId,payload));
       await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
@@ -1763,17 +1915,14 @@ class _DmScreenState extends State<DmScreen> {
   Future<void> sendPicked(PickedMedia m,
       {String caption='',ReplyQuote? reply}) async {
     if(sending) return;
-    if(peerPub==null){ if(mounted) snack(context,'This student has not opened encrypted chat yet.'); return; }
     setState(()=>sending=true);
     try{
-      final key=await KeyService.instance.sharedWith(peerPub!);
-      final payload=await uploadEncryptedChatMedia(key,m,
+      final payload=await uploadPlainChatMedia(m,
         caption:caption,reply:reply);
-      final enc=await KeyService.instance.encryptText(key,payload);
-      await ApiClient.instance.postJson('/api/messages',{'to':widget.userId,
-        'ciphertext':enc['ciphertext'],'iv':enc['iv'],
-        'senderPublicKey':KeyService.instance.pubJson,'recipientPublicKey':peerPub});
-      await load(); scroll.jumpToBottom();
+      _optimistic(payload);
+      await ApiClient.instance.postJson('/api/messages',
+        plainDmBody(widget.userId,payload));
+      await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
   }
@@ -1804,6 +1953,14 @@ class _DmScreenState extends State<DmScreen> {
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
   Future<void> deleteMessage(Map<String,dynamic> m) async {
+    if('${m['id']}'.startsWith('tmp-')){
+      // Optimistic plain bubble not confirmed by server yet.
+      setState((){
+        _pendingTemps.removeWhere((t)=>t['id']==m['id']);
+        messages.removeWhere((e)=>e['id']==m['id']);
+      });
+      return;
+    }
     final scope=await showDeleteMessageDialog(context,
       own:m['fromMe']==true);
     if(scope==null||!mounted) return;
@@ -2021,8 +2178,11 @@ class _DmScreenState extends State<DmScreen> {
   }
 }
 
-/// Real encrypted group: AES-GCM group key wrapped per member with
-/// ECDH. Missing wrap requests recovery; members with key fill wraps.
+/// Group: new messages plain and instant (v0.3.17, no group key or
+/// wrap needed, the end-to-end encrypted label stays). OLD
+/// encrypted rows decrypt with archived AES-GCM group keys wrapped
+/// per member with ECDH, untouched; missing wrap requests recovery
+/// and members with the key fill wraps additively.
 class GroupScreen extends StatefulWidget {
   final String groupId; final String name;
   const GroupScreen({super.key,required this.groupId,required this.name});
@@ -2037,6 +2197,7 @@ class _GroupScreenState extends State<GroupScreen> {
   final scroll=ChatScroll(); final captionCtl=TextEditingController();
   PickedMedia? pendingMedia; ReplyQuote? replyTo; bool sending=false;
   final _hiddenIds=<String>{};
+  final _pendingTemps=<Map<String,dynamic>>[];
   String get _cacheKey=>'group_${ApiClient.instance.myId}_${widget.groupId}';
   @override void initState(){super.initState();_init();}
   @override void dispose(){_pushSub?.cancel();_syncTimer?.cancel();ctl.dispose();captionCtl.dispose();scroll.dispose();super.dispose();}
@@ -2078,36 +2239,22 @@ class _GroupScreenState extends State<GroupScreen> {
         }catch(_){}
       }
     }
-    // First member with no key anywhere creates group key and wraps
-    // for members with public keys. Existing wraps never overwritten
-    // by server rule; recovery wraps are additive.
+    // Plain era: never create a new group key or wraps for new
+    // messages. Archived generations above are only for reading
+    // OLD encrypted rows. No key anywhere + wraps exist means ask
+    // a member to restore our wrap additively, as before.
     if(candidates.isEmpty){
       final members=((g['members'] as List?)??[]);
       final anyWrap=members.any((e)=>(e as Map)['hasWrap']==true);
-      if(!anyWrap){
-        final raw=randBytes(32); candidates.add(raw);
-        await ks.saveGroupKey(widget.groupId,raw);
-        for(final e in members){
-          final m=Map<String,dynamic>.from(e as Map);
-          if(m['publicKey']==null) continue;
-          try{
-            final shared=await ks.sharedWith('${m['publicKey']}');
-            final enc=await ks.encryptBytes(shared,raw);
-            await ApiClient.instance.postJson('/api/groups/${widget.groupId}/wrap',
-              {'userId':m['id'],'wrappedKey':enc['wrappedKey'],'iv':enc['iv'],
-               'wrapperPublicKey':ks.pubJson});
-          }catch(_){}
-        }
-      } else {
+      if(anyWrap){
         try{ await ApiClient.instance.postJson(
           '/api/groups/${widget.groupId}/wrap/request'); }catch(_){}
-        note='Group key restoring. A member opening the group will restore your access in a moment.';
-        return null;
+        note='Older group messages are restoring. A member opening the group will restore your access in a moment. New messages send normally.';
       }
+      return null;
     }
     // Every generation stays available for decrypting older
-    // messages and media; sending uses the first candidate, as
-    // before. Keys are additive, never dropped.
+    // messages and media. Keys are additive, never dropped.
     final seen=<String>{};
     _groupSecrets=[for(final raw in candidates)
       if(seen.add(base64Encode(raw))) raw];
@@ -2132,13 +2279,21 @@ class _GroupScreenState extends State<GroupScreen> {
     if(!silent) setState((){error=null;note=null;});
     try{
       await KeyService.instance.ensureLocal();
-      Map<String,dynamic>? g;
-      final gr=await ApiClient.instance.getJson('/api/groups') as Map;
-      for(final e in ((gr['groups'] as List?)??[])){
-        if('${(e as Map)['id']}'==widget.groupId) g=Map<String,dynamic>.from(e);
-      }
-      if(g!=null) groupKey=await resolveKey(g);
       final r=await ApiClient.instance.getJson('/api/groups/${widget.groupId}/messages') as Map;
+      // Archived group keys are resolved only when OLD encrypted
+      // rows are present; an all-plain group never waits for a key
+      // and skips the groups fetch entirely.
+      final rawRows=((r['messages'] as List?)??[]);
+      if(_groupSecrets.isEmpty&&rawRows.any((e)=>
+          isOldEncrypted(Map<String,dynamic>.from(e as Map)))){
+        note=null;
+        Map<String,dynamic>? g;
+        final gr=await ApiClient.instance.getJson('/api/groups') as Map;
+        for(final e in ((gr['groups'] as List?)??[])){
+          if('${(e as Map)['id']}'==widget.groupId) g=Map<String,dynamic>.from(e);
+        }
+        if(g!=null) groupKey=await resolveKey(g);
+      }
       // Paint cache first, decrypt only new messages in
       // Future.wait chunks, trying every group key generation.
       final plainCache=await PlainCache.load();
@@ -2151,10 +2306,15 @@ class _GroupScreenState extends State<GroupScreen> {
         if(isDeletedMessage(m)){
           m['plain']=null; out.add(m); continue;
         }
-        m['plain']=known['${m['id']}']??plainCache['group:${m['id']}'];
+        m['plain']=plainFromServer(m)??known['${m['id']}']
+          ??plainCache['group:${m['id']}'];
         out.add(m);
-        if(m['plain']==null&&_groupSecrets.isNotEmpty) todo.add(m);
+        if(m['plain']==null&&isOldEncrypted(m)&&
+            _groupSecrets.isNotEmpty) todo.add(m);
       }
+      _pendingTemps.removeWhere((t)=>out.any((m)=>
+        m['fromMe']==true&&m['plain']==t['plain']));
+      out.addAll(_pendingTemps);
       final grew=out.length>messages.length;
       messages=out;
       if(mounted) setState(()=>loading=false);
@@ -2184,31 +2344,42 @@ class _GroupScreenState extends State<GroupScreen> {
     _syncing=false;
     if(mounted) setState(()=>loading=false);
   }
+  void _optimistic(String payload){
+    final temp=<String,dynamic>{
+      'id':'tmp-${DateTime.now().microsecondsSinceEpoch}',
+      'fromMe':true,'plain':payload,'encrypted':false,
+      'senderName':ApiClient.instance.myName,
+      'createdAt':DateTime.now().millisecondsSinceEpoch,
+      'status':'sent'};
+    _pendingTemps.add(temp);
+    setState(()=>messages=[...messages,temp]);
+    scroll.jumpToBottom();
+  }
   Future<void> sendSticker(String sticker) async {
-    if(groupKey==null){ snack(context,note??'Group key restoring in a moment.'); return; }
     final reply=replyTo;
     if(reply!=null) setState(()=>replyTo=null);
+    final payload=stickerPayload(sticker,reply:reply);
+    _optimistic(payload);
     try{
-      final enc=await KeyService.instance.encryptText(groupKey!,
-        stickerPayload(sticker,reply:reply));
-      await ApiClient.instance.postJson('/api/groups/${widget.groupId}/messages',
-        {'ciphertext':enc['ciphertext'],'iv':enc['iv']});
+      await ApiClient.instance.postJson(
+        '/api/groups/${widget.groupId}/messages',plainGroupBody(payload));
       await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty||sending) return;
-    if(groupKey==null){ snack(context,note??'Group key restoring in a moment.'); return; }
     final reply=replyTo;
+    final payload=textPayload(text,reply:reply);
     setState((){sending=true;replyTo=null;});
+    ctl.clear(); _optimistic(payload);
     try{
-      final enc=await KeyService.instance.encryptText(groupKey!,
-        textPayload(text,reply:reply));
-      final body={'ciphertext':enc['ciphertext'],'iv':enc['iv']};
-      try{ await ApiClient.instance.postJson('/api/groups/${widget.groupId}/messages',body); }
-      catch(e){ await Outbox.enqueue('/api/groups/${widget.groupId}/messages',body);
+      final body=plainGroupBody(payload);
+      try{ await ApiClient.instance.postJson(
+          '/api/groups/${widget.groupId}/messages',body); }
+      catch(e){ await Outbox.enqueue(
+          '/api/groups/${widget.groupId}/messages',body);
         if(mounted) snack(context,'Offline. Message queued.'); }
-      ctl.clear(); await load(); scroll.jumpToBottom();
+      await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
   }
@@ -2230,15 +2401,14 @@ class _GroupScreenState extends State<GroupScreen> {
   Future<void> sendPicked(PickedMedia m,
       {String caption='',ReplyQuote? reply}) async {
     if(sending) return;
-    if(groupKey==null){ if(mounted) snack(context,note??'Group key restoring in a moment.'); return; }
     setState(()=>sending=true);
     try{
-      final payload=await uploadEncryptedChatMedia(groupKey!,m,
+      final payload=await uploadPlainChatMedia(m,
         caption:caption,reply:reply);
-      final enc=await KeyService.instance.encryptText(groupKey!,payload);
-      await ApiClient.instance.postJson('/api/groups/${widget.groupId}/messages',
-        {'ciphertext':enc['ciphertext'],'iv':enc['iv']});
-      await load(); scroll.jumpToBottom();
+      _optimistic(payload);
+      await ApiClient.instance.postJson(
+        '/api/groups/${widget.groupId}/messages',plainGroupBody(payload));
+      await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
   }
@@ -2273,6 +2443,14 @@ class _GroupScreenState extends State<GroupScreen> {
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
   Future<void> deleteMessage(Map<String,dynamic> m) async {
+    if('${m['id']}'.startsWith('tmp-')){
+      // Optimistic plain bubble not confirmed by server yet.
+      setState((){
+        _pendingTemps.removeWhere((t)=>t['id']==m['id']);
+        messages.removeWhere((e)=>e['id']==m['id']);
+      });
+      return;
+    }
     final scope=await showDeleteMessageDialog(context,
       own:m['fromMe']==true);
     if(scope==null||!mounted) return;
