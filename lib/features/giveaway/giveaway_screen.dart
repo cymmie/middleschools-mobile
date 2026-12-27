@@ -171,7 +171,7 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
                   SizedBox(width:36,child:rank<=3
                     ? Image.asset(rank==1?'assets/art/medal-gold.png'
                         :rank==2?'assets/art/medal-red.png':'assets/art/medal-green.png',
-                        width:34,height:42,fit:BoxFit.contain)
+                        width:30,height:36,fit:BoxFit.contain)
                     : Text('$rank',textAlign:TextAlign.center,
                         style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900))),
                   const SizedBox(width:6),

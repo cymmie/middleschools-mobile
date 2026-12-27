@@ -124,16 +124,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
               boxShadow:const[BoxShadow(color:Color(0x2A000000),blurRadius:16,offset:Offset(0,6))]),
               child:MsAvatar(name:'${u['name'] ?? 'Student'}',
                 imageUrl:avatar,radius:42))),
-          if(isAdmin)
-            Positioned(right:0,bottom:2,child:Container(
-              padding:const EdgeInsets.all(6),
-              decoration:BoxDecoration(color:MsColors.pink,shape:BoxShape.circle,
-                border:Border.all(color:Colors.white,width:2)),
-              child:const Icon(ExpoIcons.workspace_premium_rounded,
-                color:Colors.white,size:16)))
-          else if(premium)
-            const Positioned(right:0,bottom:2,
-              child:MsVerifiedBadge(size:27)),
+          // Approved: pink scalloped Premium crown on the picture
+          // itself. The verification seal stays beside the name only.
+          if(premium)
+            Positioned(right:0,bottom:0,child:Image.asset(
+              'assets/art/profile-premium-crown.png',
+              width:31,height:31,fit:BoxFit.contain)),
         ])),
       ]),
       const SizedBox(height:50),

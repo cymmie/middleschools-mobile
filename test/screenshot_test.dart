@@ -444,6 +444,7 @@ void main() {
         const AssetImage('assets/art/medal-red.png'),
         const AssetImage('assets/art/premium-animated.png'),
         const AssetImage('assets/art/premium-crown.png'),
+        const AssetImage('assets/art/profile-premium-crown.png'),
         const AssetImage('assets/art/premium-icon-animated.png'),
         const AssetImage('assets/art/premium-icon-badge.png'),
         const AssetImage('assets/art/premium-icon-calls.png'),

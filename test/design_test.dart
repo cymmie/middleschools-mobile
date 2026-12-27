@@ -73,6 +73,16 @@ void main(){
     expect(find.text('View Top 20'), findsOneWidget);
   });
 
+  testWidgets('third medal and profile crown assets are full approved art', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home:Scaffold(body:Row(children:[
+      Image(image:AssetImage('assets/art/medal-green.png'),width:30,height:36),
+      Image(image:AssetImage('assets/art/profile-premium-crown.png'),width:31,height:31),
+    ]))));
+    await tester.pump(const Duration(milliseconds:100));
+    expect(find.byType(Image), findsNWidgets(2));
+    expect(find.byType(MsVerifiedBadge), findsNothing);
+  });
+
   testWidgets('assistant pink badge, sticker bubble, no chat spinner widgets', (tester) async {
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:Column(children:[
       const VerifiedName(name:'MiddleSchools Assistant',badge:true,pink:true),
