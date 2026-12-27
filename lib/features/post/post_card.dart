@@ -405,10 +405,9 @@ class _CommentsScreenState extends State<CommentsScreen> {
                       borderRadius:BorderRadius.circular(14)),
                     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                       Row(children:[
-                        Flexible(child:Text(name,maxLines:1,
-                          overflow:TextOverflow.ellipsis,
-                          style:const TextStyle(fontWeight:FontWeight.w900,
-                            fontSize:12.5))),
+                        Flexible(child:VerifiedName(name:name,size:12.5,
+                          badge:hasVerifiedBadge({...author,'name':name}),
+                          pink:isPinkBadge(name))),
                         const SizedBox(width:7),
                         Text(timeAgo(m['created_at'] ?? m['createdAt']),
                           style:const TextStyle(color:MsColors.muted,fontSize:10.5,

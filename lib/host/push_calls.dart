@@ -11,6 +11,9 @@ import 'api_client.dart';
 /// config (google-services.json) is not present yet, init fails
 /// soft and in-app premium incoming poll still rings while open.
 class PushCalls {
+  /// Foreground realtime bus: FCM arrival wakes open chats to sync
+  /// silently, no manual refresh and no spinner.
+  static final events=StreamController<Map<String,dynamic>>.broadcast();
   static final _local=FlutterLocalNotificationsPlugin();
   static Timer? _poll; static String? _ringingId;
   static Future<void> init() async {
@@ -30,9 +33,12 @@ class PushCalls {
       }
       FirebaseMessaging.onMessage.listen((m){
         final d=m.data;
+        events.add(Map<String,dynamic>.from(d));
         showNotification(m.notification?.title??'MiddleSchools',
           m.notification?.body??d['body']??'New message');
       });
+      FirebaseMessaging.onMessageOpenedApp.listen((m)=>
+        events.add(Map<String,dynamic>.from(m.data)));
     }catch(_){ /* FCM Android config pending; poll fallback below. */ }
   }
   static Future<void> showNotification(String title,String body) async {

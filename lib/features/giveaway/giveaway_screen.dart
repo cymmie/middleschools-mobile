@@ -114,10 +114,22 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
           borderRadius:BorderRadius.circular(15),
           boxShadow:const[BoxShadow(color:Color(0x33FFC531),blurRadius:14,offset:Offset(0,6))]),
         child:Row(children:[
-          Image.asset('assets/art/giveaway-rocket.png',width:28,height:28,fit:BoxFit.contain),
+          // Approved: black rocket inside a clean white circle,
+          // never a white square background behind the rocket.
+          Container(width:34,height:34,decoration:const BoxDecoration(
+              color:Colors.white,shape:BoxShape.circle),
+            child:const Icon(ExpoIcons.rocket_launch_outlined,
+              color:MsColors.black,size:19)),
           const SizedBox(width:9),
-          const Expanded(child:Text('Starts at launch.',maxLines:1,softWrap:false,
-            style:TextStyle(fontSize:16,fontWeight:FontWeight.w900,color:MsColors.black))),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+            mainAxisSize:MainAxisSize.min,children:[
+            const Text('Starts at launch.',maxLines:1,softWrap:false,
+              style:TextStyle(fontSize:16,fontWeight:FontWeight.w900,color:MsColors.black,height:1.05)),
+            // Approved hand mark under Starts at launch.
+            Padding(padding:const EdgeInsets.only(left:2,top:1),
+              child:CustomPaint(size:const Size(58,5),
+                painter:_LaunchMarkPainter())),
+          ])),
           const Text('Be active from Day 1!',maxLines:1,softWrap:false,
             style:TextStyle(fontWeight:FontWeight.w800,color:MsColors.black,fontSize:12)),
           const SizedBox(width:6),
@@ -156,18 +168,19 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
             return Column(children:[
               Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4.5),
                 child:Row(children:[
-                  SizedBox(width:30,child:rank<=3
+                  SizedBox(width:32,child:rank<=3
                     ? Image.asset(rank==1?'assets/art/medal-gold.png'
                         :rank==2?'assets/art/medal-red.png':'assets/art/medal-green.png',
-                        width:24,height:31,fit:BoxFit.contain)
+                        width:30,height:36,fit:BoxFit.contain)
                     : Text('$rank',textAlign:TextAlign.center,
                         style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900))),
                   const SizedBox(width:6),
                   MsAvatar(name:name,imageUrl:'${row['avatar'] ?? ''}',radius:15.5),
                   const SizedBox(width:9),
                   Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text(name,style:const TextStyle(fontSize:14.5,fontWeight:FontWeight.w900,height:1.15),
-                      overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false),
+                    VerifiedName(name:name,size:14.5,
+                      badge:hasVerifiedBadge({...row,'name':name}),
+                      pink:isPinkBadge(name)),
                     if(meta.isNotEmpty) Text(meta,
                       style:const TextStyle(color:MsColors.muted,fontSize:11,height:1.15),
                       overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false),
@@ -250,4 +263,14 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
         child:Text(label,maxLines:1,softWrap:false,
           style:const TextStyle(color:Colors.white,fontSize:12.5,
             fontWeight:FontWeight.w700))))]));
+}
+
+class _LaunchMarkPainter extends CustomPainter {
+  @override void paint(Canvas canvas,Size size){
+    final p=Paint()..color=MsColors.black..style=PaintingStyle.stroke
+      ..strokeWidth=2.2..strokeCap=StrokeCap.round;
+    canvas.drawPath(Path()..moveTo(1,size.height-1)
+      ..quadraticBezierTo(size.width*0.45,0,size.width-1,1.5),p);
+  }
+  @override bool shouldRepaint(covariant CustomPainter old)=>false;
 }

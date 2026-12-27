@@ -9,6 +9,9 @@ import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../../host/crypto_keys.dart';
 import '../../host/offline.dart';
+import '../../host/push_calls.dart';
+import '../../host/cache_sync.dart';
+import '../menu/menu_screens.dart';
 import '../calls/call_screen.dart';
 import '../friends/friends_screen.dart';
 import 'package:cryptography/cryptography.dart';
@@ -83,6 +86,9 @@ String mediaMarker(Map<String,dynamic> up,PickedMedia m,{String caption=''}){
     if(caption.trim().isNotEmpty)'caption':caption.trim()})}';
 }
 Widget mediaBubble(BuildContext c,String plain,bool own){
+  if(plain.startsWith('MS_STICKER:')){
+    return Text(plain.substring(11),style:const TextStyle(fontSize:56,height:1.1));
+  }
   if(!plain.startsWith('MS_MEDIA:')) return SelectableText(plain,
     style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:14,height:1.35,fontWeight:FontWeight.w600));
   try{
@@ -124,9 +130,36 @@ Widget attachButton(BuildContext c,Future<void> Function() onTap)=>IconButton(
 
 /// Approved conversation composer: white pill card, attach and mic
 /// inside, black circular send. Used by DM and group alike.
+const premiumStickers=['⭐','🏆','🎓','📚','🔥','❤️','👍','🎉','💯','🌟'];
+void premiumStickerSheet(BuildContext c,Future<void> Function(String) onSticker){
+  showModalBottomSheet(context:c,showDragHandle:true,builder:(sheet)=>SafeArea(
+    child:Padding(padding:const EdgeInsets.fromLTRB(14,2,14,16),
+    child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Row(children:[Text('Premium stickers',
+        style:TextStyle(fontSize:15,fontWeight:FontWeight.w900)),SizedBox(width:8),
+        MsVerifiedBadge(size:16)]),
+      const SizedBox(height:10),
+      if(ApiClient.instance.isPremium)
+        Wrap(spacing:8,runSpacing:8,children:[
+          for(final st in premiumStickers) InkWell(
+            onTap:(){Navigator.pop(sheet);onSticker(st);},
+            child:Container(width:54,height:54,alignment:Alignment.center,
+              decoration:BoxDecoration(color:const Color(0xFFFFF6D6),
+                borderRadius:BorderRadius.circular(16),
+                border:Border.all(color:MsColors.line)),
+              child:Text(st,style:const TextStyle(fontSize:32))))])
+      else FilledButton(
+        style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+          foregroundColor:MsColors.yellow),
+        onPressed:(){Navigator.pop(sheet);Navigator.push(c,MaterialPageRoute(
+          builder:(_)=>const PremiumScreen()));},
+        child:const Text('Get Premium for stickers - ₦1,000 / 30 days')),
+    ]))));
+}
 Widget chatComposer(BuildContext c,TextEditingController ctl,String hint,
   Future<void> Function() onSend,Future<void> Function() onAttach,
-  Future<void> Function(PickedMedia) onVoice,{bool sending=false}) =>
+  Future<void> Function(PickedMedia) onVoice,{bool sending=false,
+  Future<void> Function(String)? onSticker,void Function(String)? onChanged}) =>
   SafeArea(top:false,child:Padding(
     padding:const EdgeInsets.fromLTRB(10,4,10,8),
     child:Row(children:[
@@ -139,7 +172,14 @@ Widget chatComposer(BuildContext c,TextEditingController ctl,String hint,
               border:InputBorder.none,enabledBorder:InputBorder.none,
               focusedBorder:InputBorder.none,
               contentPadding:const EdgeInsets.fromLTRB(16,10,4,10)),
+            onChanged:onChanged,
             onSubmitted:(_)=>onSend())),
+          if(onSticker!=null) IconButton(
+            icon:const Icon(ExpoIcons.emoji_emotions_outlined,size:21),
+            visualDensity:VisualDensity.compact,
+            constraints:const BoxConstraints(minWidth:36,minHeight:36),
+            padding:EdgeInsets.zero,tooltip:'Premium stickers',
+            onPressed:()=>premiumStickerSheet(c,onSticker)),
           attachButton(c,onAttach),
           VoiceRecorderButton(onRecorded:onVoice),
         ]))),
@@ -262,13 +302,24 @@ class ChatsScreen extends StatefulWidget {
 }
 class _ChatsScreenState extends State<ChatsScreen> {
   List<dynamic> dm=[]; List<dynamic> groups=[];
-  bool loading=true; String? error; String query='';
-  @override void initState(){super.initState();load();}
-  Future<void> load() async {
-    setState((){loading=true;error=null;});
+  bool loading=false; String? error; String query='';
+  StreamSubscription<Map<String,dynamic>>? _pushSub;
+  @override void initState(){super.initState();_init();}
+  @override void dispose(){_pushSub?.cancel();super.dispose();}
+  Future<void> _init() async {
+    final cached=await LocalCache.get('chats_${ApiClient.instance.myId}');
+    if(cached is Map && mounted) setState((){
+      dm=(cached['dm'] as List?)??[]; groups=(cached['groups'] as List?)??[];});
+    _pushSub=PushCalls.events.listen((_)=>load(silent:true));
+    await load(silent:true);
+  }
+  Future<void> load({bool silent=false}) async {
     try{ final r=await ApiClient.instance.getJson('/api/chats/list');
       dm=((r as Map)['dm'] as List?)??[]; groups=(r['groups'] as List?)??[];
-    }catch(e){error='$e';}
+      await LocalCache.put('chats_${ApiClient.instance.myId}',
+        {'dm':dm,'groups':groups});
+      error=null;
+    }catch(e){ if(dm.isEmpty&&groups.isEmpty) error='$e'; }
     if(mounted) setState(()=>loading=false);
   }
   String chatTime(dynamic ms){
@@ -288,7 +339,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
       ? GroupScreen(groupId:'${m['id']}',name:'${m['name']}')
       : DmScreen(userId:'${m['id']}',name:'${m['name']}',
           publicKey:m['publicKey'] as String?,
-          avatar:'${m['avatar'] ?? ''}',online:m['online']==true))),
+          avatar:'${m['avatar'] ?? ''}',online:m['online']==true,
+          verified:hasVerifiedBadge(m),pinkBadge:isPinkBadge('${m['name']}')))),
     onLongPress:group?null:()=>showActionSheet(context,[
       (ExpoIcons.copy,'Copy name',()=>copyText(context,'${m['name']}')),
       (ExpoIcons.block,'Block',() async {
@@ -346,7 +398,6 @@ class _ChatsScreenState extends State<ChatsScreen> {
       ]));
     }));
   @override Widget build(BuildContext c){
-    if(loading||error!=null) return Scaffold(body:SafeArea(child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     bool match(dynamic raw){final m=Map<String,dynamic>.from(raw as Map);
       return query.isEmpty||'${m['name']}'.toLowerCase().contains(query.toLowerCase());}
     final dark=Theme.of(c).brightness==Brightness.dark;
@@ -402,9 +453,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
                     border:Border.all(color:Colors.white,width:2)))),
               ]),
               const SizedBox(width:11),
-              const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                Text('Assistant',
-                  style:TextStyle(fontWeight:FontWeight.w900,fontSize:15.5,letterSpacing:-0.2)),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                const VerifiedName(name:'Assistant',size:15.5,badge:true,pink:true),
                 SizedBox(height:2),
                 Text('Ask me about your schoolwork ...',
                   style:TextStyle(color:MsColors.muted,fontSize:12.5,fontWeight:FontWeight.w600),
@@ -455,15 +505,42 @@ class _ChatsScreenState extends State<ChatsScreen> {
 class DmScreen extends StatefulWidget {
   final String userId; final String name; final String? publicKey;
   final String? avatar; final bool online; final String? initialText;
-  const DmScreen({super.key,required this.userId,required this.name,this.publicKey,this.avatar,this.online=false,this.initialText});
+  final bool verified; final bool pinkBadge;
+  const DmScreen({super.key,required this.userId,required this.name,this.publicKey,this.avatar,this.online=false,this.initialText,this.verified=false,this.pinkBadge=false});
   @override State<DmScreen> createState()=>_DmScreenState();
 }
 class _DmScreenState extends State<DmScreen> {
-  List<Map<String,dynamic>> messages=[]; bool loading=true; String? error;
+  List<Map<String,dynamic>> messages=[]; bool loading=false; String? error;
   final ctl=TextEditingController(); bool sending=false; String? peerPub; bool peerTyping=false; bool peerOnline=false;
-  @override void initState(){super.initState();peerPub=widget.publicKey;peerOnline=widget.online;if(widget.initialText!=null)ctl.text=widget.initialText!;load();}
-  Future<void> load() async {
-    setState((){loading=true;error=null;});
+  StreamSubscription<Map<String,dynamic>>? _pushSub; Timer? _syncTimer;
+  int _lastTypingPing=0; bool _syncing=false;
+  String get _cacheKey=>'dm_${ApiClient.instance.myId}_${widget.userId}';
+  String get _typingContext=>'dm:${([ApiClient.instance.myId,widget.userId]..sort()).join(':')}';
+  @override void initState(){super.initState();peerPub=widget.publicKey;peerOnline=widget.online;if(widget.initialText!=null)ctl.text=widget.initialText!;_init();}
+  @override void dispose(){_pushSub?.cancel();_syncTimer?.cancel();ctl.dispose();super.dispose();}
+  Future<void> _init() async {
+    // Cache-first: cached conversation paints immediately, no spinner.
+    final cached=await LocalCache.get(_cacheKey);
+    if(cached is List && mounted) setState(()=>messages=
+      cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
+    _pushSub=PushCalls.events.listen((_)=>load(silent:true));
+    // Foreground-only silent sync so typing/replies enter without
+    // refresh; FCM wakes it instantly, nothing polls in background.
+    _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
+      if(mounted) load(silent:true);
+    });
+    await load(silent:true);
+  }
+  void _pingTyping(String v){
+    if(v.trim().isEmpty) return;
+    final now=DateTime.now().millisecondsSinceEpoch;
+    if(now-_lastTypingPing<2500) return; _lastTypingPing=now;
+    ApiClient.instance.postJson('/api/typing',{'context':_typingContext})
+      .catchError((_)=>null);
+  }
+  Future<void> load({bool silent=false}) async {
+    if(_syncing) return; _syncing=true;
+    if(!silent) setState((){error=null;});
     try{
       await KeyService.instance.ensureLocal();
       if(peerPub==null){
@@ -476,7 +553,9 @@ class _DmScreenState extends State<DmScreen> {
         }catch(_){}
       }
       final r=await ApiClient.instance.getJson('/api/messages/${widget.userId}') as Map;
-      peerTyping=r['typing']==true||r['peerTyping']==true||r['isTyping']==true;
+      final typing=r['typing'];
+      peerTyping=typing is List ? typing.isNotEmpty
+        : typing==true||r['peerTyping']==true||r['isTyping']==true;
       if(r['online'] is bool) peerOnline=r['online'] as bool;
       final raw=((r['messages'] as List?)??[]);
       if(peerPub==null){
@@ -493,6 +572,7 @@ class _DmScreenState extends State<DmScreen> {
         out.add(m);
       }
       messages=out;
+      await LocalCache.put(_cacheKey,out);
       if(needRecovery.isNotEmpty){
         try{ await ApiClient.instance.postJson('/api/messages/recovery/request',
           {'messageIds':needRecovery}); }catch(_){}
@@ -515,7 +595,8 @@ class _DmScreenState extends State<DmScreen> {
       }catch(_){}
       try{ await ApiClient.instance.postJson('/api/read',
         {'context':'dm:${ApiClient.instance.myId}:${widget.userId}'}); }catch(_){}
-    }catch(e){error='$e';}
+    }catch(e){ if(messages.isEmpty) error='$e'; }
+    _syncing=false;
     if(mounted) setState(()=>loading=false);
   }
   Future<void> send() async {
@@ -533,6 +614,17 @@ class _DmScreenState extends State<DmScreen> {
       ctl.clear(); await load();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
+  }
+  Future<void> sendSticker(String sticker) async {
+    if(peerPub==null){ snack(context,'This student has not opened encrypted chat yet.'); return; }
+    try{
+      final key=await KeyService.instance.sharedWith(peerPub!);
+      final enc=await KeyService.instance.encryptText(key,'MS_STICKER:$sticker');
+      await ApiClient.instance.postJson('/api/messages',{'to':widget.userId,
+        'ciphertext':enc['ciphertext'],'iv':enc['iv'],
+        'senderPublicKey':KeyService.instance.pubJson,'recipientPublicKey':peerPub});
+      await load(silent:true);
+    }catch(e){ if(mounted) snack(context,'$e'); }
   }
   Future<void> sendMedia() async {
     final m=await pickChatMedia(context); if(m==null) return;
@@ -593,8 +685,8 @@ class _DmScreenState extends State<DmScreen> {
             Expanded(child:Column(mainAxisAlignment:MainAxisAlignment.center,
               crossAxisAlignment:CrossAxisAlignment.start,children:[
                 VerifiedName(name:widget.name,size:15.5,
-                  badge:isPinkBadge(widget.name)||widget.name=='Ogunyinka Mercy',
-                  pink:isPinkBadge(widget.name)),
+                  badge:widget.verified||isPinkBadge(widget.name)||widget.name=='Ogunyinka Mercy',
+                  pink:widget.pinkBadge||isPinkBadge(widget.name)),
                 Row(children:[
                   Container(width:7,height:7,decoration:BoxDecoration(
                     color:peerOnline?MsColors.green:MsColors.muted,shape:BoxShape.circle)),
@@ -632,8 +724,12 @@ class _DmScreenState extends State<DmScreen> {
       Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
         decoration:BoxDecoration(color:const Color(0xFFE9E4D8),borderRadius:BorderRadius.circular(8)),
         child:Text(dayLabel(),style:const TextStyle(color:MsColors.muted,fontSize:11,fontWeight:FontWeight.w700))),
-      Expanded(child: loading||error!=null||messages.isEmpty
-        ? LoadState(loading:loading,error:error,onRetry:load,empty:messages.isEmpty,emptyText:'No messages yet. Say hello.')
+      Expanded(child: messages.isEmpty
+        ? Center(child:Padding(padding:const EdgeInsets.all(22),
+            child:Text(error==null?'No messages yet. Say hello.'
+              :'Messages will appear here when connection returns.',
+              textAlign:TextAlign.center,
+              style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))))
         : RefreshIndicator(onRefresh:load,child:ListView(
             padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
             for(final m in messages) Builder(builder:(_){
@@ -685,7 +781,7 @@ class _DmScreenState extends State<DmScreen> {
                 Text('$first is typing...',style:const TextStyle(color:MsColors.muted,fontSize:12)),
               ])),
           ]))),
-      chatComposer(c,ctl,'Message $first...',send,sendMedia,sendPicked,sending:sending),
+      chatComposer(c,ctl,'Message $first...',send,sendMedia,sendPicked,sending:sending,onSticker:sendSticker,onChanged:_pingTyping),
     ]));
   }
 }
@@ -698,9 +794,30 @@ class GroupScreen extends StatefulWidget {
   @override State<GroupScreen> createState()=>_GroupScreenState();
 }
 class _GroupScreenState extends State<GroupScreen> {
-  List<Map<String,dynamic>> messages=[]; bool loading=true; String? error;
+  List<Map<String,dynamic>> messages=[]; bool loading=false; String? error;
   final ctl=TextEditingController(); SecretKey? groupKey; String? note;
-  @override void initState(){super.initState();load();}
+  StreamSubscription<Map<String,dynamic>>? _pushSub; Timer? _syncTimer;
+  int _lastTypingPing=0; bool _syncing=false; List<String> typingNames=[];
+  String get _cacheKey=>'group_${ApiClient.instance.myId}_${widget.groupId}';
+  @override void initState(){super.initState();_init();}
+  @override void dispose(){_pushSub?.cancel();_syncTimer?.cancel();ctl.dispose();super.dispose();}
+  Future<void> _init() async {
+    final cached=await LocalCache.get(_cacheKey);
+    if(cached is List && mounted) setState(()=>messages=
+      cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
+    _pushSub=PushCalls.events.listen((_)=>load(silent:true));
+    _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
+      if(mounted) load(silent:true);
+    });
+    await load(silent:true);
+  }
+  void _pingTyping(String v){
+    if(v.trim().isEmpty) return;
+    final now=DateTime.now().millisecondsSinceEpoch;
+    if(now-_lastTypingPing<2500) return; _lastTypingPing=now;
+    ApiClient.instance.postJson('/api/typing',
+      {'context':'group:${widget.groupId}'}).catchError((_)=>null);
+  }
   Future<SecretKey?> resolveKey(Map<String,dynamic> g) async {
     final ks=KeyService.instance;
     final stored=ks.groupKeys[widget.groupId]??[];
@@ -761,8 +878,9 @@ class _GroupScreenState extends State<GroupScreen> {
     }
     return SecretKey(raw);
   }
-  Future<void> load() async {
-    setState((){loading=true;error=null;note=null;});
+  Future<void> load({bool silent=false}) async {
+    if(_syncing) return; _syncing=true;
+    if(!silent) setState((){error=null;note=null;});
     try{
       await KeyService.instance.ensureLocal();
       Map<String,dynamic>? g;
@@ -782,9 +900,22 @@ class _GroupScreenState extends State<GroupScreen> {
         out.add(m);
       }
       messages=out;
+      final typing=r['typing'];
+      typingNames=typing is List?typing.map((e)=>'$e').toList():[];
+      await LocalCache.put(_cacheKey,out);
       try{ await ApiClient.instance.postJson('/api/read',{'context':'group:${widget.groupId}'}); }catch(_){}
-    }catch(e){error='$e';}
+    }catch(e){ if(messages.isEmpty) error='$e'; }
+    _syncing=false;
     if(mounted) setState(()=>loading=false);
+  }
+  Future<void> sendSticker(String sticker) async {
+    if(groupKey==null){ snack(context,note??'Group key restoring in a moment.'); return; }
+    try{
+      final enc=await KeyService.instance.encryptText(groupKey!,'MS_STICKER:$sticker');
+      await ApiClient.instance.postJson('/api/groups/${widget.groupId}/messages',
+        {'ciphertext':enc['ciphertext'],'iv':enc['iv']});
+      await load(silent:true);
+    }catch(e){ if(mounted) snack(context,'$e'); }
   }
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty) return;
@@ -876,8 +1007,12 @@ class _GroupScreenState extends State<GroupScreen> {
           const Icon(ExpoIcons.schedule,size:18),const SizedBox(width:8),
           Expanded(child:Text(note!,style:const TextStyle(fontSize:12,height:1.35,color:MsColors.black))),
         ])),
-      Expanded(child: loading||error!=null||messages.isEmpty
-        ? LoadState(loading:loading,error:error,onRetry:load,empty:messages.isEmpty,emptyText:'No group messages yet.')
+      Expanded(child: messages.isEmpty
+        ? Center(child:Padding(padding:const EdgeInsets.all(22),
+            child:Text(error==null?'No group messages yet.'
+              :'Messages will appear here when connection returns.',
+              textAlign:TextAlign.center,
+              style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))))
         : RefreshIndicator(onRefresh:load,child:ListView(
             padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
             for(final m in messages) Builder(builder:(_){
@@ -895,9 +1030,9 @@ class _GroupScreenState extends State<GroupScreen> {
                     boxShadow:const[BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
                   child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
                     if(!own && '${m['senderName'] ?? ''}'.isNotEmpty) ...[
-                      Text('${m['senderName']}',
-                        style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12.5,
-                          color:Color(0xFFB8860B))),
+                      VerifiedName(name:'${m['senderName']}',size:12.5,
+                        badge:hasVerifiedBadge({...m,'name':'${m['senderName']}'}),
+                        pink:isPinkBadge('${m['senderName']}')),
                       const SizedBox(height:3)],
                     if(plain==null) Row(mainAxisSize:MainAxisSize.min,children:[
                       Icon(ExpoIcons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
@@ -915,7 +1050,12 @@ class _GroupScreenState extends State<GroupScreen> {
                     ])),
                   ])));
             })]))),
-      chatComposer(c,ctl,'Message group...',send,sendMedia,sendPicked),
+      if(typingNames.isNotEmpty) Align(alignment:Alignment.centerLeft,
+        child:Padding(padding:const EdgeInsets.fromLTRB(14,2,14,4),
+          child:Text('${typingNames.first.split(' ').first} is typing...',
+            style:const TextStyle(color:MsColors.muted,fontSize:12,
+              fontWeight:FontWeight.w700)))),
+      chatComposer(c,ctl,'Message group...',send,sendMedia,sendPicked,onSticker:sendSticker,onChanged:_pingTyping),
     ]));
 }
 List<int> base64DecodeSafe(String s){ try{ return base64Decode(s); }catch(_){ return []; } }
@@ -1064,9 +1204,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
             // Scale-down fit: the full approved title always shows
             // at 390 wide, never ellipsised.
             FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
-              child:Text('MiddleSchools Assistant',maxLines:1,softWrap:false,
-                style:TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,
-                  letterSpacing:-0.2))),
+              child:Row(mainAxisSize:MainAxisSize.min,children:[
+                Text('MiddleSchools Assistant',maxLines:1,softWrap:false,
+                  style:TextStyle(fontSize:16.5,fontWeight:FontWeight.w900,
+                    letterSpacing:-0.2)),
+                SizedBox(width:5),MsVerifiedBadge(pink:true,size:16)])),
             Row(children:[Icon(ExpoIcons.circle,size:7,color:MsColors.green),SizedBox(width:5),
               Expanded(child:Text('Schoolwork help - private to you',
                 maxLines:1,overflow:TextOverflow.ellipsis,
@@ -1144,8 +1286,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           Container(width:3,color:MsColors.green),
                           Expanded(child:Padding(padding:const EdgeInsets.all(12),
                             child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                        const Text('MiddleSchools Assistant',
-                          style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
+                        const VerifiedName(name:'MiddleSchools Assistant',
+                          size:14.5,badge:true,pink:true),
                         const SizedBox(height:6),
                         mediaBubble(c,'${m['text']}',false),
                         if(m['retry']==true) Padding(

@@ -72,4 +72,14 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('View Top 20'), findsOneWidget);
   });
+
+  testWidgets('assistant pink badge, sticker bubble, no chat spinner widgets', (tester) async {
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Column(children:[
+      const VerifiedName(name:'MiddleSchools Assistant',badge:true,pink:true),
+      Builder(builder:(c)=>mediaBubble(c,'MS_STICKER:⭐',true)),
+    ]))));
+    expect(find.byType(MsVerifiedBadge), findsOneWidget);
+    expect(find.text('⭐'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
 }

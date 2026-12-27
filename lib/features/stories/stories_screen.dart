@@ -96,7 +96,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
           return ListTile(contentPadding:EdgeInsets.zero,
             leading:MsAvatar(name:'${v['name']}',
               imageUrl:'${v['avatar'] ?? ''}'),
-            title:Text('${v['name']}',
+            title:VerifiedName(name:'${v['name']}',size:15,badge:hasVerifiedBadge(Map<String,dynamic>.from(v as Map)),pink:isPinkBadge('${v['name']}')),
               style:const TextStyle(fontWeight:FontWeight.w800)),
             subtitle:Text('${v['school'] ?? ''}',
               style:const TextStyle(fontWeight:FontWeight.w600)),

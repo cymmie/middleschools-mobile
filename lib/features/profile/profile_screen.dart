@@ -45,18 +45,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if(mounted) snack(context,ok); load();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
+  /// PWA watchword + Zenas: Edit Profile is picture and cover only.
+  /// Name and school/class can never be changed here, so nicknames
+  /// and school-detail abuse are impossible.
   Future<void> editProfile(Map<String,dynamic> u) async {
-    final ctl=TextEditingController(text:'${u['bio'] ?? ''}');
-    final ok=await showDialog<bool>(context:context,builder:(_)=>AlertDialog(
-      title:const Text('Edit profile'),
-      content:TextField(controller:ctl,maxLines:3,decoration:const InputDecoration(hintText:'About you')),
-      actions:[TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Save'))]));
-    if(ok==true){
-      try{await ApiClient.instance.postJson('/api/profile',{'bio':ctl.text.trim()});
-        if(mounted) snack(context,'Profile updated'); load();
-      }catch(e){if(mounted) snack(context,'$e');}
-    }
+    await showActionSheet(context,[
+      (ExpoIcons.photo_camera_outlined,'Edit profile picture',() async => pickUpload('avatar')),
+      (ExpoIcons.image_outlined,'Edit cover photo',() async => pickUpload('cover')),
+    ]);
   }
   Future<void> pickUpload(String kind) async {
     final f=await ImagePicker().pickImage(source:ImageSource.gallery,imageQuality:85);
@@ -73,9 +69,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ]));
   Future<void> profileMenu(Map<String,dynamic> u) async {
     await showActionSheet(context,[
-      (ExpoIcons.photo_camera_outlined,'Change profile picture',() async => pickUpload('avatar')),
-      (ExpoIcons.image_outlined,'Change cover photo',() async => pickUpload('cover')),
-      (ExpoIcons.edit_outlined,'Edit profile',() async => editProfile(u)),
+      // Three dots beside Share Profile, exact contents:
+      // view picture, view cover, edit picture, edit cover.
+      // No name, bio or school editing anywhere in Profile.
+      if(ApiClient.instance.userMedia(u,'avatar').isNotEmpty)
+        (ExpoIcons.person_circle_outline,'View profile picture',
+          () async => showMsImageViewer(context,
+            ApiClient.instance.userMedia(u,'avatar'),title:'Profile picture')),
+      if(ApiClient.instance.userMedia(u,'cover').isNotEmpty)
+        (ExpoIcons.image_outlined,'View cover photo',
+          () async => showMsImageViewer(context,
+            ApiClient.instance.userMedia(u,'cover'),title:'Cover photo')),
+      (ExpoIcons.photo_camera_outlined,'Edit profile picture',() async => pickUpload('avatar')),
+      (ExpoIcons.image_outlined,'Edit cover photo',() async => pickUpload('cover')),
     ]);
   }
   @override Widget build(BuildContext c){
@@ -182,29 +188,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ]),
         const SizedBox(height:16),
         Row(children:[
-          Expanded(child:SizedBox(height:50,child:FilledButton.icon(
+          Expanded(flex:11,child:SizedBox(height:40,child:FilledButton.icon(
             onPressed:()=>editProfile(u),
             style:FilledButton.styleFrom(backgroundColor:MsColors.black,
-              foregroundColor:Colors.white,
-              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
-            icon:const Icon(ExpoIcons.edit_outlined,size:18),
-            label:const Text('Edit Profile',style:TextStyle(fontWeight:FontWeight.w900))))),
-          const SizedBox(width:10),
-          Expanded(child:SizedBox(height:50,child:OutlinedButton.icon(onPressed:() async {
+              foregroundColor:Colors.white,padding:EdgeInsets.zero,
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10))),
+            icon:const Icon(ExpoIcons.edit,size:15),
+            label:const Text('Edit Profile',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5))))),
+          const SizedBox(width:8),
+          Expanded(flex:10,child:SizedBox(height:40,child:OutlinedButton.icon(onPressed:() async {
               await Clipboard.setData(ClipboardData(
                 text:'https://middleschools.pages.dev/u/${ApiClient.instance.myId}'));
               if(c.mounted) snack(c,'Profile link copied');
             },style:OutlinedButton.styleFrom(side:const BorderSide(color:MsColors.line),
-              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
-            icon:const Icon(ExpoIcons.share_outlined,size:18),
-            label:const Text('Share Profile',style:TextStyle(fontWeight:FontWeight.w900))))),
+              padding:EdgeInsets.zero,
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10))),
+            icon:const Icon(ExpoIcons.share_outlined,size:15),
+            label:const Text('Share Profile',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13.5))))),
           const SizedBox(width:8),
-          SizedBox(width:50,height:50,child:OutlinedButton(
+          SizedBox(width:44,height:40,child:OutlinedButton(
             onPressed:()=>profileMenu(u),
             style:OutlinedButton.styleFrom(padding:EdgeInsets.zero,
               side:const BorderSide(color:MsColors.line),
-              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
-            child:const Icon(ExpoIcons.more_horiz_rounded))),
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10))),
+            child:const Icon(ExpoIcons.more_horiz_rounded,size:19))),
         ]),
         if(!premium) ...[
           const SizedBox(height:12),

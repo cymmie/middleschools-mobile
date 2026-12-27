@@ -154,6 +154,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           if(bodyText.startsWith(name)) ...[
                             TextSpan(text:name,style:const TextStyle(
                               fontSize:14.5,height:1.25,fontWeight:FontWeight.w900)),
+                            if(hasVerifiedBadge({...actor,'name':name}))
+                              WidgetSpan(alignment:PlaceholderAlignment.middle,
+                                child:Padding(padding:const EdgeInsets.only(left:4),
+                                  child:MsVerifiedBadge(pink:isPinkBadge(name),size:14))),
                             TextSpan(text:bodyText.substring(name.length),
                               style:const TextStyle(fontSize:14.5,height:1.25,fontWeight:FontWeight.w600)),
                           ] else
