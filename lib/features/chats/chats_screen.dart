@@ -151,7 +151,7 @@ ChatPayload parseChatPayload(String plain){
 }
 String payloadPreview(String plain){
   final p=parseChatPayload(plain);
-  if(p.caption.trim().isNotEmpty) return p.caption.trim();
+  if(p.caption.trim().isNotEmpty&&p.kind!='legacy-media') return p.caption.trim();
   switch(p.kind){
     case 'image': return 'Photo';
     case 'audio': return 'Voice message';
@@ -946,11 +946,13 @@ class ChatScroll {
     _away=p.maxScrollExtent-p.pixels>220;
   }
   void jumpToBottom(){
-    WidgetsBinding.instance.addPostFrameCallback((_){
+    void go(){
       if(!controller.hasClients) return;
       _opened=true; _away=false;
       controller.jumpTo(controller.position.maxScrollExtent);
-    });
+    }
+    go();
+    WidgetsBinding.instance.addPostFrameCallback((_)=>go());
   }
   /// After messages change: first paint always lands at the
   /// bottom; later growth follows only when near the bottom.
