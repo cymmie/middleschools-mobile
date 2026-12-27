@@ -540,6 +540,61 @@ void main() {
         const DmScreen(userId:'u1',name:'Mercy',online:true));
   });
 
+  testWidgets('chat actions approved design', (tester) async {
+    // Correction 13 in a real DmScreen: forwarded label,
+    // forwarded many times, quoted reply and deleted tombstone.
+    await tester.runAsync(() async {
+      final ks=KeyService.instance;
+      await ks.ensureLocal();
+      final key=await ks.sharedWith(ks.pubJson);
+      final now=DateTime.now().millisecondsSinceEpoch;
+      final plains=[
+        textPayload('WAEC timetable is out',forwarded:2),
+        textPayload('Bring your dictionary tomorrow',forwarded:7),
+        textPayload('Yes, I already packed mine.',
+          reply:(name:'Mercy',text:'Bring your dictionary tomorrow')),
+      ];
+      _dmMessages=[];
+      for(var i=0;i<plains.length;i++){
+        final enc=await ks.encryptText(key,plains[i]);
+        _dmMessages.add({'id':'a$i','fromMe':i==2,
+          'ciphertext':enc['ciphertext'],'iv':enc['iv'],
+          'senderPublicKey':ks.pubJson,'recipientPublicKey':ks.pubJson,
+          'createdAt':now-(3-i)*60000,'status':'read'});
+      }
+      _dmMessages.add({'id':'a3','fromMe':true,'deleted':true,
+        'deletedByMe':true,'ciphertext':'','iv':'',
+        'createdAt':now,'status':'read'});
+    });
+    await shot(tester,'chat-actions',
+        const DmScreen(userId:'u1',name:'Mercy',online:true));
+  });
+
+  testWidgets('media preview caption approved design', (tester) async {
+    // Correction 12: picked video preview with caption field and
+    // send/cancel, reply bar above the composer, nothing sent yet.
+    final captionCtl=TextEditingController(text:'Physics practical');
+    final ctl=TextEditingController();
+    await shot(tester,'media-preview-caption',Scaffold(
+      backgroundColor:const Color(0xFFF4F0E8),
+      body:Column(children:[
+        const Expanded(child:Center(child:Text(
+          'Messages are end-to-end encrypted',
+          style:TextStyle(color:MsColors.muted,fontSize:11.5,
+            fontWeight:FontWeight.w600)))),
+        ReplyQuoteBar(
+          quote:(name:'Mercy',text:'Did you copy the notes?'),
+          onCancel:(){}),
+        ChatMediaPreview(
+          media:(path:'/tmp/practical.mp4',name:'practical.mp4',
+            mime:'video/mp4',kind:'video',duration:null),
+          captionCtl:captionCtl,onCancel:(){},onSend:(){}),
+        Builder(builder:(c)=>chatComposer(c,ctl,'Message Mercy...',
+          () async {},() async {},(m) async {},
+          onSticker:(id) async {})),
+      ])));
+  });
+
   testWidgets('profile approved design', (tester) async {
     await shot(tester,'profile',Scaffold(
       appBar:AppBar(automaticallyImplyLeading:false,titleSpacing:16,

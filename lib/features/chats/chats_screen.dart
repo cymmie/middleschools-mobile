@@ -54,15 +54,33 @@ const stickerCharIds=['baby-chick','bear','bird','butterfly','cat-face',
 bool isStickerId(String id)=>RegExp(r'^[a-z0-9-]+$').hasMatch(id)&&
   (stickerEmojiIds.contains(id)||stickerCharIds.contains(id));
 String stickerUrl(String id)=>'${ApiClient.base}/stickers/$id.webp';
-String textPayload(String text)=>jsonEncode({'kind':'text','text':text});
-String stickerPayload(String id)=>jsonEncode({'kind':'sticker','sticker':id});
+/// Quoted message carried inside a reply payload, PWA shape
+/// reply:{name,text}. Rendered by mediaBubble above the bubble.
+typedef ReplyQuote=({String name,String text});
+Map<String,dynamic>? _replyJson(ReplyQuote? reply)=>
+  (reply==null||reply.text.trim().isEmpty)?null
+    :{'name':reply.name,'text':reply.text};
+String textPayload(String text,{ReplyQuote? reply,int forwarded=0})=>
+  jsonEncode({'kind':'text','text':text,
+    if(_replyJson(reply)!=null)'reply':_replyJson(reply),
+    if(forwarded>0)'forwarded':forwarded});
+String stickerPayload(String id,{ReplyQuote? reply,int forwarded=0})=>
+  jsonEncode({'kind':'sticker','sticker':id,
+    if(_replyJson(reply)!=null)'reply':_replyJson(reply),
+    if(forwarded>0)'forwarded':forwarded});
 String mediaPayload({required String kind,required String mediaKey,
     required String iv,required String mime,double? duration,String? name,
-    String? caption})=>jsonEncode({'kind':kind,'mediaKey':mediaKey,'iv':iv,
+    String? caption,ReplyQuote? reply,int forwarded=0})=>
+  jsonEncode({'kind':kind,'mediaKey':mediaKey,'iv':iv,
   'mime':mime,
   if(duration!=null)'duration':(duration*10).round()/10,
   if(name!=null&&name.isNotEmpty)'name':name,
-  if(caption!=null&&caption.trim().isNotEmpty)'caption':caption.trim()});
+  if(caption!=null&&caption.trim().isNotEmpty)'caption':caption.trim(),
+  if(_replyJson(reply)!=null)'reply':_replyJson(reply),
+  if(forwarded>0)'forwarded':forwarded});
+/// WhatsApp-style forwarded label for a bubble.
+String forwardedLabel(int count)=>count<=0?''
+  :count>=5?'Forwarded many times':'Forwarded';
 
 class ChatPayload {
   final String kind; // text|sticker|image|audio|video|file|unavailable|legacy-media|legacy-sticker
@@ -71,10 +89,12 @@ class ChatPayload {
   final List<double> peaks; final String name; final String caption;
   final String legacyUrl; final String legacyKind;
   final String replyName; final String replyText; final String raw;
+  final int forwarded;
   const ChatPayload({required this.kind,required this.raw,this.text='',
     this.stickerId='',this.mediaKey='',this.iv='',this.mime='',
     this.duration,this.peaks=const[],this.name='',this.caption='',
-    this.legacyUrl='',this.legacyKind='',this.replyName='',this.replyText=''});
+    this.legacyUrl='',this.legacyKind='',this.replyName='',this.replyText='',
+    this.forwarded=0});
   bool get isEncryptedMedia=>
     (kind=='image'||kind=='audio'||kind=='video'||kind=='file')&&
     mediaKey.isNotEmpty&&iv.isNotEmpty;
@@ -92,7 +112,8 @@ ChatPayload parseChatPayload(String plain){
       return ChatPayload(kind:'legacy-media',raw:plain,
         legacyUrl:'${m['url'] ?? ''}',legacyKind:'${m['kind'] ?? ''}',
         mime:'${m['mime'] ?? ''}',caption:'${m['caption'] ?? ''}',
-        name:'${m['name'] ?? ''}');
+        name:'${m['name'] ?? ''}',
+        forwarded:m['forwarded'] is num?(m['forwarded'] as num).toInt():0);
     }catch(_){ return ChatPayload(kind:'text',text:plain,raw:plain); }
   }
   try{
@@ -110,7 +131,8 @@ ChatPayload parseChatPayload(String plain){
         peaks:((m['peaks'] as List?)??[]).whereType<num>()
           .map((e)=>e.toDouble()).toList(),
         name:'${m['name'] ?? ''}',caption:'${m['caption'] ?? ''}',
-        replyName:'${reply['name'] ?? ''}',replyText:'${reply['text'] ?? ''}');
+        replyName:'${reply['name'] ?? ''}',replyText:'${reply['text'] ?? ''}',
+        forwarded:m['forwarded'] is num?(m['forwarded'] as num).toInt():0);
       switch(m['kind']){
         case 'text': return make('text');
         case 'sticker':
@@ -129,6 +151,7 @@ ChatPayload parseChatPayload(String plain){
 }
 String payloadPreview(String plain){
   final p=parseChatPayload(plain);
+  if(p.caption.trim().isNotEmpty) return p.caption.trim();
   switch(p.kind){
     case 'image': return 'Photo';
     case 'audio': return 'Voice message';
@@ -253,7 +276,8 @@ String mediaMarker(Map<String,dynamic> up,PickedMedia m,{String caption=''}){
 /// bytes raw to /api/upload-encrypted, exactly like the PWA
 /// (sendChatImage/toggleRecord). Returns the payload JSON string
 /// to encrypt as the message text. Voice mime is audio/mp4.
-Future<String> uploadEncryptedChatMedia(SecretKey key,PickedMedia m) async {
+Future<String> uploadEncryptedChatMedia(SecretKey key,PickedMedia m,
+    {String caption='',ReplyQuote? reply,int forwarded=0}) async {
   final bytes=await File(m.path).readAsBytes();
   if(bytes.length>5900000)
     throw Exception('That file is too big to send in chat (about 6MB max).');
@@ -273,7 +297,8 @@ Future<String> uploadEncryptedChatMedia(SecretKey key,PickedMedia m) async {
   final kind=m.kind=='image'?'image':m.kind=='audio'?'audio'
     :m.kind=='video'?'video':'file';
   return mediaPayload(kind:kind,mediaKey:mediaKey,iv:enc.iv,mime:m.mime,
-    duration:m.duration,name:kind=='file'?m.name:null);
+    duration:m.duration,name:kind=='file'?m.name:null,
+    caption:caption,reply:reply,forwarded:forwarded);
 }
 /// Resolves an encrypted-media payload to plaintext bytes. The
 /// screen supplies candidate chat secrets (winning combo first).
@@ -384,14 +409,16 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
       content=_legacyMediaBubble(c,p,own);
       break;
     default:
-      content=SelectableText(p.text,
+      content=Text(p.text,
         style:TextStyle(color:fg,fontSize:14,height:1.35,
           fontWeight:FontWeight.w600));
   }
   // Legacy media renders its own caption; never show it twice.
-  if(p.kind=='legacy-media') return content;
-  if(p.replyText.isEmpty&&p.caption.isEmpty) return content;
-  return Column(crossAxisAlignment:CrossAxisAlignment.start,
+  Widget inner;
+  if(p.kind=='legacy-media'||(p.replyText.isEmpty&&p.caption.isEmpty)){
+    inner=content;
+  }else{
+  inner=Column(crossAxisAlignment:CrossAxisAlignment.start,
     mainAxisSize:MainAxisSize.min,children:[
     if(p.replyText.isNotEmpty) Container(
       margin:const EdgeInsets.only(bottom:6),
@@ -411,6 +438,21 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
       padding:const EdgeInsets.fromLTRB(5,7,5,2),
       child:Text(p.caption,style:TextStyle(color:fg,fontSize:14,height:1.35,
         fontWeight:FontWeight.w600))),
+  ]);
+  }
+  if(p.forwarded<=0) return inner;
+  final muted=own?Colors.white60:MsColors.muted;
+  return Column(crossAxisAlignment:CrossAxisAlignment.start,
+    mainAxisSize:MainAxisSize.min,children:[
+    Padding(padding:const EdgeInsets.only(left:2,bottom:3),
+      child:Row(mainAxisSize:MainAxisSize.min,children:[
+        Icon(ExpoIcons.share,size:12,color:muted),
+        const SizedBox(width:3),
+        Text(forwardedLabel(p.forwarded),
+          style:TextStyle(color:muted,fontSize:11,
+            fontStyle:FontStyle.italic,fontWeight:FontWeight.w600)),
+      ])),
+    inner,
   ]);
 }
 Widget _legacyMediaBubble(BuildContext c,ChatPayload p,bool own){
@@ -881,6 +923,437 @@ class _VoiceBubbleState extends State<VoiceBubble> {
   }
 }
 
+/// Correction 11 scroll keeper: a chat opens on the latest
+/// message instantly, silent sync never moves a student who
+/// scrolled up to read history, and a new message only pulls
+/// the view down when the student is already near the bottom
+/// (or just sent it). ListView children are all built, so the
+/// max extent is exact and the jump needs no spinner or hang.
+class ChatScroll {
+  final ScrollController controller=ScrollController();
+  bool _away=false; bool _opened=false;
+  ChatScroll(){ controller.addListener(_track); }
+  bool get opened=>_opened;
+  bool get following=>!_away;
+  bool get nearBottom{
+    if(!controller.hasClients) return true;
+    final p=controller.position;
+    return p.maxScrollExtent-p.pixels<220;
+  }
+  void _track(){
+    if(!controller.hasClients) return;
+    final p=controller.position;
+    _away=p.maxScrollExtent-p.pixels>220;
+  }
+  void jumpToBottom(){
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!controller.hasClients) return;
+      _opened=true; _away=false;
+      controller.jumpTo(controller.position.maxScrollExtent);
+    });
+  }
+  /// After messages change: first paint always lands at the
+  /// bottom; later growth follows only when near the bottom.
+  void maybeFollow({required bool grew}){
+    if(!_opened){ jumpToBottom(); }
+    else if(grew&&following){ jumpToBottom(); }
+  }
+  /// Bubble heights grow as messages decrypt; stay pinned to
+  /// the latest message unless the student scrolled up.
+  void keepAtBottomIfFollowing(){ if(following) jumpToBottom(); }
+  void dispose(){
+    controller.removeListener(_track);
+    controller.dispose();
+  }
+}
+
+/// Server tombstone row (delete for everyone): plain is null
+/// and deleted is true. Never try to decrypt it.
+bool isDeletedMessage(Map<String,dynamic> m)=>
+  m['deleted']==true||m['deleted']==1||'${m['deleted']}'=='true';
+Widget deletedBubble(bool own)=>Row(mainAxisSize:MainAxisSize.min,children:[
+  Icon(ExpoIcons.block,size:15,color:own?Colors.white60:MsColors.muted),
+  const SizedBox(width:6),
+  Flexible(child:Text(own?'You deleted this message':'This message was deleted',
+    style:TextStyle(color:own?Colors.white60:MsColors.muted,
+      fontStyle:FontStyle.italic,fontSize:13.5,fontWeight:FontWeight.w600))),
+]);
+
+/// Quoted-reply bar above the composer, with cancel.
+class ReplyQuoteBar extends StatelessWidget {
+  final ReplyQuote quote; final VoidCallback onCancel;
+  const ReplyQuoteBar({super.key,required this.quote,required this.onCancel});
+  @override Widget build(BuildContext c)=>Container(
+    margin:const EdgeInsets.fromLTRB(10,6,10,0),
+    padding:const EdgeInsets.fromLTRB(0,7,4,7),
+    decoration:msCardDecoration(c,radius:14),
+    child:Row(children:[
+      Container(width:4,height:34,margin:const EdgeInsets.only(left:9,right:9),
+        decoration:BoxDecoration(color:MsColors.green,
+          borderRadius:BorderRadius.circular(2))),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+        mainAxisSize:MainAxisSize.min,children:[
+        Text(quote.name,maxLines:1,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(fontSize:12.5,fontWeight:FontWeight.w900)),
+        Text(quote.text,maxLines:1,overflow:TextOverflow.ellipsis,
+          style:const TextStyle(color:MsColors.muted,fontSize:12.5)),
+      ])),
+      IconButton(key:const ValueKey('reply-cancel'),
+        icon:const Icon(ExpoIcons.close_rounded,size:19),
+        tooltip:'Cancel reply',visualDensity:VisualDensity.compact,
+        constraints:const BoxConstraints(minWidth:36,minHeight:36),
+        padding:EdgeInsets.zero,onPressed:onCancel),
+    ]));
+}
+
+/// Correction 12 preview: a picked picture, video or file is
+/// shown with a caption field and only sends on tap. Cancel
+/// clears it. Nothing uploads before send.
+class ChatMediaPreview extends StatelessWidget {
+  final PickedMedia media; final TextEditingController captionCtl;
+  final VoidCallback onCancel; final VoidCallback? onSend;
+  final bool sending;
+  const ChatMediaPreview({super.key,required this.media,
+    required this.captionCtl,required this.onCancel,
+    required this.onSend,this.sending=false});
+  @override Widget build(BuildContext c){
+    Widget preview;
+    if(media.kind=='image'){
+      preview=ClipRRect(borderRadius:BorderRadius.circular(14),
+        child:Image.file(File(media.path),height:190,width:double.infinity,
+          fit:BoxFit.cover,
+          errorBuilder:(_,__,___)=>Container(height:190,
+            color:MsColors.grey,
+            child:const Center(child:Icon(ExpoIcons.photo_outlined,size:36)))));
+    }else if(media.kind=='video'){
+      preview=Container(height:170,width:double.infinity,
+        decoration:BoxDecoration(color:const Color(0xFF1A1A1A),
+          borderRadius:BorderRadius.circular(14)),
+        child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+          Container(width:52,height:52,
+            decoration:const BoxDecoration(color:Color(0x33FFFFFF),
+              shape:BoxShape.circle),
+            child:const Icon(ExpoIcons.play_arrow,color:Colors.white,size:30)),
+          const SizedBox(height:9),
+          Padding(padding:const EdgeInsets.symmetric(horizontal:14),
+            child:Text(media.name,maxLines:1,overflow:TextOverflow.ellipsis,
+              style:const TextStyle(color:Colors.white,fontSize:12.5,
+                fontWeight:FontWeight.w700))),
+        ]));
+    }else{
+      preview=Row(children:[
+        Container(width:48,height:48,
+          decoration:BoxDecoration(color:const Color(0xFFFFF0C2),
+            borderRadius:BorderRadius.circular(14)),
+          child:const Icon(ExpoIcons.insert_drive_file_outlined,
+            size:25,color:Color(0xFFB8860B))),
+        const SizedBox(width:11),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+          mainAxisSize:MainAxisSize.min,children:[
+          Text(media.name,maxLines:2,overflow:TextOverflow.ellipsis,
+            style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13.5)),
+          const SizedBox(height:2),
+          const Text('File ready to send',
+            style:TextStyle(color:MsColors.muted,fontSize:12)),
+        ])),
+      ]);
+    }
+    return Container(margin:const EdgeInsets.fromLTRB(10,6,10,0),
+      padding:const EdgeInsets.all(10),
+      decoration:msCardDecoration(c,radius:18),
+      child:Column(mainAxisSize:MainAxisSize.min,children:[
+        preview,
+        const SizedBox(height:9),
+        Row(children:[
+          Expanded(child:Container(
+            decoration:msCardDecoration(c,radius:20),
+            child:TextField(key:const ValueKey('chat-media-caption'),
+              controller:captionCtl,
+              textInputAction:TextInputAction.send,
+              style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600),
+              decoration:const InputDecoration(
+                hintText:'Add a caption...',filled:false,
+                border:InputBorder.none,enabledBorder:InputBorder.none,
+                focusedBorder:InputBorder.none,
+                contentPadding:EdgeInsets.fromLTRB(14,10,6,10)),
+              onSubmitted:(_)=>onSend?.call()))),
+          const SizedBox(width:4),
+          IconButton(key:const ValueKey('chat-media-cancel'),
+            icon:const Icon(ExpoIcons.close_rounded,size:21),
+            tooltip:'Cancel',visualDensity:VisualDensity.compact,
+            constraints:const BoxConstraints(minWidth:38,minHeight:38),
+            padding:EdgeInsets.zero,
+            onPressed:sending?null:onCancel),
+          Container(width:42,height:42,
+            decoration:const BoxDecoration(color:MsColors.black,
+              shape:BoxShape.circle,
+              boxShadow:[BoxShadow(color:Color(0x33000000),blurRadius:12,
+                offset:Offset(0,5))]),
+            child:sending
+              ? const Padding(padding:EdgeInsets.all(11),
+                  child:CircularProgressIndicator(color:Colors.white,
+                    strokeWidth:2.4))
+              : IconButton(key:const ValueKey('chat-media-send'),
+                  icon:const Icon(ExpoIcons.send_rounded,
+                    color:Colors.white,size:19),
+                  tooltip:'Send',onPressed:onSend)),
+        ]),
+      ]));
+  }
+}
+
+/// Correction 13 swipe right on a bubble to reply. Horizontal
+/// only, snaps back, vertical chat scroll is untouched.
+class SwipeToReply extends StatelessWidget {
+  final Widget child; final VoidCallback onReply; final Key swipeKey;
+  const SwipeToReply({super.key,required this.child,
+    required this.onReply,required this.swipeKey});
+  @override Widget build(BuildContext c)=>Dismissible(
+    key:swipeKey,
+    direction:DismissDirection.startToEnd,
+    dismissThresholds:const {DismissDirection.startToEnd:0.16},
+    movementDuration:const Duration(milliseconds:160),
+    confirmDismiss:(_) async { onReply(); return false; },
+    background:Align(alignment:Alignment.centerLeft,
+      child:Padding(padding:const EdgeInsets.only(left:8,bottom:7),
+        child:Container(width:34,height:34,
+          decoration:const BoxDecoration(color:MsColors.black,
+            shape:BoxShape.circle),
+          child:const Icon(ExpoIcons.reply_outlined,
+            color:Colors.white,size:17)))),
+    child:child);
+}
+
+/// Correction 13 long-press menu: Reply, Forward, Copy,
+/// Report, Delete, in that order.
+void showMessageActions(BuildContext c,{
+    required VoidCallback onReply,required VoidCallback onForward,
+    required VoidCallback onCopy,required VoidCallback onReport,
+    required VoidCallback onDelete}){
+  showActionSheet(c,[
+    (ExpoIcons.reply_outlined,'Reply',() async => onReply()),
+    (ExpoIcons.share,'Forward',() async => onForward()),
+    (ExpoIcons.copy,'Copy',() async => onCopy()),
+    (ExpoIcons.flag_outlined,'Report',() async => onReport()),
+    (ExpoIcons.delete_outline,'Delete',() async => onDelete()),
+  ]);
+}
+
+/// Delete choices. Delete for everyone is only offered on the
+/// student's own messages, like WhatsApp.
+Future<String?> showDeleteMessageDialog(BuildContext c,
+    {required bool own})=>showDialog<String>(context:c,
+  builder:(d)=>AlertDialog(
+    title:const Text('Delete message?'),
+    content:Text(own
+      ? 'Delete for me hides it on your phone only. '
+        'Delete for everyone removes it for both sides.'
+      : 'This hides the message on your phone only.'),
+    actions:[
+      TextButton(onPressed:()=>Navigator.pop(d),
+        child:const Text('Cancel')),
+      TextButton(onPressed:()=>Navigator.pop(d,'me'),
+        child:const Text('Delete for me')),
+      if(own) TextButton(onPressed:()=>Navigator.pop(d,'everyone'),
+        child:const Text('Delete for everyone')),
+    ]));
+
+Future<bool> showReportMessageDialog(BuildContext c) async =>
+  await showDialog<bool>(context:c,builder:(d)=>AlertDialog(
+    title:const Text('Report message?'),
+    content:const Text(
+      'This message will be reviewed against the community guidelines.'),
+    actions:[
+      TextButton(onPressed:()=>Navigator.pop(d,false),
+        child:const Text('Cancel')),
+      TextButton(onPressed:()=>Navigator.pop(d,true),
+        child:const Text('Report')),
+    ]))==true;
+
+/// Correction 13 forward picker: friends only, inside
+/// MiddleSchools, multi-select then one Forward tap.
+class ForwardSheet extends StatefulWidget {
+  final List<Map<String,dynamic>> friends;
+  final void Function(List<Map<String,dynamic>>) onSend;
+  const ForwardSheet({super.key,required this.friends,required this.onSend});
+  @override State<ForwardSheet> createState()=>_ForwardSheetState();
+}
+class _ForwardSheetState extends State<ForwardSheet> {
+  final selected=<String>{};
+  @override Widget build(BuildContext c)=>SafeArea(child:Padding(
+    padding:const EdgeInsets.fromLTRB(16,2,16,16),
+    child:Column(mainAxisSize:MainAxisSize.min,
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Forward to',
+        style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+      const SizedBox(height:3),
+      const Text('Choose friends. It stays inside MiddleSchools.',
+        style:TextStyle(color:MsColors.muted,fontSize:12.5)),
+      const SizedBox(height:10),
+      if(widget.friends.isEmpty)
+        const Padding(padding:EdgeInsets.symmetric(vertical:18),
+          child:Text('No friends yet to forward to.',
+            style:TextStyle(color:MsColors.muted,fontWeight:FontWeight.w700)))
+      else ConstrainedBox(
+        constraints:const BoxConstraints(maxHeight:360),
+        child:ListView.builder(shrinkWrap:true,
+          itemCount:widget.friends.length,
+          itemBuilder:(_,i){
+            final f=widget.friends[i];
+            final id='${f['id']}';
+            final hasKey=f['publicKey']!=null &&
+              '${f['publicKey']}'.isNotEmpty;
+            final picked=selected.contains(id);
+            return InkWell(
+              onTap:hasKey?()=>setState(()=>
+                picked?selected.remove(id):selected.add(id)):null,
+              borderRadius:BorderRadius.circular(14),
+              child:Padding(padding:const EdgeInsets.symmetric(
+                  horizontal:4,vertical:7),
+                child:Row(children:[
+                  MsAvatar(name:'${f['name']}',
+                    imageUrl:'${f['avatar'] ?? ''}',radius:21,
+                    online:f['online']==true),
+                  const SizedBox(width:11),
+                  Expanded(child:Column(
+                    crossAxisAlignment:CrossAxisAlignment.start,
+                    mainAxisSize:MainAxisSize.min,children:[
+                    VerifiedName(name:'${f['name']}',size:14.5,
+                      badge:hasVerifiedBadge(f),
+                      pink:isPinkBadge('${f['name']}')),
+                    Text(hasKey?'${f['school'] ?? ''}'
+                        :'Has not opened encrypted chat yet',
+                      maxLines:1,overflow:TextOverflow.ellipsis,
+                      style:const TextStyle(color:MsColors.muted,
+                        fontSize:12)),
+                  ])),
+                  Container(width:25,height:25,
+                    decoration:BoxDecoration(shape:BoxShape.circle,
+                      color:picked?MsColors.black:Colors.transparent,
+                      border:Border.all(
+                        color:picked?MsColors.black:MsColors.line,width:1.6)),
+                    child:picked?const Icon(ExpoIcons.check,
+                      color:Colors.white,size:15):null),
+                ])));
+          })),
+      const SizedBox(height:12),
+      SizedBox(width:double.infinity,height:46,child:FilledButton(
+        style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+          foregroundColor:Colors.white,
+          shape:RoundedRectangleBorder(
+            borderRadius:BorderRadius.circular(14))),
+        onPressed:selected.isEmpty?null:()=>widget.onSend(
+          widget.friends.where((f)=>selected.contains('${f['id']}'))
+            .toList()),
+        child:Text(selected.isEmpty?'Forward'
+          :'Forward to ${selected.length} '
+            '${selected.length==1?'friend':'friends'}',
+          style:const TextStyle(fontWeight:FontWeight.w900)))),
+    ])));
+}
+Future<List<Map<String,dynamic>>?> showForwardSheet(BuildContext c){
+  final future=ApiClient.instance.getJson('/api/friends');
+  return showModalBottomSheet<List<Map<String,dynamic>>>(
+    context:c,showDragHandle:true,isScrollControlled:true,
+    builder:(sheet)=>FutureBuilder<dynamic>(future:future,
+      builder:(sheet,snap){
+        if(snap.connectionState!=ConnectionState.done)
+          return const SafeArea(child:Padding(
+            padding:EdgeInsets.all(28),
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              CircularProgressIndicator(color:MsColors.black),
+              SizedBox(width:14),
+              Text('Loading friends...',
+                style:TextStyle(fontWeight:FontWeight.w800)),
+            ])));
+        if(snap.hasError||snap.data is! Map)
+          return const SafeArea(child:Padding(
+            padding:EdgeInsets.all(24),
+            child:Text('Friends could not load. Check your connection.',
+              style:TextStyle(fontWeight:FontWeight.w700))));
+        final friends=((snap.data as Map)['friends'] as List?)??[];
+        return ForwardSheet(
+          friends:friends.map((e)=>Map<String,dynamic>.from(e as Map))
+            .toList(),
+          onSend:(picked)=>Navigator.pop(sheet,picked));
+      }));
+}
+
+/// Re-encrypt a plain payload to each chosen friend with the
+/// forwarded count raised by one. Encrypted media is decrypted
+/// on this device, written to a temp file and re-uploaded
+/// encrypted under each target chat key, keeping caption,
+/// kind, mime and duration. The quoted reply is not carried,
+/// like WhatsApp. Returns how many friends received it.
+Future<int> forwardPayloadToFriends(ChatPayload p,
+    List<Map<String,dynamic>> friends,
+    ChatMediaDecryptor? decryptor) async {
+  final count=p.forwarded+1;
+  PickedMedia? mediaFile;
+  if(p.isEncryptedMedia||p.kind=='legacy-media'){
+    List<int>? bytes;
+    String kind; String mime; String name;
+    if(p.isEncryptedMedia){
+      bytes=decryptor==null?null:await decryptor(p);
+      kind=p.kind; mime=p.mime;
+      name=p.name.isNotEmpty?p.name
+        :'forwarded.${_mediaExt(p.mime,'bin')}';
+    }else{
+      kind=['image','video','audio','file'].contains(p.legacyKind)
+        ?p.legacyKind:'file';
+      mime=p.mime.isNotEmpty?p.mime
+        :kind=='image'?'image/jpeg':kind=='video'?'video/mp4'
+        :kind=='audio'?'audio/mp4':'application/octet-stream';
+      name=p.name.isNotEmpty?p.name:'forwarded.${_mediaExt(mime,'bin')}';
+      try{
+        final url=ApiClient.instance.mediaUrl(p.legacyUrl);
+        final res=await http.get(Uri.parse(url),
+          headers:ApiClient.instance.mediaHeadersFor(url))
+          .timeout(const Duration(seconds:30));
+        if(res.statusCode==200) bytes=res.bodyBytes;
+      }catch(_){}
+    }
+    if(bytes==null||bytes.isEmpty) return 0;
+    final dir=await getTemporaryDirectory();
+    final f=File('${dir.path}/fwd_${DateTime.now().microsecondsSinceEpoch}'
+      '.${_mediaExt(mime,'bin')}');
+    await f.writeAsBytes(bytes,flush:true);
+    mediaFile=(path:f.path,name:name,mime:mime,kind:kind,
+      duration:p.duration);
+  }else if(p.kind=='unavailable'){
+    return 0;
+  }
+  var sent=0;
+  for(final friend in friends){
+    final pub=friend['publicKey'] as String?;
+    if(pub==null||pub.isEmpty) continue;
+    try{
+      final key=await KeyService.instance.sharedWith(pub);
+      final String payload;
+      if(mediaFile!=null){
+        payload=await uploadEncryptedChatMedia(key,mediaFile,
+          caption:p.caption,forwarded:count);
+      }else if(p.kind=='sticker'){
+        payload=stickerPayload(p.stickerId,forwarded:count);
+      }else if(p.kind=='legacy-sticker'){
+        payload=textPayload(p.text,forwarded:count);
+      }else{
+        payload=textPayload(p.text,forwarded:count);
+      }
+      final enc=await KeyService.instance.encryptText(key,payload);
+      await ApiClient.instance.postJson('/api/messages',
+        {'to':'${friend['id']}','ciphertext':enc['ciphertext'],
+         'iv':enc['iv'],'senderPublicKey':KeyService.instance.pubJson,
+         'recipientPublicKey':pub});
+      sent++;
+    }catch(_){}
+  }
+  if(mediaFile!=null){
+    try{ await File(mediaFile.path).delete(); }catch(_){}
+  }
+  return sent;
+}
+
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key});
   @override State<ChatsScreen> createState()=>_ChatsScreenState();
@@ -1102,15 +1575,22 @@ class _DmScreenState extends State<DmScreen> {
   final Map<String,List<int>> _msgSecrets={};
   List<int>? _peerSecret;
   int _lastRecoveryAt=0; String _lastRecoverySet=''; int _lastPendingHelpAt=0;
+  final scroll=ChatScroll(); final captionCtl=TextEditingController();
+  PickedMedia? pendingMedia; ReplyQuote? replyTo;
+  final _hiddenIds=<String>{};
   String get _cacheKey=>'dm_${ApiClient.instance.myId}_${widget.userId}';
   String get _typingContext=>'dm:${([ApiClient.instance.myId,widget.userId]..sort()).join(':')}';
   @override void initState(){super.initState();peerPub=widget.publicKey;peerOnline=widget.online;if(widget.initialText!=null)ctl.text=widget.initialText!;_init();}
-  @override void dispose(){_pushSub?.cancel();_syncTimer?.cancel();ctl.dispose();super.dispose();}
+  @override void dispose(){_pushSub?.cancel();_syncTimer?.cancel();ctl.dispose();captionCtl.dispose();scroll.dispose();super.dispose();}
   Future<void> _init() async {
-    // Cache-first: cached conversation paints immediately, no spinner.
+    // Cache-first: cached conversation paints immediately, no
+    // spinner, opened on the latest message at the bottom.
     final cached=await LocalCache.get(_cacheKey);
-    if(cached is List && mounted) setState(()=>messages=
-      cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
+    if(cached is List && mounted){
+      setState(()=>messages=
+        cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
+      scroll.jumpToBottom();
+    }
     _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
     // Foreground-only silent sync so typing/replies enter without
     // refresh; FCM wakes it instantly, nothing polls in background.
@@ -1166,12 +1646,18 @@ class _DmScreenState extends State<DmScreen> {
       final out=<Map<String,dynamic>>[]; final todo=<Map<String,dynamic>>[];
       for(final e in raw){
         final m=Map<String,dynamic>.from(e as Map);
+        if(_hiddenIds.contains('${m['id']}')) continue;
+        if(isDeletedMessage(m)){
+          m['plain']=null; out.add(m); continue;
+        }
         m['plain']=known['${m['id']}']??plainCache['dm:${m['id']}'];
         out.add(m);
         if(m['plain']==null) todo.add(m);
       }
+      final grew=out.length>messages.length;
       messages=out;
       if(mounted) setState(()=>loading=false);
+      scroll.maybeFollow(grew:grew);
       final needRecovery=<String>[];
       for(var i=0;i<todo.length;i+=24){
         final chunk=todo.sublist(i,min(i+24,todo.length));
@@ -1184,6 +1670,7 @@ class _DmScreenState extends State<DmScreen> {
           }catch(_){ needRecovery.add('${m['id']}'); }
         }));
         if(mounted) setState((){});
+        scroll.keepAtBottomIfFollowing();
         await Future<void>.delayed(Duration.zero);
       }
       await PlainCache.flush();
@@ -1226,48 +1713,113 @@ class _DmScreenState extends State<DmScreen> {
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty||sending) return;
     if(peerPub==null){ snack(context,'This student has not opened encrypted chat yet. Ask them to open MiddleSchools once.'); return; }
-    setState(()=>sending=true);
+    final reply=replyTo;
+    setState((){sending=true;replyTo=null;});
     try{
       final key=await KeyService.instance.sharedWith(peerPub!);
-      final enc=await KeyService.instance.encryptText(key,textPayload(text));
+      final enc=await KeyService.instance.encryptText(key,
+        textPayload(text,reply:reply));
       final body={'to':widget.userId,'ciphertext':enc['ciphertext'],'iv':enc['iv'],
         'senderPublicKey':KeyService.instance.pubJson,'recipientPublicKey':peerPub};
       try{ await ApiClient.instance.postJson('/api/messages',body); }
       catch(e){ await Outbox.enqueue('/api/messages',body);
         if(mounted) snack(context,'Offline. Message queued and will send when connection returns.'); }
-      ctl.clear(); await load();
+      ctl.clear(); await load(); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
   }
   Future<void> sendSticker(String sticker) async {
     if(peerPub==null){ snack(context,'This student has not opened encrypted chat yet.'); return; }
+    final reply=replyTo;
+    if(reply!=null) setState(()=>replyTo=null);
     try{
       final key=await KeyService.instance.sharedWith(peerPub!);
-      final enc=await KeyService.instance.encryptText(key,stickerPayload(sticker));
+      final enc=await KeyService.instance.encryptText(key,
+        stickerPayload(sticker,reply:reply));
       await ApiClient.instance.postJson('/api/messages',{'to':widget.userId,
         'ciphertext':enc['ciphertext'],'iv':enc['iv'],
         'senderPublicKey':KeyService.instance.pubJson,'recipientPublicKey':peerPub});
-      await load(silent:true);
+      await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
+  // Correction 12: picking never auto-sends. The preview shows
+  // first, the student adds a caption, then taps send.
   Future<void> sendMedia() async {
-    final m=await pickChatMedia(context); if(m==null) return;
-    await sendPicked(m);
+    final m=await pickChatMedia(context); if(m==null||!mounted) return;
+    setState((){pendingMedia=m;captionCtl.clear();});
   }
-  Future<void> sendPicked(PickedMedia m) async {
+  Future<void> sendPendingMedia() async {
+    final m=pendingMedia; if(m==null||sending) return;
+    var caption=captionCtl.text.trim();
+    if(caption.isEmpty&&ctl.text.trim().isNotEmpty){
+      caption=ctl.text.trim(); ctl.clear();
+    }
+    final reply=replyTo;
+    setState((){pendingMedia=null;captionCtl.clear();replyTo=null;});
+    await sendPicked(m,caption:caption,reply:reply);
+  }
+  Future<void> sendPicked(PickedMedia m,
+      {String caption='',ReplyQuote? reply}) async {
     if(sending) return;
     if(peerPub==null){ if(mounted) snack(context,'This student has not opened encrypted chat yet.'); return; }
     setState(()=>sending=true);
     try{
       final key=await KeyService.instance.sharedWith(peerPub!);
-      final payload=await uploadEncryptedChatMedia(key,m);
+      final payload=await uploadEncryptedChatMedia(key,m,
+        caption:caption,reply:reply);
       final enc=await KeyService.instance.encryptText(key,payload);
       await ApiClient.instance.postJson('/api/messages',{'to':widget.userId,
         'ciphertext':enc['ciphertext'],'iv':enc['iv'],
         'senderPublicKey':KeyService.instance.pubJson,'recipientPublicKey':peerPub});
-      await load();
+      await load(); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
+  }
+  // Correction 13 message actions.
+  void replyToMessage(Map<String,dynamic> m,String plain)=>
+    setState(()=>replyTo=(
+      name:m['fromMe']==true?ApiClient.instance.myName:widget.name,
+      text:payloadPreview(plain)));
+  Future<void> forwardMessage(Map<String,dynamic> m,String plain) async {
+    final friends=await showForwardSheet(context);
+    if(friends==null||friends.isEmpty||!mounted) return;
+    final sent=await forwardPayloadToFriends(
+      parseChatPayload(plain),friends,(p)=>decryptMedia(m,p));
+    if(mounted) snack(context,sent>0
+      ? 'Forwarded to $sent ${sent==1?'friend':'friends'}.'
+      : 'That message could not be forwarded.');
+  }
+  Future<void> reportMessage(Map<String,dynamic> m) async {
+    if(!await showReportMessageDialog(context)||!mounted) return;
+    try{
+      await ApiClient.instance.postJson('/api/report-message',{
+        'messageId':'${m['id']}',
+        'reportedUserId':m['fromMe']==true
+          ?ApiClient.instance.myId:widget.userId,
+        'context':'dm:${widget.userId}',
+        'reason':'Reported from chat: against community guidelines'});
+      if(mounted) snack(context,'Reported. Thank you.');
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  Future<void> deleteMessage(Map<String,dynamic> m) async {
+    final scope=await showDeleteMessageDialog(context,
+      own:m['fromMe']==true);
+    if(scope==null||!mounted) return;
+    setState((){
+      if(scope=='me'){
+        _hiddenIds.add('${m['id']}');
+        messages.removeWhere((e)=>'${e['id']}'=='${m['id']}');
+      }else{
+        m['deleted']=true; m['deletedByMe']=true; m['plain']=null;
+      }
+    });
+    LocalCache.put(_cacheKey,messages);
+    try{
+      await ApiClient.instance.postJson('/api/messages/delete',
+        {'messageId':'${m['id']}','scope':scope});
+    }catch(e){
+      if(mounted){ snack(context,'$e'); await load(silent:true); }
+    }
   }
   Future<List<int>?> decryptMedia(Map<String,dynamic> m,ChatPayload p) async {
     final secrets=<List<int>>[];
@@ -1379,21 +1931,29 @@ class _DmScreenState extends State<DmScreen> {
               textAlign:TextAlign.center,
               style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))))
         : RefreshIndicator(onRefresh:load,child:ListView(
+            controller:scroll.controller,
             padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
             for(final m in messages) Builder(builder:(_){
               final own=m['fromMe']==true;
-              final plain=m['plain'] as String?;
+              final deleted=isDeletedMessage(m);
+              final plain=deleted?null:m['plain'] as String?;
               final payloadKind=plain==null?'':parseChatPayload(plain).kind;
               final tight=payloadKind=='image'||payloadKind=='video'||
                 payloadKind=='sticker'||payloadKind=='legacy-media';
               final read='${m['status'] ?? ''}'.toLowerCase().contains('read')||
                 '${m['status'] ?? ''}'.toLowerCase().contains('seen')||m['read']==true;
-              return Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
+              final bubble=Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
                 child:GestureDetector(
-                  onLongPress:plain==null?null:()=>showActionSheet(c,[
-                    (ExpoIcons.copy,'Copy text',()=>copyText(c,payloadPreview(plain))),
-                    (ExpoIcons.select_all,'Select text',() async {}),
-                  ]),
+                  onLongPress:deleted
+                    ? ()=>showActionSheet(c,[
+                        (ExpoIcons.delete_outline,'Delete',
+                          ()=>deleteMessage(m))])
+                    : plain==null?null:()=>showMessageActions(c,
+                        onReply:()=>replyToMessage(m,plain),
+                        onForward:()=>forwardMessage(m,plain),
+                        onCopy:()=>copyText(c,payloadPreview(plain)),
+                        onReport:()=>reportMessage(m),
+                        onDelete:()=>deleteMessage(m)),
                   child:Container(margin:const EdgeInsets.only(bottom:7),
                     padding:EdgeInsets.fromLTRB(tight?5:11,tight?5:8,11,6),
                     constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.78),
@@ -1404,7 +1964,14 @@ class _DmScreenState extends State<DmScreen> {
                         bottomRight:Radius.circular(own?5:16)),
                       border:own?null:Border.all(color:MsColors.line),
                       boxShadow:const [BoxShadow(color:Color(0x14000000),blurRadius:10,offset:Offset(0,4))]),
-                    child:plain==null
+                    child:deleted
+                      ? Column(crossAxisAlignment:CrossAxisAlignment.end,mainAxisSize:MainAxisSize.min,children:[
+                          deletedBubble(own||m['deletedByMe']==true),
+                          const SizedBox(height:2),
+                          Text(clock(m['createdAt']),
+                            style:TextStyle(color:own?Colors.white60:MsColors.muted,fontSize:10)),
+                        ])
+                      : plain==null
                       ? Row(mainAxisSize:MainAxisSize.min,children:[
                           Icon(ExpoIcons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
                           const SizedBox(width:6),
@@ -1421,6 +1988,9 @@ class _DmScreenState extends State<DmScreen> {
                                 color:read?MsColors.green:Colors.white60)],
                           ]),
                         ]))));
+              if(plain==null||deleted) return bubble;
+              return SwipeToReply(swipeKey:ValueKey('swipe-dm-${m['id']}'),
+                onReply:()=>replyToMessage(m,plain),child:bubble);
             }),
             if(peerTyping) Align(alignment:Alignment.centerLeft,child:Column(
               crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1431,7 +2001,20 @@ class _DmScreenState extends State<DmScreen> {
                 Text('$first is typing...',style:const TextStyle(color:MsColors.muted,fontSize:12)),
               ])),
           ]))),
-      chatComposer(c,ctl,'Message $first...',send,sendMedia,sendPicked,sending:sending,onSticker:sendSticker,onChanged:_pingTyping),
+      if(replyTo!=null) ReplyQuoteBar(quote:replyTo!,
+        onCancel:()=>setState(()=>replyTo=null)),
+      if(pendingMedia!=null) ChatMediaPreview(media:pendingMedia!,
+        captionCtl:captionCtl,sending:sending,
+        onCancel:()=>setState((){pendingMedia=null;captionCtl.clear();}),
+        onSend:sendPendingMedia),
+      chatComposer(c,ctl,'Message $first...',
+        () async { if(pendingMedia!=null){ await sendPendingMedia(); }
+          else { await send(); } },
+        sendMedia,
+        (m) async { final r=replyTo;
+          if(r!=null) setState(()=>replyTo=null);
+          await sendPicked(m,reply:r); },
+        sending:sending,onSticker:sendSticker,onChanged:_pingTyping),
     ]));
   }
 }
@@ -1449,13 +2032,19 @@ class _GroupScreenState extends State<GroupScreen> {
   List<List<int>> _groupSecrets=[]; // every key generation we hold
   StreamSubscription<Map<String,dynamic>>? _pushSub; Timer? _syncTimer;
   int _lastTypingPing=0; bool _syncing=false; List<String> typingNames=[];
+  final scroll=ChatScroll(); final captionCtl=TextEditingController();
+  PickedMedia? pendingMedia; ReplyQuote? replyTo; bool sending=false;
+  final _hiddenIds=<String>{};
   String get _cacheKey=>'group_${ApiClient.instance.myId}_${widget.groupId}';
   @override void initState(){super.initState();_init();}
-  @override void dispose(){_pushSub?.cancel();_syncTimer?.cancel();ctl.dispose();super.dispose();}
+  @override void dispose(){_pushSub?.cancel();_syncTimer?.cancel();ctl.dispose();captionCtl.dispose();scroll.dispose();super.dispose();}
   Future<void> _init() async {
     final cached=await LocalCache.get(_cacheKey);
-    if(cached is List && mounted) setState(()=>messages=
-      cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
+    if(cached is List && mounted){
+      setState(()=>messages=
+        cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
+      scroll.jumpToBottom();
+    }
     _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
     _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
       if(mounted) load(silent:true);
@@ -1556,12 +2145,18 @@ class _GroupScreenState extends State<GroupScreen> {
       final out=<Map<String,dynamic>>[]; final todo=<Map<String,dynamic>>[];
       for(final e in ((r['messages'] as List?)??[])){
         final m=Map<String,dynamic>.from(e as Map);
+        if(_hiddenIds.contains('${m['id']}')) continue;
+        if(isDeletedMessage(m)){
+          m['plain']=null; out.add(m); continue;
+        }
         m['plain']=known['${m['id']}']??plainCache['group:${m['id']}'];
         out.add(m);
         if(m['plain']==null&&_groupSecrets.isNotEmpty) todo.add(m);
       }
+      final grew=out.length>messages.length;
       messages=out;
       if(mounted) setState(()=>loading=false);
+      scroll.maybeFollow(grew:grew);
       for(var i=0;i<todo.length;i+=24){
         final chunk=todo.sublist(i,min(i+24,todo.length));
         await Future.wait(chunk.map((m) async {
@@ -1575,6 +2170,7 @@ class _GroupScreenState extends State<GroupScreen> {
           }
         }));
         if(mounted) setState((){});
+        scroll.keepAtBottomIfFollowing();
         await Future<void>.delayed(Duration.zero);
       }
       await PlainCache.flush();
@@ -1588,38 +2184,112 @@ class _GroupScreenState extends State<GroupScreen> {
   }
   Future<void> sendSticker(String sticker) async {
     if(groupKey==null){ snack(context,note??'Group key restoring in a moment.'); return; }
+    final reply=replyTo;
+    if(reply!=null) setState(()=>replyTo=null);
     try{
-      final enc=await KeyService.instance.encryptText(groupKey!,stickerPayload(sticker));
+      final enc=await KeyService.instance.encryptText(groupKey!,
+        stickerPayload(sticker,reply:reply));
       await ApiClient.instance.postJson('/api/groups/${widget.groupId}/messages',
         {'ciphertext':enc['ciphertext'],'iv':enc['iv']});
-      await load(silent:true);
+      await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
   Future<void> send() async {
-    final text=ctl.text.trim(); if(text.isEmpty) return;
+    final text=ctl.text.trim(); if(text.isEmpty||sending) return;
     if(groupKey==null){ snack(context,note??'Group key restoring in a moment.'); return; }
+    final reply=replyTo;
+    setState((){sending=true;replyTo=null;});
     try{
-      final enc=await KeyService.instance.encryptText(groupKey!,textPayload(text));
+      final enc=await KeyService.instance.encryptText(groupKey!,
+        textPayload(text,reply:reply));
       final body={'ciphertext':enc['ciphertext'],'iv':enc['iv']};
       try{ await ApiClient.instance.postJson('/api/groups/${widget.groupId}/messages',body); }
       catch(e){ await Outbox.enqueue('/api/groups/${widget.groupId}/messages',body);
         if(mounted) snack(context,'Offline. Message queued.'); }
-      ctl.clear(); await load();
+      ctl.clear(); await load(); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
+    if(mounted) setState(()=>sending=false);
   }
+  // Correction 12: picking never auto-sends in group either.
   Future<void> sendMedia() async {
-    final m=await pickChatMedia(context); if(m==null) return;
-    await sendPicked(m);
+    final m=await pickChatMedia(context); if(m==null||!mounted) return;
+    setState((){pendingMedia=m;captionCtl.clear();});
   }
-  Future<void> sendPicked(PickedMedia m) async {
+  Future<void> sendPendingMedia() async {
+    final m=pendingMedia; if(m==null||sending) return;
+    var caption=captionCtl.text.trim();
+    if(caption.isEmpty&&ctl.text.trim().isNotEmpty){
+      caption=ctl.text.trim(); ctl.clear();
+    }
+    final reply=replyTo;
+    setState((){pendingMedia=null;captionCtl.clear();replyTo=null;});
+    await sendPicked(m,caption:caption,reply:reply);
+  }
+  Future<void> sendPicked(PickedMedia m,
+      {String caption='',ReplyQuote? reply}) async {
+    if(sending) return;
     if(groupKey==null){ if(mounted) snack(context,note??'Group key restoring in a moment.'); return; }
+    setState(()=>sending=true);
     try{
-      final payload=await uploadEncryptedChatMedia(groupKey!,m);
+      final payload=await uploadEncryptedChatMedia(groupKey!,m,
+        caption:caption,reply:reply);
       final enc=await KeyService.instance.encryptText(groupKey!,payload);
       await ApiClient.instance.postJson('/api/groups/${widget.groupId}/messages',
         {'ciphertext':enc['ciphertext'],'iv':enc['iv']});
-      await load();
+      await load(); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
+    if(mounted) setState(()=>sending=false);
+  }
+  // Correction 13 message actions.
+  String senderNameOf(Map<String,dynamic> m)=>m['fromMe']==true
+    ? ApiClient.instance.myName
+    : ('${m['senderName'] ?? ''}'.isNotEmpty
+        ? '${m['senderName']}' : 'Student');
+  String senderIdOf(Map<String,dynamic> m)=>m['fromMe']==true
+    ? ApiClient.instance.myId
+    : '${m['senderId'] ?? m['sender_id'] ?? m['user_id'] ?? m['uid'] ?? ''}';
+  void replyToMessage(Map<String,dynamic> m,String plain)=>
+    setState(()=>replyTo=(name:senderNameOf(m),
+      text:payloadPreview(plain)));
+  Future<void> forwardMessage(Map<String,dynamic> m,String plain) async {
+    final friends=await showForwardSheet(context);
+    if(friends==null||friends.isEmpty||!mounted) return;
+    final sent=await forwardPayloadToFriends(parseChatPayload(plain),
+      friends,(p)=>fetchEncryptedMedia(p,_groupSecrets));
+    if(mounted) snack(context,sent>0
+      ? 'Forwarded to $sent ${sent==1?'friend':'friends'}.'
+      : 'That message could not be forwarded.');
+  }
+  Future<void> reportMessage(Map<String,dynamic> m) async {
+    if(!await showReportMessageDialog(context)||!mounted) return;
+    try{
+      await ApiClient.instance.postJson('/api/report-message',{
+        'messageId':'${m['id']}','reportedUserId':senderIdOf(m),
+        'context':'group:${widget.groupId}',
+        'reason':'Reported from chat: against community guidelines'});
+      if(mounted) snack(context,'Reported. Thank you.');
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  Future<void> deleteMessage(Map<String,dynamic> m) async {
+    final scope=await showDeleteMessageDialog(context,
+      own:m['fromMe']==true);
+    if(scope==null||!mounted) return;
+    setState((){
+      if(scope=='me'){
+        _hiddenIds.add('${m['id']}');
+        messages.removeWhere((e)=>'${e['id']}'=='${m['id']}');
+      }else{
+        m['deleted']=true; m['deletedByMe']=true; m['plain']=null;
+      }
+    });
+    LocalCache.put(_cacheKey,messages);
+    try{
+      await ApiClient.instance.postJson('/api/messages/delete',
+        {'messageId':'${m['id']}','scope':scope,
+         'groupId':widget.groupId});
+    }catch(e){
+      if(mounted){ snack(context,'$e'); await load(silent:true); }
+    }
   }
   String clock(dynamic ms){
     final t=ms is num?ms.toInt():int.tryParse('${ms ?? ''}')??0;
@@ -1692,10 +2362,24 @@ class _GroupScreenState extends State<GroupScreen> {
               textAlign:TextAlign.center,
               style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))))
         : RefreshIndicator(onRefresh:load,child:ListView(
+            controller:scroll.controller,
             padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
             for(final m in messages) Builder(builder:(_){
-              final own=m['fromMe']==true; final plain=m['plain'] as String?;
-              return Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
+              final own=m['fromMe']==true;
+              final deleted=isDeletedMessage(m);
+              final plain=deleted?null:m['plain'] as String?;
+              final bubble=Align(alignment:own?Alignment.centerRight:Alignment.centerLeft,
+                child:GestureDetector(
+                  onLongPress:deleted
+                    ? ()=>showActionSheet(c,[
+                        (ExpoIcons.delete_outline,'Delete',
+                          ()=>deleteMessage(m))])
+                    : plain==null?null:()=>showMessageActions(c,
+                        onReply:()=>replyToMessage(m,plain),
+                        onForward:()=>forwardMessage(m,plain),
+                        onCopy:()=>copyText(c,payloadPreview(plain)),
+                        onReport:()=>reportMessage(m),
+                        onDelete:()=>deleteMessage(m)),
                 child:Container(margin:const EdgeInsets.only(bottom:7),
                   padding:const EdgeInsets.fromLTRB(11,8,11,6),
                   constraints:BoxConstraints(maxWidth:MediaQuery.of(c).size.width*0.78),
@@ -1717,7 +2401,8 @@ class _GroupScreenState extends State<GroupScreen> {
                           badge:hasVerifiedBadge({...m,'name':'${m['senderName']}'}),
                           pink:isPinkBadge('${m['senderName']}'))),
                       const SizedBox(height:3)],
-                    if(plain==null) Row(mainAxisSize:MainAxisSize.min,children:[
+                    if(deleted) deletedBubble(own||m['deletedByMe']==true)
+                    else if(plain==null) Row(mainAxisSize:MainAxisSize.min,children:[
                       Icon(ExpoIcons.schedule,size:15,color:own?Colors.white70:MsColors.muted),
                       const SizedBox(width:6),
                       Flexible(child:Text('Message unavailable, restoring in a moment',
@@ -1731,14 +2416,31 @@ class _GroupScreenState extends State<GroupScreen> {
                       if(own) ...[const SizedBox(width:3),
                         const Icon(ExpoIcons.done_all,size:14,color:Colors.white60)],
                     ])),
-                  ])));
+                  ]))));
+              if(plain==null||deleted) return bubble;
+              return SwipeToReply(
+                swipeKey:ValueKey('swipe-group-${m['id']}'),
+                onReply:()=>replyToMessage(m,plain),child:bubble);
             })]))),
       if(typingNames.isNotEmpty) Align(alignment:Alignment.centerLeft,
         child:Padding(padding:const EdgeInsets.fromLTRB(14,2,14,4),
           child:Text('${typingNames.first.split(' ').first} is typing...',
             style:const TextStyle(color:MsColors.muted,fontSize:12,
               fontWeight:FontWeight.w700)))),
-      chatComposer(c,ctl,'Message group...',send,sendMedia,sendPicked,onSticker:sendSticker,onChanged:_pingTyping),
+      if(replyTo!=null) ReplyQuoteBar(quote:replyTo!,
+        onCancel:()=>setState(()=>replyTo=null)),
+      if(pendingMedia!=null) ChatMediaPreview(media:pendingMedia!,
+        captionCtl:captionCtl,sending:sending,
+        onCancel:()=>setState((){pendingMedia=null;captionCtl.clear();}),
+        onSend:sendPendingMedia),
+      chatComposer(c,ctl,'Message group...',
+        () async { if(pendingMedia!=null){ await sendPendingMedia(); }
+          else { await send(); } },
+        sendMedia,
+        (m) async { final r=replyTo;
+          if(r!=null) setState(()=>replyTo=null);
+          await sendPicked(m,reply:r); },
+        sending:sending,onSticker:sendSticker,onChanged:_pingTyping),
     ]));
 }
 List<int> base64DecodeSafe(String s){ try{ return base64Decode(s); }catch(_){ return []; } }
@@ -1749,6 +2451,7 @@ class AssistantScreen extends StatefulWidget {
 }
 class _AssistantScreenState extends State<AssistantScreen> {
   final ctl=TextEditingController();
+  final scroll=ChatScroll();
   final msgs=<Map<String,dynamic>>[];
   bool busy=false; PickedMedia? pending;
   // Persistent on-device Assistant history for this student only.
@@ -1757,6 +2460,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   // memory: cache key is scoped to the signed-in user id.
   String get cacheKey=>'assistant_cache_${ApiClient.instance.myId}';
   @override void initState(){super.initState();restoreCache();}
+  @override void dispose(){ctl.dispose();scroll.dispose();super.dispose();}
   Future<void> restoreCache() async {
     try{
       final prefs=await SharedPreferences.getInstance();
@@ -1774,7 +2478,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
         }
         return m;
       }).toList();
-      if(mounted) setState(()=>msgs.addAll(restored));
+      if(mounted){
+        setState(()=>msgs.addAll(restored));
+        scroll.jumpToBottom();
+      }
     }catch(_){}
   }
   Future<void> saveCache() async {
@@ -1797,6 +2504,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         msgs.add({'text':reply,'own':false,
           'at':DateTime.now().millisecondsSinceEpoch});
       });
+      scroll.maybeFollow(grew:true);
     }catch(_){
       // Never show raw TimeoutException or exception text to a student.
       setState((){
@@ -1807,6 +2515,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           'retryImageUrl':imageUrl,
           'at':DateTime.now().millisecondsSinceEpoch});
       });
+      scroll.maybeFollow(grew:true);
     }
     await saveCache();
   }
@@ -1819,6 +2528,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if(picked==null){
         setState(()=>msgs.add({'text':caption,'own':true,
           'at':DateTime.now().millisecondsSinceEpoch}));
+        scroll.jumpToBottom();
         await saveCache();
         await askAssistant(caption);
       } else {
@@ -1827,6 +2537,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         final marker=mediaMarker(up,picked,caption:caption);
         setState(()=>msgs.add({'text':marker,'own':true,
           'at':DateTime.now().millisecondsSinceEpoch}));
+        scroll.jumpToBottom();
         await saveCache();
         final url=ApiClient.instance.mediaUrl(up['url'] ?? up['key']);
         await askAssistant(
@@ -1931,7 +2642,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   textAlign:TextAlign.center,
                   style:TextStyle(color:MsColors.muted,height:1.35,fontSize:12.5)),
               ]))))
-          : ListView(padding:const EdgeInsets.fromLTRB(14,10,14,6),children:[
+          : ListView(controller:scroll.controller,
+              padding:const EdgeInsets.fromLTRB(14,10,14,6),children:[
               Center(child:Container(
                 padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
                 decoration:BoxDecoration(color:MsColors.grey,borderRadius:BorderRadius.circular(14)),
