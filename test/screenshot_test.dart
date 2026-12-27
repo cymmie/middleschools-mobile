@@ -19,6 +19,7 @@ import 'package:middleschools/features/search/search_screen.dart';
 import 'package:middleschools/features/create_post/create_post_screen.dart';
 import 'package:middleschools/features/chats/chats_screen.dart';
 import 'package:middleschools/features/feed/feed_screen.dart';
+import 'package:middleschools/features/profile/profile_screen.dart';
 import 'package:middleschools/host/crypto_keys.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -158,7 +159,9 @@ Map<String, dynamic> _fakePayload(String path) {
         'incoming': [person('u6', 'Aisha Bello', online: true, mutual: 4),
                      person('u7', 'David Okafor', mutual: 2)],
         'friends': [person('u1', 'Mercy Ogunyinka', online: true),
-                    person('u2', 'Nathan Adeyemi')],
+                    person('u2', 'Nathan Adeyemi'),
+                    person('u3', 'Segz Bello'),
+                    person('u4', 'Hannah Yusuf')],
         'suggested': [person('u8', 'Funmi Adeleke', mutual: 6)],
       };
     case '/api/discover':
@@ -199,11 +202,14 @@ Map<String, dynamic> _fakePayload(String path) {
         'class': {'name': 'SS2 Science', 'memberCount': 42},
       };
     case '/api/me':
-      return {'user': person('me', 'Student')};
+      return {'user': {...person('me', 'Nathan'),
+          'school':'Holiness Foundation College, Saki','class_level':'SSS 2',
+          'verifiedUntil':DateTime.now().add(const Duration(days:20))
+              .millisecondsSinceEpoch}};
     case '/api/posts':
       return {'posts': [
         {'id': 'p1', 'type': 'School Life',
-         'author': {'id': 'a1', 'name': 'Mercy',
+         'uid':'me','author': {'id': 'me', 'name': 'Nathan',
            'school': 'Saki Secondary School', 'class_level': '',
            'avatar': ''},
          'text': 'Debate practice today was intense! Our team is '
@@ -529,6 +535,30 @@ void main() {
         const DmScreen(userId:'u1',name:'Mercy',online:true));
   });
 
+  testWidgets('profile approved design', (tester) async {
+    await shot(tester,'profile',Scaffold(
+      appBar:AppBar(automaticallyImplyLeading:false,titleSpacing:16,
+        toolbarHeight:62,title:const MsLogo(),actions:[
+          Padding(padding:const EdgeInsets.only(right:14),child:Material(
+            color:MsColors.black,borderRadius:BorderRadius.circular(12),
+            child:IconButton(icon:const Icon(ExpoIcons.menu,color:Colors.white),
+              onPressed:(){})))]),
+      body:const ProfileScreen(),
+      bottomNavigationBar:const MsBottomNav(selected:4)));
+  });
+  testWidgets('assistant picture caption approved design', (tester) async {
+    SharedPreferences.setMockInitialValues({'assistant_cache_':jsonEncode([
+      {'text':'MS_MEDIA:{"url":"/media/assignment.png","kind":"image",'
+          '"caption":"What do you know by this?"}','own':true,
+       'at':DateTime.now().millisecondsSinceEpoch},
+      {'text':'Assistant took too long to reply. Check your connection, '
+          'then tap Try again.','own':false,'retry':true,
+       'retryMessage':'What do you know by this?','retryImageUrl':'',
+       'at':DateTime.now().millisecondsSinceEpoch},
+    ])});
+    await shot(tester,'assistant-picture',const AssistantScreen());
+    SharedPreferences.setMockInitialValues({});
+  });
   for (final e in <String, Widget>{
     'clubs': const ClubsScreen(),
     'notes': const NotesScreen(),

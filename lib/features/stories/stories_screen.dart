@@ -194,9 +194,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
                     overflow:TextOverflow.ellipsis)),
                   if(hasVerifiedBadge({...author,'name':name}))
                     Padding(padding:const EdgeInsets.only(left:5),
-                      child:Icon(ExpoIcons.verified,size:19,
-                        color:isPinkBadge(name)
-                          ? MsColors.pink : const Color(0xFF1D9BF0))),
+                      child:MsVerifiedBadge(pink:isPinkBadge(name),size:18)),
                 ]),
                 if(schoolLine.isNotEmpty) Padding(
                   padding:const EdgeInsets.only(top:1),

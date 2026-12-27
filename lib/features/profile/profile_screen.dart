@@ -81,15 +81,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override Widget build(BuildContext c){
     if(loading||error!=null) return Scaffold(body:SafeArea(child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     final u=me ?? ApiClient.instance.user ?? {};
-    final cover=ApiClient.instance.mediaUrl(u['cover'] ?? u['cover_key']);
+    final cover=ApiClient.instance.userMedia(u,'cover');
+    final avatar=ApiClient.instance.userMedia(u,'avatar');
     final isAdmin=['Zenas Ayansipe','MiddleSchools'].contains('${u['name']}');
+    final premium=isAdmin||ApiClient.instance.isPremium||hasVerifiedBadge(u);
     return RefreshIndicator(onRefresh:load,child:ListView(
       padding:const EdgeInsets.only(bottom:24),children:[
       Stack(clipBehavior:Clip.none,children:[
-        Container(height:168,width:double.infinity,color:MsColors.black,
-          child:cover.isNotEmpty?Image.network(cover,fit:BoxFit.cover,
-            errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter()))
-          :CustomPaint(painter:_CoverPainter())),
+        InkWell(onTap:cover.isEmpty?null:()=>showMsImageViewer(c,cover,title:'Cover photo'),
+          child:Container(height:168,width:double.infinity,color:MsColors.black,
+            child:cover.isNotEmpty?Image.network(cover,fit:BoxFit.cover,
+              errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter()))
+            :CustomPaint(painter:_CoverPainter()))),
         if('${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty)
           Positioned(top:14,right:16,child:Container(
             padding:const EdgeInsets.symmetric(horizontal:11,vertical:6),
@@ -107,20 +110,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child:IconButton(icon:const Icon(ExpoIcons.photo_camera_outlined,color:MsColors.black),
             tooltip:'Change cover',onPressed:()=>pickUpload('cover')))),
         Positioned(left:18,bottom:-44,child:Stack(children:[
-          Container(decoration:BoxDecoration(shape:BoxShape.circle,
-            border:Border.all(color:Colors.white,width:4),
-            boxShadow:const[BoxShadow(color:Color(0x2A000000),blurRadius:16,offset:Offset(0,6))]),
-            child:MsAvatar(name:'${u['name'] ?? 'Student'}',
-              imageUrl:'${u['avatar'] ?? ''}',radius:45)),
-          if(isAdmin||ApiClient.instance.isPremium)
+          InkWell(onTap:avatar.isEmpty?null:()=>showMsImageViewer(c,avatar,
+              title:'Profile picture'),
+            customBorder:const CircleBorder(),
+            child:Container(decoration:BoxDecoration(shape:BoxShape.circle,
+              border:Border.all(color:Colors.white,width:4),
+              boxShadow:const[BoxShadow(color:Color(0x2A000000),blurRadius:16,offset:Offset(0,6))]),
+              child:MsAvatar(name:'${u['name'] ?? 'Student'}',
+                imageUrl:avatar,radius:45))),
+          if(isAdmin)
             Positioned(right:0,bottom:2,child:Container(
-              padding:const EdgeInsets.all(5),
-              decoration:BoxDecoration(
-                color:isAdmin?MsColors.pink:const Color(0xFF1D9BF0),
-                shape:BoxShape.circle,
+              padding:const EdgeInsets.all(6),
+              decoration:BoxDecoration(color:MsColors.pink,shape:BoxShape.circle,
                 border:Border.all(color:Colors.white,width:2)),
               child:const Icon(ExpoIcons.workspace_premium_rounded,
-                color:Colors.white,size:15))),
+                color:Colors.white,size:16)))
+          else if(premium)
+            const Positioned(right:0,bottom:2,
+              child:MsVerifiedBadge(size:27)),
         ])),
       ]),
       const SizedBox(height:56),
@@ -166,14 +173,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if('${u['bio'] ?? ''}'.isNotEmpty) Padding(
           padding:const EdgeInsets.only(top:8),child:Text('${u['bio']}')),
         const SizedBox(height:18),
-        MsCard(padding:const EdgeInsets.symmetric(horizontal:8,vertical:15),
-          child:Row(children:[
+        Row(children:[
           stat('${friends.length}','Friends'),
           Container(width:1,height:36,color:MsColors.line),
           stat('${myPosts.length}','Posts'),
           Container(width:1,height:36,color:MsColors.line),
           stat('${discover.length}','Classmates'),
-        ])),
+        ]),
         const SizedBox(height:16),
         Row(children:[
           Expanded(child:SizedBox(height:50,child:FilledButton.icon(
@@ -200,21 +206,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
               shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14))),
             child:const Icon(ExpoIcons.more_horiz_rounded))),
         ]),
-        const SizedBox(height:12),
-        SizedBox(height:52,child:FilledButton(
-          onPressed:()=>Navigator.push(c,MaterialPageRoute(
-            builder:(_)=>const PremiumScreen())),
-          style:FilledButton.styleFrom(backgroundColor:MsColors.black,
-            foregroundColor:Colors.white,
-            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(26))),
-          child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-            const Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.yellow,size:23),
-            const SizedBox(width:9),
-            Text(ApiClient.instance.isPremium?'Premium active':'Get Verified',
-              style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
-          ]))),
+        if(!premium) ...[
+          const SizedBox(height:12),
+          SizedBox(height:52,child:FilledButton(
+            onPressed:()=>Navigator.push(c,MaterialPageRoute(
+              builder:(_)=>const PremiumScreen())),
+            style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+              foregroundColor:Colors.white,
+              shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(26))),
+            child:const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+              MsVerifiedBadge(size:23),
+              SizedBox(width:9),
+              Text('Get Verified',
+                style:TextStyle(fontWeight:FontWeight.w900,fontSize:16)),
+            ]))),
+        ],
         const SizedBox(height:24),
-        MsCard(padding:const EdgeInsets.all(16),child:Column(
+        Column(
           crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[const Expanded(child:Text('Friends',
             style:TextStyle(fontSize:19,fontWeight:FontWeight.w900))),
@@ -239,7 +247,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             for(final raw in friends.take(4)) Expanded(child:Builder(builder:(_){
               final f=Map<String,dynamic>.from(raw as Map);
               return Column(children:[
-                MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:'${f['avatar'] ?? ''}',
+                MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:ApiClient.instance.userMedia(f,'avatar'),
                   radius:35,online:f['online']==true),
                 const SizedBox(height:7),
                 Text('${f['name'] ?? ''}'.split(' ').first,
@@ -259,8 +267,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 decoration:BoxDecoration(color:MsColors.grey,
                   borderRadius:BorderRadius.circular(13)),
                 child:Row(children:[
-                  const Icon(ExpoIcons.groups_outlined,size:20),
-                  const SizedBox(width:10),
+                  SizedBox(width:52,height:26,child:Stack(children:[
+                    for(var i=0;i<friends.take(3).length;i++)
+                      Positioned(left:i*15.0,child:Container(
+                        decoration:BoxDecoration(shape:BoxShape.circle,
+                          border:Border.all(color:Colors.white,width:2)),
+                        child:MsAvatar(
+                          name:'${(friends[i] as Map)['name'] ?? 'Student'}',
+                          imageUrl:ApiClient.instance.userMedia(
+                            Map<String,dynamic>.from(friends[i] as Map),'avatar'),
+                          radius:12))),
+                  ])),
+                  const SizedBox(width:8),
                   Expanded(child:Text(
                     'Mutual friends: ${friends.take(2).map((e)=>'${(e as Map)['name']}'.split(' ').first).join(', ')}'
                     '${friends.length>2?' + ${friends.length-2} others':''}',
@@ -270,7 +288,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ])),
         const SizedBox(height:16),
-        MsCard(padding:const EdgeInsets.all(16),child:Column(
+        Column(
           crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[
             const Text('Friend Requests',
@@ -295,7 +313,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           for(final raw in incoming.take(3)) Builder(builder:(_){
             final f=Map<String,dynamic>.from(raw as Map);
             return Padding(padding:const EdgeInsets.only(bottom:14),child:Row(children:[
-              MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:'${f['avatar'] ?? ''}',radius:25),
+              MsAvatar(name:'${f['name'] ?? 'Student'}',imageUrl:ApiClient.instance.userMedia(f,'avatar'),radius:25),
               const SizedBox(width:11),
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 VerifiedName(name:'${f['name'] ?? 'Student'}',size:15,
@@ -322,7 +340,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child:const Text('Remove',style:TextStyle(fontWeight:FontWeight.w800)))),
             ]));
           }),
-        ])),
+        ]),
         const SizedBox(height:24),
         Row(children:[const Expanded(child:Text('Posts',
           style:TextStyle(fontSize:20,fontWeight:FontWeight.w900))),

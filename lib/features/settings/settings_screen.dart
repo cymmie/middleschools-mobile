@@ -143,9 +143,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style:const TextStyle(fontWeight:FontWeight.w900,fontSize:15),
           overflow:TextOverflow.ellipsis)),
           if(hasVerifiedBadge(me)) ...[const SizedBox(width:5),
-            Icon(ExpoIcons.verified,size:15,
-              color:isPinkBadge(ApiClient.instance.myName)
-                ?MsColors.pink:const Color(0xFF1D9BF0))]]),
+            MsVerifiedBadge(pink:isPinkBadge(ApiClient.instance.myName),size:15)]]),
         subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text('${me['school'] ?? 'Student'} - ${me['class_level'] ?? me['classLevel'] ?? ''}',
             style:const TextStyle(color:MsColors.muted,fontSize:11),overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false),
@@ -243,7 +241,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('Logout',style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
           Spacer(),Icon(ExpoIcons.arrow_forward_rounded,size:19)]))),
       const SizedBox(height:12),
-      const Center(child:Text('MiddleSchools\nVersion 0.3.14',textAlign:TextAlign.center,
+      const Center(child:Text('MiddleSchools\nVersion 0.3.15',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:11))),
     ]));
   }
@@ -448,7 +446,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))))),
         ])),
         const SizedBox(height:11),
-        const Center(child:Text('MiddleSchools v0.3.14 - Storage & Data',
+        const Center(child:Text('MiddleSchools v0.3.15 - Storage & Data',
           style:TextStyle(color:MsColors.muted,fontSize:11))),
       ]));
   }

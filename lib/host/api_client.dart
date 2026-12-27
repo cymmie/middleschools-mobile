@@ -56,8 +56,8 @@ class ApiClient {
   }
   Future<dynamic> getJson(String path) async =>
       _decode(await http.get(Uri.parse('$base$path'), headers:_headers).timeout(const Duration(seconds:25)));
-  Future<dynamic> postJson(String path, [Map<String,dynamic> body = const {}]) async =>
-      _decode(await http.post(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(const Duration(seconds:25)));
+  Future<dynamic> postJson(String path, [Map<String,dynamic> body = const {}, Duration timeout = const Duration(seconds:25)]) async =>
+      _decode(await http.post(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(timeout));
   Future<dynamic> patchJson(String path, Map<String,dynamic> body) async =>
       _decode(await http.patch(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(const Duration(seconds:25)));
   Future<dynamic> deleteJson(String path) async =>
@@ -100,8 +100,16 @@ class ApiClient {
     return Map<String,dynamic>.from(_decode(res) as Map);
   }
   String mediaUrl(dynamic v) {
-    final s = '${v ?? ''}';
+    var s = '${v ?? ''}'.trim();
     if (s.isEmpty || s == 'null') return '';
-    return s.startsWith('http') ? s : '$base$s';
+    if (s.startsWith('http://') || s.startsWith('https://')) return s;
+    if (s.startsWith('/')) return '$base$s';
+    // Backend sometimes returns only the storage key (avatar_key,
+    // cover_key, upload key). A bare key is media, never a web page.
+    return '$base/media/$s';
+  }
+  String userMedia(Map? u, String field) {
+    if (u == null) return '';
+    return mediaUrl(u[field] ?? u['${field}_key'] ?? u['${field}Key']);
   }
 }

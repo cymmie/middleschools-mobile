@@ -2,6 +2,7 @@
 import 'dart:async';
 import '../../host/expo_icons.dart';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
@@ -75,9 +76,10 @@ Future<PickedMedia?> pickChatMedia(BuildContext c) async {
     mime:f.mimeType??(choice=='video'?'video/mp4':'image/jpeg'),
     kind:choice=='video'?'video':'image');
 }
-String mediaMarker(Map<String,dynamic> up,PickedMedia m){
+String mediaMarker(Map<String,dynamic> up,PickedMedia m,{String caption=''}){
   final url='${up['url'] ?? up['key'] ?? ''}';
-  return 'MS_MEDIA:${jsonEncode({'url':url,'kind':m.kind,'name':m.name,'mime':m.mime})}';
+  return 'MS_MEDIA:${jsonEncode({'url':url,'kind':m.kind,'mime':m.mime,
+    if(caption.trim().isNotEmpty)'caption':caption.trim()})}';
 }
 Widget mediaBubble(BuildContext c,String plain,bool own){
   if(!plain.startsWith('MS_MEDIA:')) return SelectableText(plain,
@@ -87,22 +89,26 @@ Widget mediaBubble(BuildContext c,String plain,bool own){
     final url=ApiClient.instance.mediaUrl(m['url']);
     final kind='${m['kind']}';
     if(kind=='image'&&url.isNotEmpty){
-      return InkWell(onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication),
-        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          ClipRRect(borderRadius:BorderRadius.circular(12),
-            child:Image.network(url,width:232,height:148,fit:BoxFit.cover,
-              errorBuilder:(_,__,___)=>const SizedBox(width:232,height:148,
-                child:Icon(ExpoIcons.broken_image_outlined,size:34)))),
-          const SizedBox(height:5),
-          Text('${m['name'] ?? 'Picture'}',
-            style:TextStyle(color:own?Colors.white:MsColors.black,fontSize:13)),
-        ]));
+      final caption='${m['caption'] ?? ''}'.trim();
+      return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        InkWell(onTap:()=>showMsImageViewer(c,url),
+          borderRadius:BorderRadius.circular(12),
+          child:ClipRRect(borderRadius:BorderRadius.circular(12),
+            child:Image.network(url,width:232,height:190,fit:BoxFit.cover,
+              errorBuilder:(_,__,___)=>const SizedBox(width:232,height:190,
+                child:Icon(ExpoIcons.broken_image_outlined,size:34))))),
+        if(caption.isNotEmpty) Padding(
+          padding:const EdgeInsets.fromLTRB(5,7,5,2),
+          child:Text(caption,style:TextStyle(
+            color:own?Colors.white:MsColors.black,fontSize:14,height:1.35,
+            fontWeight:FontWeight.w600))),
+      ]);
     }
     if(kind=='audio'&&url.isNotEmpty) return VoiceBubble(url:url,own:own);
     return ListTile(contentPadding:EdgeInsets.zero,dense:true,
       leading:Icon(kind=='video'?ExpoIcons.play_circle_outline:ExpoIcons.insert_drive_file_outlined,
         color:own?Colors.white:MsColors.black,size:28),
-      title:Text('${m['name'] ?? kind}',style:TextStyle(color:own?Colors.white:MsColors.black)),
+      title:Text(kind=='video'?'Video':'File',style:TextStyle(color:own?Colors.white:MsColors.black)),
       subtitle:Text(kind=='video'?'Video - tap to play':'File - tap to open',
         style:TextStyle(color:own?Colors.white60:MsColors.muted)),
       onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication));
@@ -901,7 +907,7 @@ class AssistantScreen extends StatefulWidget {
 class _AssistantScreenState extends State<AssistantScreen> {
   final ctl=TextEditingController();
   final msgs=<Map<String,dynamic>>[];
-  bool busy=false;
+  bool busy=false; PickedMedia? pending;
   // Persistent on-device Assistant history for this student only.
   // Server still wipes its copy within 24 hours; local cache stays
   // on the phone until the student clears app data. No cross-student
@@ -914,8 +920,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final raw=prefs.getString(cacheKey);
       if(raw==null||raw.isEmpty) return;
       final list=jsonDecode(raw) as List;
-      if(mounted) setState(()=>msgs.addAll(
-        list.map((e)=>Map<String,dynamic>.from(e as Map))));
+      final restored=list.map((e){
+        final m=Map<String,dynamic>.from(e as Map);
+        final text='${m['text'] ?? ''}';
+        if(m['own']!=true && (text.contains('TimeoutException') ||
+            text.contains('Future not completed') ||
+            text.startsWith('Exception:'))){
+          m['text']='Assistant took too long to reply. Please try again.';
+          m['retry']=true;
+        }
+        return m;
+      }).toList();
+      if(mounted) setState(()=>msgs.addAll(restored));
     }catch(_){}
   }
   Future<void> saveCache() async {
@@ -925,33 +941,80 @@ class _AssistantScreenState extends State<AssistantScreen> {
       await prefs.setString(cacheKey,jsonEncode(keep));
     }catch(_){}
   }
-  Future<void> send() async {
-    final text=ctl.text.trim(); if(text.isEmpty||busy) return;
-    setState((){msgs.add({'text':text,'own':true,'at':DateTime.now().millisecondsSinceEpoch});ctl.clear();busy=true;});
-    await saveCache();
+  Future<void> askAssistant(String message,{String imageUrl='',
+      Map<String,dynamic>? failed}) async {
     try{
-      final r=await ApiClient.instance.postJson('/api/assistant/chat',{'message':text});
-      setState(()=>msgs.add({'text':'${(r as Map)['reply'] ?? ''}','own':false,'at':DateTime.now().millisecondsSinceEpoch}));
-    }catch(e){ setState(()=>msgs.add({'text':'$e','own':false,'at':DateTime.now().millisecondsSinceEpoch})); }
+      final r=await ApiClient.instance.postJson('/api/assistant/chat',
+        {'message':message,if(imageUrl.isNotEmpty)'imageUrl':imageUrl},
+        const Duration(seconds:90));
+      final reply='${(r as Map)['reply'] ?? ''}'.trim();
+      if(reply.isEmpty) throw Exception('empty reply');
+      setState((){
+        if(failed!=null) msgs.remove(failed);
+        msgs.add({'text':reply,'own':false,
+          'at':DateTime.now().millisecondsSinceEpoch});
+      });
+    }catch(_){
+      // Never show raw TimeoutException or exception text to a student.
+      setState((){
+        if(failed!=null) msgs.remove(failed);
+        msgs.add({'text':'Assistant took too long to reply. '
+            'Check your connection, then tap Try again.',
+          'own':false,'retry':true,'retryMessage':message,
+          'retryImageUrl':imageUrl,
+          'at':DateTime.now().millisecondsSinceEpoch});
+      });
+    }
     await saveCache();
+  }
+  Future<void> send() async {
+    final caption=ctl.text.trim();
+    if(busy||(caption.isEmpty&&pending==null)) return;
+    final picked=pending;
+    setState((){busy=true;pending=null;ctl.clear();});
+    try{
+      if(picked==null){
+        setState(()=>msgs.add({'text':caption,'own':true,
+          'at':DateTime.now().millisecondsSinceEpoch}));
+        await saveCache();
+        await askAssistant(caption);
+      } else {
+        final up=await ApiClient.instance.uploadMedia(
+          picked.path,'assistant',picked.mime);
+        final marker=mediaMarker(up,picked,caption:caption);
+        setState(()=>msgs.add({'text':marker,'own':true,
+          'at':DateTime.now().millisecondsSinceEpoch}));
+        await saveCache();
+        final url=ApiClient.instance.mediaUrl(up['url'] ?? up['key']);
+        await askAssistant(
+          caption.isEmpty
+            ? 'Please solve the assignment in the picture step by step.'
+            : caption,
+          imageUrl:url);
+      }
+    }catch(_){
+      setState(()=>msgs.add({'text':'That picture could not be sent. '
+          'Check your connection, then try again.','own':false,'retry':true,
+        'retryMessage':caption,'retryImageUrl':'',
+        'at':DateTime.now().millisecondsSinceEpoch}));
+      await saveCache();
+    }
     if(mounted) setState(()=>busy=false);
   }
   Future<void> sendMedia() async {
-    final m=await pickChatMedia(context); if(m==null||busy) return;
+    if(busy) return;
+    final m=await pickChatMedia(context); if(m==null) return;
+    // Select first, add text, then send together. Nothing uploads
+    // or sends until the student taps send.
+    setState(()=>pending=m);
+  }
+  Future<void> retryMessage(Map<String,dynamic> m) async {
+    if(busy) return;
+    final message='${m['retryMessage'] ?? ''}'.trim();
+    if(message.isEmpty){ snack(context,'Write your question again, then send.'); return; }
     setState(()=>busy=true);
-    try{
-      final up=await ApiClient.instance.uploadMedia(m.path,'assistant',m.mime);
-      final marker=mediaMarker(up,m);
-      setState(()=>msgs.add({'text':marker,'own':true,'at':DateTime.now().millisecondsSinceEpoch}));
-      await saveCache();
-      final url=ApiClient.instance.mediaUrl(up['url'] ?? up['key']);
-      final r=await ApiClient.instance.postJson('/api/assistant/chat',
-        {'message':'Please help with this ${m.kind} for my schoolwork: $url'});
-      setState(()=>msgs.add({'text':'${(r as Map)['reply'] ?? ''}','own':false,
-        'at':DateTime.now().millisecondsSinceEpoch}));
-    }catch(e){ setState(()=>msgs.add({'text':'$e','own':false,
-      'at':DateTime.now().millisecondsSinceEpoch})); }
-    await saveCache();
+    await askAssistant(message,
+      imageUrl:'${m['retryImageUrl'] ?? ''}',failed:m);
     if(mounted) setState(()=>busy=false);
   }
   Future<void> sendPrompt(String prompt) async {
@@ -1065,6 +1128,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
                         const SizedBox(height:6),
                         mediaBubble(c,'${m['text']}',false),
+                        if(m['retry']==true) Padding(
+                          padding:const EdgeInsets.only(top:9),
+                          child:SizedBox(height:38,child:FilledButton.icon(
+                            onPressed:busy?null:()=>retryMessage(m),
+                            style:FilledButton.styleFrom(
+                              backgroundColor:MsColors.black,
+                              foregroundColor:Colors.white,
+                              shape:RoundedRectangleBorder(
+                                borderRadius:BorderRadius.circular(12))),
+                            icon:const Icon(ExpoIcons.reply_outlined,size:17),
+                            label:const Text('Try again',
+                              style:TextStyle(fontWeight:FontWeight.w900))))),
                         const SizedBox(height:8),
                         Row(children:[
                           InkWell(onTap:()=>copyText(c,'${m['text']}'),
@@ -1126,13 +1201,39 @@ class _AssistantScreenState extends State<AssistantScreen> {
             Expanded(child:Text(
               'Note: This chat is saved in local cache on your phone only. For schoolwork only.',
               style:TextStyle(height:1.35,fontSize:12.5,color:MsColors.black)))])),
+        if(pending!=null) Container(
+          margin:const EdgeInsets.fromLTRB(14,8,14,0),
+          padding:const EdgeInsets.all(9),
+          decoration:msCardDecoration(c,radius:16),
+          child:Row(children:[
+            ClipRRect(borderRadius:BorderRadius.circular(11),
+              child:pending!.kind=='image'
+                ? Image.file(File(pending!.path),width:58,height:58,fit:BoxFit.cover,
+                    errorBuilder:(_,__,___)=>const SizedBox(width:58,height:58,
+                      child:Icon(ExpoIcons.photo_outlined,size:26)))
+                : Container(width:58,height:58,color:MsColors.grey,
+                    child:Icon(pending!.kind=='video'
+                      ?ExpoIcons.videocam_outlined:ExpoIcons.insert_drive_file_outlined,
+                      size:26))),
+            const SizedBox(width:11),
+            const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,
+              children:[
+                Text('Picture ready',style:TextStyle(fontWeight:FontWeight.w900)),
+                SizedBox(height:2),
+                Text('Add your question below, then tap send.',
+                  style:TextStyle(color:MsColors.muted,fontSize:12.5,height:1.3)),
+              ])),
+            IconButton(icon:const Icon(ExpoIcons.close_rounded),
+              tooltip:'Remove picture',
+              onPressed:busy?null:()=>setState(()=>pending=null)),
+          ])),
         SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(14,8,14,10),
           child:Row(children:[
           Expanded(child:Container(decoration:msCardDecoration(c,radius:24),
             child:TextField(controller:ctl,
               style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600),
               textInputAction:TextInputAction.send,
-              decoration:InputDecoration(hintText:'Ask about your schoolwork...',
+              decoration:InputDecoration(hintText:pending==null?'Ask about your schoolwork...':'Add a caption...',
                 filled:false,border:InputBorder.none,
                 enabledBorder:InputBorder.none,focusedBorder:InputBorder.none,
                 contentPadding:const EdgeInsets.fromLTRB(16,11,4,11),

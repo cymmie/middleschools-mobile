@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/host/theme.dart';
 import 'package:middleschools/host/widgets.dart';
+import 'package:middleschools/features/chats/chats_screen.dart';
 void main(){
   testWidgets('approved logo and palette, no blue design', (tester) async {
     await tester.pumpWidget(MaterialApp(theme:msTheme(Brightness.light),
@@ -22,5 +23,27 @@ void main(){
       expect(find.text(label), findsOneWidget);
     }
     expect(find.text('Friends'), findsNothing);
+  });
+  testWidgets('chat picture caption, no filename, in-app viewer', (tester) async {
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(
+      builder:(c)=>mediaBubble(c,
+        'MS_MEDIA:{"url":"/media/test.png","kind":"image",'
+        '"name":"scaled_1000008709.png","caption":"What do you know by this?"}',true)))));
+    expect(find.text('What do you know by this?'), findsOneWidget);
+    expect(find.textContaining('scaled_'), findsNothing);
+    await tester.tap(find.byType(Image));
+    await tester.pumpAndSettle();
+    expect(find.byType(MsImageViewer), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+  });
+
+  testWidgets('approved verification seal and avatar fallback', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home:Scaffold(body:Row(children:[
+      MsVerifiedBadge(size:24),
+      MsAvatar(name:'Nathan Adeyemi',imageUrl:'/media/missing.png',radius:24),
+    ]))));
+    await tester.pump(const Duration(milliseconds:100));
+    expect(find.byType(MsVerifiedBadge), findsOneWidget);
+    expect(find.text('NA'), findsOneWidget);
   });
 }

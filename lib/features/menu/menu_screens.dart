@@ -883,7 +883,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
               child:_fitText(ApiClient.instance.myName.split(' ').first,
                 const TextStyle(fontWeight:FontWeight.w900,fontSize:11.5))),
             const SizedBox(width:3),
-            const Icon(ExpoIcons.verified,color:Color(0xFF1D9BF0),size:14),
+            const MsVerifiedBadge(size:14),
           ]))),
       const SizedBox(height:6),
       feature('assets/art/premium-icon-calls.png',MsColors.yellow,'Premium voice and video calls',

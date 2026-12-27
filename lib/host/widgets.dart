@@ -1,4 +1,5 @@
 
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'expo_icons.dart';
 import 'package:flutter/services.dart';
@@ -14,18 +15,81 @@ class MsAvatar extends StatelessWidget {
     final initials=parts.isEmpty?'M':parts.take(2).map((e)=>e[0].toUpperCase()).join();
     const tints=[Color(0xFFFFF0C2),Color(0xFFFFE3E3),Color(0xFFDFF5E6),Color(0xFFFFEAD1)];
     final tint=tints[name.length%tints.length];
+    Widget fallback()=>Container(width:radius*2,height:radius*2,
+      decoration:BoxDecoration(shape:BoxShape.circle,color:tint),
+      alignment:Alignment.center,
+      child:Text(initials,style:TextStyle(color:MsColors.black,
+        fontWeight:FontWeight.w900,fontSize:radius*0.62,letterSpacing:-0.5)));
     return Stack(children:[
-      Container(width:radius*2,height:radius*2,
-        decoration:BoxDecoration(shape:BoxShape.circle,color:tint,
-          image:url.isEmpty?null:DecorationImage(image:NetworkImage(url),fit:BoxFit.cover)),
-        alignment:Alignment.center,
-        child:url.isEmpty?Text(initials,style:TextStyle(color:MsColors.black,
-          fontWeight:FontWeight.w900,fontSize:radius*0.62,letterSpacing:-0.5)):null),
+      if(url.isEmpty) fallback()
+      else ClipOval(child:Image.network(url,width:radius*2,height:radius*2,
+        fit:BoxFit.cover,
+        loadingBuilder:(_,child,progress)=>progress==null?child:fallback(),
+        errorBuilder:(_,__,___)=>fallback())),
       if (online) Positioned(right:0,bottom:0,child:Container(width:11,height:11,
         decoration:BoxDecoration(color:MsColors.green,shape:BoxShape.circle,
           border:Border.all(color:Colors.white,width:2)))),
     ]);
   }
+}
+/// Full-screen in-app picture viewer. Pictures never leave the app
+/// to a web page: pinch to zoom, back returns to the conversation.
+class MsImageViewer extends StatelessWidget {
+  final String url; final String title;
+  const MsImageViewer({super.key,required this.url,this.title='Picture'});
+  @override Widget build(BuildContext c)=>Scaffold(
+    backgroundColor:Colors.black,
+    appBar:AppBar(backgroundColor:Colors.black,foregroundColor:Colors.white,
+      title:Text(title,style:const TextStyle(fontWeight:FontWeight.w900)),
+      leading:IconButton(icon:const Icon(ExpoIcons.arrow_back),
+        tooltip:'Back',onPressed:()=>Navigator.maybePop(c))),
+    body:Center(child:InteractiveViewer(minScale:0.8,maxScale:5,
+      child:Image.network(url,fit:BoxFit.contain,
+        loadingBuilder:(_,child,progress)=>progress==null?child:
+          const Padding(padding:EdgeInsets.all(28),
+            child:CircularProgressIndicator(color:Colors.white)),
+        errorBuilder:(_,__,___)=>const Padding(padding:EdgeInsets.all(28),
+          child:Text('This picture could not load. Check your connection and try again.',
+            textAlign:TextAlign.center,style:TextStyle(color:Colors.white)))))));
+}
+Future<void> showMsImageViewer(BuildContext c,String url,{String title='Picture'}) {
+  if(url.isEmpty) return Future.value();
+  return Navigator.push(c,MaterialPageRoute(
+    builder:(_)=>MsImageViewer(url:url,title:title)));
+}
+/// Approved verification seal: scalloped badge with white tick,
+/// pink for official/admin names, blue for Premium. Not a plain
+/// checkmark circle.
+class MsVerifiedBadge extends StatelessWidget {
+  final bool pink; final double size;
+  const MsVerifiedBadge({super.key,this.pink=false,this.size=16});
+  @override Widget build(BuildContext c)=>SizedBox(width:size,height:size,
+    child:CustomPaint(painter:_VerifiedSealPainter(
+      pink?MsColors.pink:const Color(0xFF1D9BF0))));
+}
+class _VerifiedSealPainter extends CustomPainter {
+  final Color color; const _VerifiedSealPainter(this.color);
+  @override void paint(Canvas canvas,Size size){
+    final center=Offset(size.width/2,size.height/2);
+    final outer=size.width/2, inner=outer*0.82;
+    final path=Path();
+    for(var i=0;i<24;i++){
+      final r=i.isEven?outer:inner;
+      final a=-math.pi/2+i*math.pi/12;
+      final pt=Offset(center.dx+r*math.cos(a),center.dy+r*math.sin(a));
+      i==0?path.moveTo(pt.dx,pt.dy):path.lineTo(pt.dx,pt.dy);
+    }
+    path.close();
+    canvas.drawPath(path,Paint()..color=color);
+    final tick=Paint()..color=Colors.white..style=PaintingStyle.stroke
+      ..strokeWidth=size.width*0.14..strokeCap=StrokeCap.round
+      ..strokeJoin=StrokeJoin.round;
+    canvas.drawPath(Path()
+      ..moveTo(size.width*0.30,size.height*0.53)
+      ..lineTo(size.width*0.44,size.height*0.67)
+      ..lineTo(size.width*0.72,size.height*0.34),tick);
+  }
+  @override bool shouldRepaint(covariant _VerifiedSealPainter old)=>old.color!=color;
 }
 /// Story ring exactly like approved: coloured ring, white gap, photo.
 class MsStoryRing extends StatelessWidget {
@@ -57,7 +121,7 @@ class VerifiedName extends StatelessWidget {
     Flexible(child:Text(name,overflow:TextOverflow.ellipsis,maxLines:1,softWrap:false,
       style:TextStyle(fontWeight:FontWeight.w800,fontSize:size))),
     if (badge) ...[const SizedBox(width:4),
-      Icon(ExpoIcons.verified,size:size,color:pink?MsColors.pink:const Color(0xFF1D9BF0))],
+      MsVerifiedBadge(pink:pink,size:size*0.92)],
   ]);
 }
 class SectionTitle extends StatelessWidget {
