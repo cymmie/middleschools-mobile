@@ -68,7 +68,11 @@ class MsAvatar extends StatelessWidget {
       if(url.isEmpty) fallback()
       else if(isVideoMediaUrl(url)) ClipOval(child:SizedBox(
         width:radius*2,height:radius*2,
-        child:MsLoopingVideo(key:ValueKey(url),url:url,fallback:loading())))
+        // Loading keeps the plain tint (no stale initials), but a
+        // FAILED video avatar falls back to initials: the old code
+        // showed the loading tint forever, a blank mint circle.
+        child:MsLoopingVideo(key:ValueKey(url),url:url,
+          fallback:loading(),failedFallback:fallback())))
       else ClipOval(child:Image.network(url,key:ValueKey(url),
         headers:ApiClient.instance.mediaHeadersFor(url),width:radius*2,height:radius*2,
         fit:BoxFit.cover,
@@ -341,7 +345,12 @@ bool isVideoMediaUrl(String? url)=>msMediaKind(url)==MsMediaKind.video;
 /// BoxFit.cover; [fallback] shows while loading or on error.
 class MsLoopingVideo extends StatefulWidget {
   final String url; final Widget? fallback;
-  const MsLoopingVideo({super.key,required this.url,this.fallback});
+  /// Shown when the video cannot load at all (defaults to
+  /// [fallback]). Avatars pass initials here so a failed video
+  /// picture never sits as a blank tinted circle.
+  final Widget? failedFallback;
+  const MsLoopingVideo({super.key,required this.url,this.fallback,
+    this.failedFallback});
   @override State<MsLoopingVideo> createState()=>_MsLoopingVideoState();
 }
 class _MsLoopingVideoState extends State<MsLoopingVideo> {
@@ -358,17 +367,24 @@ class _MsLoopingVideoState extends State<MsLoopingVideo> {
     final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
       httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
     ctl=c;
-    c.initialize().then((_) async {
+    c.initialize().timeout(const Duration(seconds:20)).then((_) async {
       if(!mounted || ctl!=c) return;
-      await c.setLooping(true);
-      await c.setVolume(0);
-      await c.play();
+      // A play/volume hiccup must not mark a prepared video failed.
+      try {
+        await c.setLooping(true);
+        await c.setVolume(0);
+        await c.play();
+      } catch(_){}
       if(mounted && ctl==c) setState(()=>ready=true);
     }).catchError((_){ if(mounted && ctl==c) setState(()=>failed=true); });
   }
   @override void dispose(){ ctl?.dispose(); super.dispose(); }
   @override Widget build(BuildContext c){
-    if(failed || !ready || ctl==null) {
+    if(failed) {
+      return widget.failedFallback ?? widget.fallback ??
+        const ColoredBox(color:MsColors.black);
+    }
+    if(!ready || ctl==null) {
       return widget.fallback ?? const ColoredBox(color:MsColors.black);
     }
     final size=ctl!.value.size;
@@ -441,11 +457,13 @@ class _MsVideoPlayerState extends State<MsVideoPlayer> {
       httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
     ctl=c;
     c.addListener(_tick);
-    c.initialize().then((_) async {
+    c.initialize().timeout(const Duration(seconds:25)).then((_) async {
       if(!mounted || ctl!=c) return;
-      await c.setLooping(true);
-      await c.setVolume(widget.initialVolume);
-      if(widget.autoplay) await c.play();
+      try {
+        await c.setLooping(true);
+        await c.setVolume(widget.initialVolume);
+        if(widget.autoplay) await c.play();
+      } catch(_){}
       if(mounted && ctl==c) setState(()=>ready=true);
     }).catchError((_){ if(mounted && ctl==c) setState(()=>failed=true); });
   }
@@ -456,8 +474,15 @@ class _MsVideoPlayerState extends State<MsVideoPlayer> {
     super.dispose();
   }
   Future<void> togglePlay() async {
+    if(failed){ // tap on the failed state retries from scratch
+      ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
+      if(mounted) setState((){});
+      _load();
+      return;
+    }
     final c=ctl; if(c==null) return;
-    c.value.isPlaying ? await c.pause() : await c.play();
+    try { c.value.isPlaying ? await c.pause() : await c.play(); }
+    catch(_){}
     if(mounted) setState((){});
   }
   Future<void> toggleMute() async {
@@ -482,9 +507,15 @@ class _MsVideoPlayerState extends State<MsVideoPlayer> {
     constraints:const BoxConstraints(minWidth:34,minHeight:34),
     padding:EdgeInsets.zero);
   @override Widget build(BuildContext c){
-    if(failed) return const AspectRatio(aspectRatio:16/9,
-      child:ColoredBox(color:Colors.black,child:Center(child:Icon(
-        ExpoIcons.videocam_off_rounded,size:34,color:Colors.white70))));
+    if(failed) return AspectRatio(aspectRatio:16/9,
+      child:ColoredBox(color:Colors.black,child:GestureDetector(
+        onTap:togglePlay,behavior:HitTestBehavior.opaque,
+        child:const Center(child:Column(mainAxisSize:MainAxisSize.min,
+          children:[Icon(ExpoIcons.videocam_off_rounded,size:34,
+              color:Colors.white70),
+            SizedBox(height:6),
+            Text('Tap to retry',style:TextStyle(color:Colors.white70,
+              fontSize:12,fontWeight:FontWeight.w700))])))));
     if(!ready || ctl==null) return const AspectRatio(aspectRatio:16/9,
       child:ColoredBox(color:Colors.black,child:Center(
         child:CircularProgressIndicator(color:MsColors.yellow))));

@@ -31,9 +31,24 @@ double visibleFractionOf(Rect rect, Rect viewport) {
 }
 
 /// Feed video autoplays (unmuted) only at 60 percent visible.
+/// A tall portrait video can be taller than the viewport, so 60
+/// percent of ITSELF is unreachable and it would never autoplay
+/// (profile Mood video): covering at least half the viewport also
+/// counts as properly in view.
 const double kVideoAutoplayVisibility = 0.6;
-bool shouldAutoplayVideo(double fraction) =>
-    fraction >= kVideoAutoplayVisibility;
+const double kVideoAutoplayViewportShare = 0.5;
+bool shouldAutoplayVideo(double fraction,
+        [double viewportFraction = 0]) =>
+    fraction >= kVideoAutoplayVisibility ||
+    viewportFraction >= kVideoAutoplayViewportShare;
+/// Fraction of the VIEWPORT covered by [rect] (global coordinates).
+double viewportFractionOf(Rect rect, Rect viewport) {
+  if (viewport.width <= 0 || viewport.height <= 0) return 0;
+  final inter = rect.intersect(viewport);
+  if (inter.width <= 0 || inter.height <= 0) return 0;
+  return (inter.width * inter.height) /
+      (viewport.width * viewport.height);
+}
 
 /// Exact three-dot post options. Own post: Promote, Edit, Share,
 /// Save, Pin, Delete. Another student's post: Share, Save, Report.
@@ -962,27 +977,43 @@ class _PostVideoState extends State<PostVideo>
     final size=MediaQuery.maybeSizeOf(context);
     return size==null ? null : Offset.zero & size;
   }
-  double _visibleFraction(){
+  Rect? _ownRect(){
     final ro=context.findRenderObject();
-    final viewport=_viewportRect();
-    if(ro is! RenderBox || !ro.hasSize || viewport==null) return 0;
-    return visibleFractionOf(
-      ro.localToGlobal(Offset.zero) & ro.size, viewport);
+    if(ro is! RenderBox || !ro.hasSize) return null;
+    return ro.localToGlobal(Offset.zero) & ro.size;
+  }
+  double _visibleFraction(){
+    final rect=_ownRect(); final viewport=_viewportRect();
+    if(rect==null || viewport==null) return 0;
+    return visibleFractionOf(rect, viewport);
+  }
+  double _viewportFraction(){
+    final rect=_ownRect(); final viewport=_viewportRect();
+    if(rect==null || viewport==null) return 0;
+    return viewportFractionOf(rect, viewport);
   }
 
-  void _ensureController(){
-    if(ctl!=null) return;
+  void _ensureController({bool retry=false}){
+    if(ctl!=null && !retry) return;
+    if(retry){
+      ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
+      ready=false; failed=false;
+    }
     final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
       httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
     ctl=c;
     c.addListener(_tick);
-    c.initialize().then((_) async {
-      if(!mounted) return;
-      await c.setLooping(true);
-      await c.setVolume(muted?0:1);
-      if(mounted) setState(()=>ready=true);
+    c.initialize().timeout(const Duration(seconds:25)).then((_) async {
+      if(!mounted || ctl!=c) return;
+      try {
+        await c.setLooping(true);
+        await c.setVolume(muted?0:1);
+      } catch(_){}
+      if(mounted && ctl==c) setState(()=>ready=true);
       _evaluate();
-    }).catchError((_){ if(mounted) setState(()=>failed=true); });
+    }).catchError((_){
+      if(mounted && ctl==c) setState(()=>failed=true);
+    });
   }
 
   void _pause(){
@@ -992,14 +1023,18 @@ class _PostVideoState extends State<PostVideo>
     if(mounted && ready) setState((){});
   }
   Future<void> _play() async {
-    _ensureController();
+    _ensureController(retry:failed);
     final c=ctl; if(c==null) return;
     // One playing at a time across the whole feed.
     final other=_active;
     if(other!=null && other!=this) other._pause();
     _active=this;
-    await c.setVolume(muted?0:1);
-    await c.play();
+    // A play() hiccup on a prepared controller is not a load
+    // failure and must not black the video out permanently.
+    try {
+      await c.setVolume(muted?0:1);
+      await c.play();
+    } catch(_){}
     if(mounted) setState((){});
   }
 
@@ -1014,7 +1049,7 @@ class _PostVideoState extends State<PostVideo>
     final wrongTab=widget.tabIndex!=null &&
         shellTab.value!=widget.tabIndex && (route?.isFirst ?? true);
     final eligible=_appResumed && !covered && !wrongTab &&
-        shouldAutoplayVideo(fraction);
+        shouldAutoplayVideo(fraction,_viewportFraction());
     if(eligible && !_wasEligible) userPaused=false;
     _wasEligible=eligible;
     if(eligible && !userPaused){
@@ -1026,7 +1061,13 @@ class _PostVideoState extends State<PostVideo>
 
   Future<void> togglePlay() async {
     final c=ctl;
-    if(c!=null && c.value.isPlaying){
+    if(failed){
+      // Tap on the black video-off state retries the load instead
+      // of calling play() on a dead controller forever.
+      userPaused=false;
+      _ensureController(retry:true);
+      if(mounted) setState((){});
+    } else if(c!=null && c.value.isPlaying){
       userPaused=true; _pause();
     } else {
       userPaused=false; await _play();
@@ -1057,9 +1098,15 @@ class _PostVideoState extends State<PostVideo>
     return '$m:$sec';
   }
   @override Widget build(BuildContext c){
-    if(failed) return const AspectRatio(aspectRatio:16/9,
-      child:ColoredBox(color:Colors.black,child:Center(child:Icon(
-        ExpoIcons.videocam_off_rounded,size:34,color:Colors.white70))));
+    if(failed) return AspectRatio(aspectRatio:16/9,
+      child:ColoredBox(color:Colors.black,child:GestureDetector(
+        onTap:togglePlay,behavior:HitTestBehavior.opaque,
+        child:const Center(child:Column(mainAxisSize:MainAxisSize.min,
+          children:[Icon(ExpoIcons.videocam_off_rounded,size:34,
+              color:Colors.white70),
+            SizedBox(height:6),
+            Text('Tap to retry',style:TextStyle(color:Colors.white70,
+              fontSize:12,fontWeight:FontWeight.w700))])))));
     if(!ready || ctl==null) return const AspectRatio(aspectRatio:16/9,
       child:ColoredBox(color:Colors.black,child:Center(
         child:CircularProgressIndicator(color:MsColors.yellow))));

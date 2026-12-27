@@ -115,6 +115,13 @@ class ApiClient {
       signedIn && url.startsWith(base) ? {'Cookie': cookie!} : null;
   String userMedia(Map? u, String field) {
     if (u == null) return '';
-    return mediaUrl(u[field] ?? u['${field}_key'] ?? u['${field}Key']);
+    // First NON-EMPTY of avatar / avatar_key / avatarKey (same for
+    // cover): an empty-string avatar from one endpoint must not
+    // hide a real avatar_key from another and blank the picture.
+    for (final v in [u[field], u['${field}_key'], u['${field}Key']]) {
+      final url = mediaUrl(v);
+      if (url.isNotEmpty) return url;
+    }
+    return '';
   }
 }

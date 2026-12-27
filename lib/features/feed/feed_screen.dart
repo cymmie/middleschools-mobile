@@ -58,6 +58,22 @@ List<dynamic> mergeFeedOrder(List<dynamic> visible,
 
 /// Promote + Advertisement slot after the 2nd post and then every
 /// 4th post, exactly the PWA Home pattern, now in every scope.
+/// Whether an incoming server sequence replaces the visible order
+/// wholesale instead of merging into it. Silent syncs merge (no
+/// reshuffle while reading) ONLY within the same feed epoch: the
+/// server sequence is a per-user rotating sequential-probability
+/// draw per epoch, so when the epoch rolls over the new sequence
+/// must be adopted or the rotation never reaches the phone (the
+/// old merge froze the first-load order for the whole session,
+/// pull-to-refresh included). Explicit loads always adopt.
+/// School/Class send no epoch and keep merging as before.
+bool shouldAdoptFeedOrder({required bool silent,
+    required bool hasPosts, required int? visibleEpoch,
+    required int? incomingEpoch}) =>
+  !silent || !hasPosts ||
+  (incomingEpoch != null && visibleEpoch != null &&
+   incomingEpoch != visibleEpoch);
+
 bool feedSlotAfter(int postIndex) =>
     postIndex == 1 || (postIndex + 1) % 4 == 0;
 /// Rotating Promote sequence: slot n shows promoted[n % length],
@@ -81,6 +97,7 @@ class FeedScreen extends StatefulWidget {
 }
 class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> posts=[]; List<dynamic> stories=[];
+  int? _feedEpoch;
   List<dynamic> promoted=[]; bool _promotedTried=false;
   bool loading=true; String? error;
   Map<String,dynamic>? community; List<dynamic> timetable=[];
@@ -104,8 +121,12 @@ class _FeedScreenState extends State<FeedScreen> {
       // server chronological order. Never re-sort on the client.
       final r=await ApiClient.instance.getJson('/api/posts?scope=${widget.scope}');
       final incoming=((r as Map)['posts'] as List?) ?? [];
-      posts=(silent && posts.isNotEmpty)
-        ? mergeFeedOrder(posts,incoming) : incoming;
+      final incomingEpoch=(r['feedEpoch'] as num?)?.toInt();
+      posts=shouldAdoptFeedOrder(silent:silent,
+            hasPosts:posts.isNotEmpty,visibleEpoch:_feedEpoch,
+            incomingEpoch:incomingEpoch)
+        ? incoming : mergeFeedOrder(posts,incoming);
+      if(incomingEpoch!=null) _feedEpoch=incomingEpoch;
       // Promote rotation: fetch once (again only on an explicit
       // non-silent reload), never on silent sync.
       if(!_promotedTried || !silent){
@@ -911,7 +932,9 @@ class _FeedScreenState extends State<FeedScreen> {
       child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     final me=ApiClient.instance.user ?? {};
     return Stack(children:[
-      RefreshIndicator(onRefresh:()=>load(silent:true),color:MsColors.black,
+      // Pull-to-refresh is explicit: adopt the server sequence
+      // (current epoch draw), never merge over the old order.
+      RefreshIndicator(onRefresh:()=>load(),color:MsColors.black,
       child:ListView(padding:const EdgeInsets.fromLTRB(12,6,12,96),children:[
         if(widget.scope=='school') ...[
           schoolHeader(me),const SizedBox(height:12),scopedComposer(me),

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/features/profile/profile_screen.dart';
 import 'package:middleschools/host/expo_icons.dart';
+import 'package:middleschools/host/api_client.dart';
 import 'package:middleschools/host/widgets.dart';
 
 Widget profile(Map<String, dynamic> u) => MaterialApp(
@@ -135,5 +136,30 @@ void main() {
     // View/edit picture items are own-profile only.
     expect(find.text('Edit profile picture'), findsNothing);
     expect(find.text('View profile picture'), findsNothing);
+  });
+
+  group('profile media resolution', () {
+    test('null avatar from a later endpoint never blanks a real one',
+        () {
+      final merged = mergeProfileUser(
+        {'name': 'Zenas Ayansipe', 'avatar': '/media/a.mp4',
+         'cover': '/media/c.jpg'},
+        {'name': 'Zenas Ayansipe', 'avatar': null, 'cover': ''});
+      expect(merged['avatar'], '/media/a.mp4');
+      expect(merged['cover'], '/media/c.jpg');
+      final replaced = mergeProfileUser(
+        {'avatar': '/media/old.jpg'}, {'avatar': '/media/new.jpg'});
+      expect(replaced['avatar'], '/media/new.jpg');
+    });
+    test('userMedia falls through empty avatar to avatar_key', () {
+      final api = ApiClient.instance;
+      expect(api.userMedia({'avatar': '', 'avatar_key': 'up/a.mp4'},
+          'avatar'), '${ApiClient.base}/media/up/a.mp4');
+      expect(api.userMedia({'avatar': null, 'cover_key': 'up/c.jpg'},
+          'cover'), '${ApiClient.base}/media/up/c.jpg');
+      expect(api.userMedia({'avatar': '/media/x.jpg'}, 'avatar'),
+          '${ApiClient.base}/media/x.jpg');
+      expect(api.userMedia({}, 'avatar'), '');
+    });
   });
 }

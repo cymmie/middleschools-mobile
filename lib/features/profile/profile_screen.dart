@@ -24,6 +24,24 @@ void openUserProfile(BuildContext context, Map<String,dynamic> user) {
       name:name.isEmpty?null:name)));
 }
 
+/// Merge a freshly fetched profile over what is already known
+/// without letting a null/empty avatar or cover from one endpoint
+/// (search rows carry no cover; some rows carry avatar:null) erase
+/// a real picture another endpoint already gave us. That overwrite
+/// blanked the visiting-profile picture.
+Map<String,dynamic> mergeProfileUser(Map<String,dynamic> base,
+    Map<String,dynamic> incoming) {
+  final out={...base,...incoming};
+  for(final field in ['avatar','cover','avatar_key','cover_key']){
+    final v='${incoming[field] ?? ''}'.trim();
+    if(v.isEmpty || v=='null') {
+      if(base[field]!=null) out[field]=base[field];
+      else out.remove(field);
+    }
+  }
+  return out;
+}
+
 /// PWA watchword: Edit Bio edits the bio only (POST /api/profile
 /// {bio}, 160 characters max). Name and school/class can never
 /// be changed here; picture/cover live in the three-dots menu.
@@ -113,8 +131,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         discover=((d as Map)['users'] as List?) ?? (d['students'] as List?) ?? (d['results'] as List?) ?? [];
       }catch(_){}
       try{ final p=await ApiClient.instance.getJson('/api/posts?scope=home');
-        myPosts=(((p as Map)['posts'] as List?)??[])
-          .where((e)=>'${(e as Map)['uid']}'==ApiClient.instance.myId).toList();
+        myPosts=(((p as Map)['posts'] as List?)??[]).where((e){
+          final m=e as Map;
+          final authorId=m['author'] is Map
+            ? '${(m['author'] as Map)['id']}' : '${m['uid'] ?? ''}';
+          return authorId==ApiClient.instance.myId;
+        }).toList();
       }catch(_){}
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
@@ -493,7 +515,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
         try{
           final r=await ApiClient.instance.getJson('/api/users/$uid') as Map;
           if(r['user'] is Map) {
-            u={...u,...Map<String,dynamic>.from(r['user'] as Map)};
+            u=mergeProfileUser(u,
+              Map<String,dynamic>.from(r['user'] as Map));
           }
           if(r['posts'] is List) posts=r['posts'] as List;
         }catch(_){}
@@ -510,7 +533,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
               final found=Map<String,dynamic>.from(e);
               if(uid.isNotEmpty && '${found['id']}'==uid ||
                  '${found['name']}'.toLowerCase()==knownName.toLowerCase()){
-                u={...u,...found};
+                u=mergeProfileUser(u,found);
                 break;
               }
             }

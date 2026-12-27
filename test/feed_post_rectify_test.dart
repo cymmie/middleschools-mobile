@@ -27,6 +27,40 @@ void main() {
     });
   });
 
+  group('feed epoch rotation adoption', () {
+    test('silent sync merges only within the same epoch', () {
+      expect(shouldAdoptFeedOrder(silent: true, hasPosts: true,
+          visibleEpoch: 10, incomingEpoch: 10), isFalse);
+      // Epoch rolled over: the new per-user sequence must land.
+      expect(shouldAdoptFeedOrder(silent: true, hasPosts: true,
+          visibleEpoch: 10, incomingEpoch: 11), isTrue);
+      // Explicit load / pull-to-refresh always adopts.
+      expect(shouldAdoptFeedOrder(silent: false, hasPosts: true,
+          visibleEpoch: 10, incomingEpoch: 10), isTrue);
+      // School/Class send no epoch: keep merging, never reshuffle.
+      expect(shouldAdoptFeedOrder(silent: true, hasPosts: true,
+          visibleEpoch: null, incomingEpoch: null), isFalse);
+      expect(shouldAdoptFeedOrder(silent: true, hasPosts: false,
+          visibleEpoch: null, incomingEpoch: 11), isTrue);
+    });
+    test('tall portrait video autoplays by viewport share', () {
+      const viewport = Rect.fromLTWH(0, 100, 400, 600);
+      // 400x1200 video over a 600 tall viewport: at most half of
+      // itself can ever be visible, under the 60 percent rule,
+      // but it covers the whole screen.
+      const tall = Rect.fromLTWH(0, -100, 400, 1200);
+      final f = visibleFractionOf(tall, viewport);
+      final vf = viewportFractionOf(tall, viewport);
+      expect(f, lessThan(0.6));
+      expect(vf, greaterThan(0.5));
+      expect(shouldAutoplayVideo(f, vf), isTrue);
+      // A sliver at the edge still does not autoplay.
+      const sliver = Rect.fromLTWH(0, 640, 400, 900);
+      expect(shouldAutoplayVideo(visibleFractionOf(sliver, viewport),
+          viewportFractionOf(sliver, viewport)), isFalse);
+    });
+  });
+
   group('server feed order and silent merge', () {
     Map<String, dynamic> p(String id, [int likes = 0]) =>
         {'id': id, 'likes': likes};
