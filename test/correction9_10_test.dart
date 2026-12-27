@@ -2,6 +2,7 @@
 // place (friend request to profile, call to chat, like/comment to
 // post), real notification settings, and profile taps everywhere
 // (Home/School/Class post, comments, chat header).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
