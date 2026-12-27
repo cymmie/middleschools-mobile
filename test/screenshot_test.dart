@@ -547,7 +547,7 @@ void main() {
       bottomNavigationBar:const MsBottomNav(selected:4)));
   });
   testWidgets('assistant picture caption approved design', (tester) async {
-    SharedPreferences.setMockInitialValues({'assistant_cache_':jsonEncode([
+    final seeded=jsonEncode([
       {'text':'MS_MEDIA:{"url":"/media/assignment.png","kind":"image",'
           '"caption":"What do you know by this?"}','own':true,
        'at':DateTime.now().millisecondsSinceEpoch},
@@ -555,7 +555,9 @@ void main() {
           'then tap Try again.','own':false,'retry':true,
        'retryMessage':'What do you know by this?','retryImageUrl':'',
        'at':DateTime.now().millisecondsSinceEpoch},
-    ])});
+    ]);
+    SharedPreferences.setMockInitialValues(
+      {'assistant_cache_':seeded,'assistant_cache_me':seeded});
     await shot(tester,'assistant-picture',const AssistantScreen());
     SharedPreferences.setMockInitialValues({});
   });

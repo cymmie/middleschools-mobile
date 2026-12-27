@@ -89,7 +89,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       padding:const EdgeInsets.only(bottom:24),children:[
       Stack(clipBehavior:Clip.none,children:[
         InkWell(onTap:cover.isEmpty?null:()=>showMsImageViewer(c,cover,title:'Cover photo'),
-          child:Container(height:168,width:double.infinity,color:MsColors.black,
+          child:Container(height:150,width:double.infinity,color:MsColors.black,
             child:cover.isNotEmpty?Image.network(cover,fit:BoxFit.cover,
               errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter()))
             :CustomPaint(painter:_CoverPainter()))),
@@ -109,7 +109,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11)),
           child:IconButton(icon:const Icon(ExpoIcons.photo_camera_outlined,color:MsColors.black),
             tooltip:'Change cover',onPressed:()=>pickUpload('cover')))),
-        Positioned(left:18,bottom:-44,child:Stack(children:[
+        Positioned(left:18,bottom:-40,child:Stack(children:[
           InkWell(onTap:avatar.isEmpty?null:()=>showMsImageViewer(c,avatar,
               title:'Profile picture'),
             customBorder:const CircleBorder(),
@@ -117,7 +117,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               border:Border.all(color:Colors.white,width:4),
               boxShadow:const[BoxShadow(color:Color(0x2A000000),blurRadius:16,offset:Offset(0,6))]),
               child:MsAvatar(name:'${u['name'] ?? 'Student'}',
-                imageUrl:avatar,radius:45))),
+                imageUrl:avatar,radius:42))),
           if(isAdmin)
             Positioned(right:0,bottom:2,child:Container(
               padding:const EdgeInsets.all(6),
@@ -130,7 +130,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child:MsVerifiedBadge(size:27)),
         ])),
       ]),
-      const SizedBox(height:56),
+      const SizedBox(height:50),
       Padding(padding:const EdgeInsets.symmetric(horizontal:18),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
