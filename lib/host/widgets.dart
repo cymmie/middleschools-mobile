@@ -281,7 +281,7 @@ class MsBottomNav extends StatelessWidget {
                           textAlign:TextAlign.center,
                           style:const TextStyle(color:Colors.white,
                             fontSize:9.5,fontWeight:FontWeight.w900,
-                            height:1.15)))),
+                            height:1.15))))),
               ])),
             const SizedBox(height:1),
             Text(items[i].$3,style:TextStyle(fontSize:10.5,
