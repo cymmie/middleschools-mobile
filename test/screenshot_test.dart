@@ -10,6 +10,7 @@ import 'package:middleschools/host/widgets.dart';
 import 'package:middleschools/host/expo_icons.dart';
 import 'package:middleschools/features/post/post_card.dart';
 import 'package:middleschools/features/auth/login_screen.dart';
+import 'package:middleschools/features/auth/confirm_email_screen.dart';
 import 'package:middleschools/features/menu/menu_screens.dart';
 import 'package:middleschools/features/notifications/notifications_screen.dart';
 import 'package:middleschools/features/giveaway/giveaway_screen.dart';
@@ -498,6 +499,11 @@ void main() {
 
   testWidgets('login approved design', (tester) async {
     await shot(tester, 'login', LoginScreen(onSignedIn: () {}));
+  });
+
+  testWidgets('confirm email section design', (tester) async {
+    await shot(tester, 'confirm-email',
+        const ConfirmEmailScreen(email: 'student@example.com'));
   });
 
   testWidgets('bottom nav profile selected', (tester) async {

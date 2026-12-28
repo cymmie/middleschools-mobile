@@ -63,15 +63,55 @@ class ApiClient {
   Future<dynamic> deleteJson(String path) async =>
       _decode(await http.delete(Uri.parse('$base$path'), headers:_headers).timeout(const Duration(seconds:25)));
 
+  /// True only for accounts created after email confirmation
+  /// launched that have not confirmed yet. Existing accounts are
+  /// grandfathered server-side and never locked out.
+  bool get emailConfirmationRequired =>
+      user?['emailConfirmationRequired'] == true;
+  String get myEmail => '${user?['email'] ?? ''}';
   Future<Map<String,dynamic>> login(String email, String password) async {
     final r = await postJson('/api/auth/login', {'email':email.trim(),'password':password});
     user = Map<String,dynamic>.from((r as Map)['user'] as Map);
-    await _persist(); return user!;
+    await _persist(); return Map<String,dynamic>.from(r);
   }
   Future<Map<String,dynamic>> signup(Map<String,dynamic> body) async {
     final r = await postJson('/api/auth/signup', body);
     user = Map<String,dynamic>.from((r as Map)['user'] as Map);
-    await _persist(); return user!;
+    await _persist(); return Map<String,dynamic>.from(r);
+  }
+  /// Brevo account confirmation: Brevo emails a 6-digit code and
+  /// the student types it into the Confirm your email section.
+  /// Same code flow on mobile and PWA, no link. No email API key
+  /// ever enters the app.
+  Future<String> confirmEmail(String email, String code) async {
+    final r = await postJson('/api/auth/confirm-email',
+        {'email': email.trim().toLowerCase(), 'code': code.trim()});
+    if (user != null) {
+      user!['emailVerified'] = true;
+      user!['emailConfirmationRequired'] = false;
+      await _persist();
+    }
+    return '${(r as Map)['message'] ?? 'Your email is confirmed.'}';
+  }
+  Future<String> resendConfirmation(String email) async {
+    final r = await postJson('/api/auth/resend-confirmation',
+        {'email': email.trim().toLowerCase(), 'source': 'mobile'});
+    return '${(r as Map)['message'] ?? 'If that email still needs confirmation, a new 6-digit code has been sent.'}';
+  }
+  /// Forgot/reset password: backend sends the code/link by Brevo
+  /// no-reply email. No email API key ever enters the app.
+  Future<String> forgotPassword(String email) async {
+    final r = await postJson('/api/auth/forgot-password',
+        {'email': email.trim().toLowerCase()});
+    return '${(r as Map)['message'] ?? 'If that email has an account, a reset code has been sent.'}';
+  }
+  Future<String> resetPassword(String email, String code,
+      String newPassword) async {
+    final r = await postJson('/api/auth/reset-password', {
+      'email': email.trim().toLowerCase(), 'code': code.trim(),
+      'newPassword': newPassword});
+    cookie = null; user = null; await _persist();
+    return '${(r as Map)['message'] ?? 'Password reset. Log in with your new password.'}';
   }
   Future<void> logout() async {
     try { await postJson('/api/auth/logout'); } catch (_) {}

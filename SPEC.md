@@ -1039,3 +1039,37 @@ Future, specified now, built only on Zenas direction: Polls, Quizzes, Exam Count
 7. Debug APK first; release AAB later; Play Store only when Zenas directs.
 8. Future feature check: can it ship by manifest delta into a pre-placed slot using approved generic components? If yes, no APK rebuild. If it needs new native hardware, codec, permission, or component type, say so plainly and batch it into one host update.
 9. Manifest check: size capped, schema validated, allowlisted components only, cached with ETag or version delta, no polling, rollback to previous good manifest, kill switch tested.
+
+
+## Email linking component (2026-12-28)
+- Feature-host component: `email-linking`, backend service plus Login
+  forgot-password form slot. Flag state: on when Cloudflare secrets
+  BREVO_API_KEY and SENDER_API_TOKEN are present; absent secret means
+  that provider silently does not send and neighbours keep working.
+- Brevo no-reply sender noreply@mail.middleschools.vodrond.space is
+  forgot/reset password (8 digit code for mobile plus one-time
+  link for PWA, 30 minute expiry) AND new-account email
+  confirmation (6-digit code, hashed at rest, 30 minute expiry,
+  5 attempts, resend rate limited 3/hour per email, generic
+  response that never reveals whether an account exists).
+- Confirmation is the same simple code flow on both surfaces:
+  Brevo emails the 6-digit code, the student types it into the
+  distinct Confirm your email section in the mobile app or the
+  PWA. No confirmation link, no deep link, nothing to copy from
+  a link. Resend invalidates the old code.
+- Unverified handling: new accounts keep working while
+  unconfirmed (banner/section with resend, Continue never locks
+  out). Accounts that existed before confirmation launched are
+  grandfathered as confirmed (email_confirm_required defaults 0)
+  and are never asked to confirm.
+- Sender no-reply sender noreply@mail.middleschool2.vodrond.space is
+  security (new sign-in, password changed/reset), Premium expiry,
+  Weekly Giveaway win/PIN-arrived (PIN itself never in email), and
+  payment validation (Premium and Promote, only after server-side
+  Flutterwave verification; failed/cancelled sends nothing).
+- No-reply means no mailbox or replies are expected. API keys live
+  only in Cloudflare secrets, never repo, PWA or APK. D1 email_events
+  idempotency refs and counters cap Brevo at 290/day and Sender at
+  14,500/month, inside free limits. Zero background requests; email
+  sends only on the named user/payment/draw event. Encryption keys
+  and backups are untouched by password reset. Ads stay on.

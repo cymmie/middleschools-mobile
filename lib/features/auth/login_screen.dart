@@ -6,6 +6,7 @@ import '../../host/widgets.dart';
 import '../../host/crypto_keys.dart';
 import '../../host/push_calls.dart';
 import '../../host/offline.dart';
+import 'confirm_email_screen.dart';
 
 /// Approved Login exact: big logo, MiddleSchools, Learn Grow
 /// Succeed, Welcome back, Email, Password with eye, Forgot
@@ -35,17 +36,104 @@ class _LoginScreenState extends State<LoginScreen> {
       if(signup){
         if(!acceptedTerms) throw ApiException('Accept the Terms and Conditions to create your account.',400);
         if(school==null) throw ApiException('Choose your school from the list.',400);
+        // source mobile: Brevo emails a 6-digit confirmation
+        // code; the Confirm your email section validates it.
         await ApiClient.instance.signup({'name':name.text.trim(),'email':email.text.trim(),
-          'password':password.text,'school':school,'classLevel':classLevel ?? ''});
+          'password':password.text,'school':school,'classLevel':classLevel ?? '',
+          'source':'mobile'});
       } else {
         await ApiClient.instance.login(email.text,password.text);
       }
       try{ await KeyService.instance.syncWithPassword(password.text); }catch(_){}
       try{ await Outbox.flush(); }catch(_){}
       try{ await PushCalls.init(); }catch(_){}
+      // Distinct Confirm your email section for new/unconfirmed
+      // accounts. Continue never locks the student out.
+      if(ApiClient.instance.emailConfirmationRequired && mounted){
+        if(mounted) setState(()=>busy=false);
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder:(_)=>ConfirmEmailScreen(
+            email:ApiClient.instance.myEmail.isNotEmpty
+                ? ApiClient.instance.myEmail : email.text.trim(),
+            onContinue:(){
+              Navigator.of(context).pop();
+              widget.onSignedIn();
+            })));
+        return;
+      }
       widget.onSignedIn();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>busy=false);
+  }
+  void showForgotPassword(BuildContext c) {
+    final emailCtl = TextEditingController(text: email.text.trim());
+    final codeCtl = TextEditingController();
+    final newCtl = TextEditingController();
+    final confirmCtl = TextEditingController();
+    var sent = false; var working = false;
+    showDialog(context: c, builder: (dc) => StatefulBuilder(
+      builder: (dc, setLocal) => AlertDialog(
+        title: Text(sent ? 'Reset password' : 'Forgot password?'),
+        content: SingleChildScrollView(child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(sent
+              ? 'Enter the 8 digit code from your email. It expires in 30 minutes.'
+              : 'Enter your account email. We will send a reset code and link from our no-reply email.'),
+            const SizedBox(height: 14),
+            TextField(controller: emailCtl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: field('Enter your email', ExpoIcons.mail_outline)),
+            if (sent) ...[
+              const SizedBox(height: 12),
+              TextField(controller: codeCtl,
+                keyboardType: TextInputType.number,
+                decoration: field('8 digit reset code', ExpoIcons.lock_outline)),
+              const SizedBox(height: 12),
+              TextField(controller: newCtl, obscureText: true,
+                decoration: field('New password', ExpoIcons.lock_outline)),
+              const SizedBox(height: 12),
+              TextField(controller: confirmCtl, obscureText: true,
+                decoration: field('Confirm new password', ExpoIcons.lock_outline)),
+            ],
+          ])),
+        actions: [
+          TextButton(onPressed: working ? null : () => Navigator.pop(dc),
+            child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: MsColors.black,
+              foregroundColor: Colors.white),
+            onPressed: working ? null : () async {
+              setLocal(() => working = true);
+              try {
+                if (!sent) {
+                  final msg = await ApiClient.instance
+                      .forgotPassword(emailCtl.text);
+                  if (!dc.mounted) return;
+                  setLocal(() { sent = true; working = false; });
+                  snack(dc, msg);
+                } else {
+                  if (newCtl.text != confirmCtl.text) {
+                    throw ApiException('New passwords do not match.', 400);
+                  }
+                  final msg = await ApiClient.instance.resetPassword(
+                      emailCtl.text, codeCtl.text, newCtl.text);
+                  if (!dc.mounted) return;
+                  Navigator.pop(dc);
+                  email.text = emailCtl.text.trim();
+                  password.clear();
+                  if (mounted) snack(context, msg);
+                }
+              } catch (e) {
+                if (dc.mounted) {
+                  setLocal(() => working = false);
+                  snack(dc, '$e');
+                }
+              }
+            },
+            child: Text(working ? 'Please wait...'
+                : sent ? 'Reset password' : 'Send reset code')),
+        ])));
   }
   void showTerms()=>showDialog(context:context,builder:(c)=>AlertDialog(
     title:const Text('Terms and Conditions'),
@@ -131,7 +219,7 @@ class _LoginScreenState extends State<LoginScreen> {
         passwordField('Enter your password'),
         const SizedBox(height:12),
         Align(alignment:Alignment.centerRight,child:InkWell(
-          onTap:()=>snack(c,'Forgot password recovery is handled by MiddleSchools support. Call +2348022686075.'),
+          onTap:()=>showForgotPassword(c),
           child:Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
             const Text('Forgot password?',style:TextStyle(fontWeight:FontWeight.w700)),
             const SizedBox(height:3),

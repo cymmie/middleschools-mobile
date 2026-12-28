@@ -7,6 +7,7 @@ import 'widgets.dart';
 import 'push_calls.dart';
 import 'offline.dart';
 import 'crypto_keys.dart';
+import '../features/auth/confirm_email_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/chats/chats_screen.dart';
 import '../features/class/class_screen.dart';
@@ -27,6 +28,7 @@ class MiddleSchoolsApp extends StatefulWidget {
 }
 class _MiddleSchoolsAppState extends State<MiddleSchoolsApp> {
   bool ready=false;
+  final navigatorKey=GlobalKey<NavigatorState>();
   @override void initState(){
     super.initState();
     AppSettings.instance.addListener(_rebuild);
@@ -42,6 +44,7 @@ class _MiddleSchoolsAppState extends State<MiddleSchoolsApp> {
     if(mounted) setState(()=>ready=true);
   }
   @override Widget build(BuildContext c)=>MaterialApp(
+    navigatorKey:navigatorKey,
     title:'MiddleSchools',debugShowCheckedModeBanner:false,
     theme:msTheme(Brightness.light),darkTheme:msTheme(Brightness.dark),
     themeMode:AppSettings.instance.themeMode,
@@ -134,7 +137,7 @@ class _HostShellState extends State<HostShell> {
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.20',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.24',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -197,7 +200,29 @@ class _HostShellState extends State<HostShell> {
           ],
         ],
       ),
-      body:IndexedStack(index:index,children:pages),
+      body:Column(children:[
+        if(ApiClient.instance.emailConfirmationRequired)
+          Material(color:const Color(0xFFFFF0C2),child:InkWell(
+            onTap:() async {
+              await Navigator.push(c,MaterialPageRoute(
+                builder:(_)=>ConfirmEmailScreen(
+                  email:ApiClient.instance.myEmail)));
+              try{ await ApiClient.instance.refreshMe(); }catch(_){}
+              if(mounted) setState((){});
+            },
+            child:Padding(padding:const EdgeInsets.fromLTRB(16,10,16,10),
+              child:Row(children:[
+                const Icon(ExpoIcons.mail_outline,size:20),
+                const SizedBox(width:10),
+                const Expanded(child:Text(
+                  'Confirm your email to finish setting up your account.',
+                  style:TextStyle(fontWeight:FontWeight.w700,fontSize:13.5))),
+                const Text('Confirm',style:TextStyle(
+                  fontWeight:FontWeight.w900,fontSize:13.5)),
+                const Icon(ExpoIcons.chevron_right,size:18),
+              ])))),
+        Expanded(child:IndexedStack(index:index,children:pages)),
+      ]),
       bottomNavigationBar:MsBottomNav(selected:index,onTap:(v){shellTab.value=v;setState(()=>index=v);}),
     ));
 }
