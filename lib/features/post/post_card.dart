@@ -519,14 +519,14 @@ class _PostCardState extends State<PostCard> {
                     // opens the fullscreen viewer; video autoplays
                     // with sound at its own aspect ratio.
                     isVideoMediaUrl(image)
-                      ? PostVideo(url:image,
+                      ? PostVideo(url:image,posterUrl:'${p['poster'] ?? ''}',
                           tabIndex:widget.scope=='school'?1
                             :widget.scope=='class'?2:0)
                       : InkWell(
                           onTap:()=>showMsImageViewer(c,image,title:'Post picture'),
                           child:Image.network(image,
                             headers:ApiClient.instance.mediaHeadersFor(image),
-                            fit:BoxFit.contain,width:double.infinity,
+                            fit:BoxFit.contain,width:double.infinity,cacheWidth:720,
                             loadingBuilder:(_,child,progress)=>progress==null
                               ?child:const SizedBox(height:220,child:Center(
                                   child:CircularProgressIndicator(
@@ -582,6 +582,106 @@ class _PostCardState extends State<PostCard> {
   }
 }
 
+
+/// Facebook-style comment reactions, same six as PWA. Tap Like is
+/// Love (existing behaviour); long-press Like opens this picker.
+const commentReactions=<({String id,String label,Color color})>[
+  (id:'like',label:'Like',color:Color(0xFF1877F2)),
+  (id:'love',label:'Love',color:Color(0xFFE41E3F)),
+  (id:'haha',label:'Haha',color:Color(0xFFE8A200)),
+  (id:'wow',label:'Wow',color:Color(0xFFE8A200)),
+  (id:'sad',label:'Sad',color:Color(0xFFE8A200)),
+  (id:'angry',label:'Angry',color:Color(0xFFE9710F)),
+];
+({String id,String label,Color color})? commentReactionMeta(dynamic id){
+  for(final r in commentReactions) if(r.id=='$id') return r;
+  return null;
+}
+class ReactionFace extends StatelessWidget{
+  final String id; final double size;
+  const ReactionFace({super.key,required this.id,this.size=38});
+  @override Widget build(BuildContext c){
+    final meta=commentReactionMeta(id) ?? commentReactions.first;
+    return Container(width:size,height:size,
+      decoration:BoxDecoration(shape:BoxShape.circle,
+        gradient:LinearGradient(begin:Alignment.topCenter,
+          end:Alignment.bottomCenter,
+          colors:[meta.color.withValues(alpha:.78),meta.color]),
+        boxShadow:[BoxShadow(color:meta.color.withValues(alpha:.35),
+          blurRadius:7,offset:const Offset(0,3))]),
+      child:id=='like'
+        ?Icon(ExpoIcons.thumb_up,color:Colors.white,size:size*.55)
+        :id=='love'
+          ?Icon(ExpoIcons.favorite,color:Colors.white,size:size*.58)
+          :CustomPaint(painter:_ReactionFacePainter(id)));
+  }
+}
+class _ReactionFacePainter extends CustomPainter{
+  final String id; const _ReactionFacePainter(this.id);
+  @override void paint(Canvas canvas,Size size){
+    final w=size.width,h=size.height;
+    final dark=Paint()..color=id=='angry'?Colors.white:const Color(0xFF5B3A00)
+      ..strokeWidth=w*.07..strokeCap=StrokeCap.round
+      ..style=PaintingStyle.stroke;
+    final fill=Paint()..color=dark.color;
+    Offset o(double x,double y)=>Offset(w*x,h*y);
+    if(id=='haha'){
+      canvas.drawArc(Rect.fromCircle(center:o(.34,.42),radius:w*.11),
+        3.35,2.7,false,dark);
+      canvas.drawArc(Rect.fromCircle(center:o(.66,.42),radius:w*.11),
+        3.35,2.7,false,dark);
+      final mouth=Path()..moveTo(w*.27,h*.55)
+        ..quadraticBezierTo(w*.5,h*.9,w*.73,h*.55)..close();
+      canvas.drawPath(mouth,fill);
+    }else if(id=='wow'){
+      canvas.drawCircle(o(.35,.4),w*.055,fill);
+      canvas.drawCircle(o(.65,.4),w*.055,fill);
+      canvas.drawArc(Rect.fromCircle(center:o(.35,.3),radius:w*.1),
+        3.5,2.4,false,dark);
+      canvas.drawArc(Rect.fromCircle(center:o(.65,.3),radius:w*.1),
+        3.5,2.4,false,dark);
+      canvas.drawOval(Rect.fromCenter(center:o(.5,.68),
+        width:w*.22,height:h*.3),fill);
+    }else if(id=='sad'){
+      canvas.drawCircle(o(.35,.43),w*.055,fill);
+      canvas.drawCircle(o(.65,.43),w*.055,fill);
+      canvas.drawLine(o(.24,.3),o(.45,.36),dark);
+      canvas.drawLine(o(.76,.3),o(.55,.36),dark);
+      canvas.drawArc(Rect.fromCircle(center:o(.5,.82),radius:w*.2),
+        3.65,2.1,false,dark);
+      final tear=Paint()..color=const Color(0xFF4DB2FF);
+      canvas.drawCircle(o(.78,.62),w*.07,tear);
+    }else{ // angry
+      canvas.drawLine(o(.24,.3),o(.45,.42),dark);
+      canvas.drawLine(o(.76,.3),o(.55,.42),dark);
+      canvas.drawCircle(o(.36,.5),w*.05,fill);
+      canvas.drawCircle(o(.64,.5),w*.05,fill);
+      canvas.drawArc(Rect.fromCircle(center:o(.5,.86),radius:w*.2),
+        3.65,2.1,false,dark);
+    }
+  }
+  @override bool shouldRepaint(covariant _ReactionFacePainter old)=>old.id!=id;
+}
+Future<String?> showCommentReactionPicker(BuildContext context,
+    {String? current})=>showModalBottomSheet<String>(
+  context:context,showDragHandle:true,
+  builder:(sheet)=>SafeArea(child:Padding(
+    padding:const EdgeInsets.fromLTRB(12,2,12,18),
+    child:Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
+      for(final r in commentReactions)
+        InkWell(key:ValueKey('comment-reaction-${r.id}'),
+          onTap:()=>Navigator.pop(sheet,r.id),
+          borderRadius:BorderRadius.circular(18),
+          child:Padding(padding:const EdgeInsets.symmetric(horizontal:2,vertical:4),
+            child:Column(mainAxisSize:MainAxisSize.min,children:[
+              ReactionFace(id:r.id,size:current==r.id?44:38),
+              const SizedBox(height:4),
+              Text(r.label,style:TextStyle(fontSize:10.5,
+                fontWeight:current==r.id?FontWeight.w900:FontWeight.w700,
+                color:current==r.id?r.color:MsColors.muted)),
+            ]))),
+    ]))));
+
 class CommentsScreen extends StatefulWidget {
   final String postId; final Map<String,dynamic>? post;
   const CommentsScreen({super.key,required this.postId,this.post});
@@ -612,6 +712,64 @@ class _CommentsScreenState extends State<CommentsScreen> {
         {'text':'MS_STICKER:$sticker'});
       await load();
     }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+
+  Future<void> reactComment(Map<String,dynamic> m,String reaction) async {
+    final was=m['myReaction']?.toString();
+    final old=int.tryParse('${m['like_count'] ?? m['likes'] ?? 0}') ?? 0;
+    final next=was==reaction?null:reaction;
+    setState((){ m['myReaction']=next; m['liked']=next!=null;
+      m['likes']=old+(was==null&&next!=null?1:was!=null&&next==null?-1:0);
+      m['like_count']=m['likes']; });
+    try{
+      final r=await ApiClient.instance.postJson(
+        '/api/comments/${m['id']}/react',{'reaction':reaction}) as Map;
+      if(mounted) setState((){
+        if(r['likes']!=null){m['likes']=r['likes'];m['like_count']=r['likes'];}
+        if(r.containsKey('myReaction')){m['myReaction']=r['myReaction'];
+          m['liked']=r['myReaction']!=null;}
+        if(r['reactions']!=null)m['reactions']=r['reactions'];
+      });
+    }catch(e){
+      if(mounted) setState((){m['myReaction']=was;m['liked']=was!=null;
+        m['likes']=old;m['like_count']=old;});
+      if(mounted) snack(context,'$e');
+    }
+  }
+  Future<void> pickCommentReaction(Map<String,dynamic> m) async {
+    // Long-press comment reactions are Premium only (Zenas
+    // 2026-12-28); tap Like/Love stays free. Server enforces
+    // the same gate, this is the honest upsell instead of a
+    // picker that would fail.
+    if(!ApiClient.instance.isPremium){
+      await showModalBottomSheet<void>(context:context,
+        showDragHandle:true,
+        builder:(sheet)=>SafeArea(child:Padding(
+          padding:const EdgeInsets.fromLTRB(20,2,20,20),
+          child:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Comment reactions are Premium',
+              style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+            const SizedBox(height:8),
+            const Text('Long-press reactions on comments are for '
+              'MiddleSchools Premium students. Tap Like stays free '
+              'for everybody.'),
+            const SizedBox(height:14),
+            FilledButton(
+              style:FilledButton.styleFrom(
+                backgroundColor:MsColors.black,
+                foregroundColor:MsColors.yellow),
+              onPressed:(){ Navigator.pop(sheet);
+                Navigator.push(context,MaterialPageRoute(
+                  builder:(_)=>const PremiumScreen())); },
+              child:const Text(
+                'Get Premium - \u20a61,000 / 30 days')),
+          ]))));
+      return;
+    }
+    final picked=await showCommentReactionPicker(context,
+      current:m['myReaction']?.toString());
+    if(picked!=null&&mounted) await reactComment(m,picked);
   }
   void emojiSheet(){
     const emojis=['😀','😂','🥰','😍','🤔','👍','👏','🙏','🔥','⭐','❤️','🎉','📚','✏️','🏆','💡'];
@@ -748,33 +906,22 @@ class _CommentsScreenState extends State<CommentsScreen> {
                     ])),
                   Padding(padding:const EdgeInsets.only(left:6,top:2),
                     child:Row(children:[
-                      InkWell(onTap:() async {
-                          // Comment Like in place too: no list reload.
-                          final was=m['liked']==true||m['myReaction']!=null;
-                          final old=int.tryParse('${m['like_count'] ?? m['likes'] ?? 0}') ?? 0;
-                          setState((){ m['liked']=!was;
-                            m['myReaction']=was?null:'love';
-                            m['likes']=old+(was?-1:1);
-                            m['like_count']=m['likes']; });
-                          try{final r=await ApiClient.instance.postJson(
-                            '/api/comments/${m['id']}/react',{'reaction':'love'}) as Map;
-                            if(mounted) setState((){
-                              if(r['likes']!=null){m['likes']=r['likes'];
-                                m['like_count']=r['likes'];}
-                              if(r.containsKey('myReaction')){
-                                m['myReaction']=r['myReaction'];
-                                m['liked']=r['myReaction']!=null;} });
-                          }catch(e){ if(mounted) setState((){
-                              m['liked']=was;
-                              m['myReaction']=was?'love':null;
-                              m['likes']=old; m['like_count']=old; });
-                            if(c.mounted) snack(c,'$e'); }
-                        },
-                        child:const Padding(
-                          padding:EdgeInsets.symmetric(horizontal:6,vertical:5),
-                          child:Text('Like',style:TextStyle(
-                            color:MsColors.muted,fontSize:12,
-                            fontWeight:FontWeight.w700)))),
+                      InkWell(
+                        key:ValueKey('comment-like-${m['id']}'),
+                        onTap:()=>reactComment(m,'love'),
+                        onLongPress:()=>pickCommentReaction(m),
+                        child:Padding(
+                          padding:const EdgeInsets.symmetric(horizontal:6,vertical:5),
+                          child:Row(mainAxisSize:MainAxisSize.min,children:[
+                            if(commentReactionMeta(m['myReaction'])!=null) ...[
+                              ReactionFace(id:'${m['myReaction']}',size:16),
+                              const SizedBox(width:4),
+                            ],
+                            Text(commentReactionMeta(m['myReaction'])?.label ?? 'Like',
+                              style:TextStyle(
+                                color:commentReactionMeta(m['myReaction'])?.color ?? MsColors.muted,
+                                fontSize:12,fontWeight:FontWeight.w700)),
+                          ]))),
                       InkWell(onTap:()=>setState(()=>ctl.text='@$name '),
                         child:const Padding(
                           padding:EdgeInsets.symmetric(horizontal:6,vertical:5),
@@ -782,10 +929,11 @@ class _CommentsScreenState extends State<CommentsScreen> {
                             color:MsColors.muted,fontSize:12,
                             fontWeight:FontWeight.w700)))),
                       const SizedBox(width:4),
-                      Icon((m['liked']==true||m['myReaction']!=null)
-                          ?ExpoIcons.favorite:ExpoIcons.favorite_border,
-                        color:(m['liked']==true||m['myReaction']!=null)
-                          ?MsColors.red:MsColors.muted,size:14),
+                      if(commentReactionMeta(m['myReaction'])!=null)
+                        ReactionFace(id:'${m['myReaction']}',size:14)
+                      else
+                        const Icon(ExpoIcons.favorite_border,
+                          color:MsColors.muted,size:14),
                       const SizedBox(width:4),
                       Text('$likes',style:const TextStyle(
                         color:MsColors.muted,fontSize:12,
@@ -904,12 +1052,12 @@ class _PollVoteState extends State<PollVote> {
 /// autoplay. No crop: aspect ratio comes from the video itself.
 /// /media needs the session cookie header or it 401s blank.
 class PostVideo extends StatefulWidget {
-  final String url;
+  final String url; final String posterUrl;
   /// Shell tab this video lives on (Home 0, School 1, Class 2),
   /// so switching tabs pauses it even though IndexedStack keeps
   /// the page built. Null when pushed over the shell.
   final int? tabIndex;
-  const PostVideo({super.key, required this.url, this.tabIndex});
+  const PostVideo({super.key, required this.url, this.posterUrl='', this.tabIndex});
   @override State<PostVideo> createState()=>_PostVideoState();
 }
 class _PostVideoState extends State<PostVideo>
@@ -1043,7 +1191,8 @@ class _PostVideoState extends State<PostVideo>
   void _evaluate(){
     if(!mounted) return;
     final fraction=_visibleFraction();
-    if(fraction>0) _ensureController();
+    // Lite: no preload at all until 60 percent visible.
+    if(shouldAutoplayVideo(fraction,_viewportFraction())) _ensureController();
     final route=ModalRoute.of(context);
     final covered=route!=null && !route.isCurrent;
     final wrongTab=widget.tabIndex!=null &&
@@ -1107,9 +1256,19 @@ class _PostVideoState extends State<PostVideo>
             SizedBox(height:6),
             Text('Tap to retry',style:TextStyle(color:Colors.white70,
               fontSize:12,fontWeight:FontWeight.w700))])))));
-    if(!ready || ctl==null) return const AspectRatio(aspectRatio:16/9,
-      child:ColoredBox(color:Colors.black,child:Center(
-        child:CircularProgressIndicator(color:MsColors.yellow))));
+    if(!ready || ctl==null) return AspectRatio(aspectRatio:16/9,
+      child:Stack(fit:StackFit.expand,children:[
+        if(widget.posterUrl.isNotEmpty)
+          Image.network(ApiClient.instance.mediaUrl(widget.posterUrl),
+            headers:ApiClient.instance.mediaHeadersFor(
+              ApiClient.instance.mediaUrl(widget.posterUrl)),
+            fit:BoxFit.cover,cacheWidth:720,
+            errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
+        else const ColoredBox(color:Colors.black),
+        const Center(child:CircleAvatar(radius:26,
+          backgroundColor:Color(0x99000000),
+          child:Icon(ExpoIcons.play_arrow,color:Colors.white,size:30))),
+      ]));
     final v=ctl!.value;
     final dur=v.duration.inMilliseconds/1000.0;
     final pos=(scrubbing ?? v.position.inMilliseconds/1000.0)

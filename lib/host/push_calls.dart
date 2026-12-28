@@ -253,6 +253,44 @@ class PushCalls {
   static BuildContext? _context;
   static Map<String, dynamic>? _pendingCall;
   static bool _pendingAutoAccept = false;
+  static bool _listenersWired = false;
+
+  /// Notification switches synced to the server with the token:
+  /// Android displays the notification payload itself when the
+  /// app is background/killed, so the server must honour the
+  /// student's switches before sending (Zenas 2026-12-28).
+  static Map<String, bool> _prefsPayload() {
+    final a = AppSettings.instance;
+    return {
+      'notifications': a.notifications,
+      'notifyMessages': a.notifyMessages,
+      'notifyCalls': a.notifyCalls,
+      'notifyFriendRequests': a.notifyFriendRequests,
+      'notifyLikesComments': a.notifyLikesComments,
+      'notifySchool': a.notifySchool,
+    };
+  }
+
+  static Future<void> _registerToken(String? token) async {
+    if (token != null && ApiClient.instance.signedIn) {
+      try {
+        await ApiClient.instance.postJson('/api/fcm/token', {
+          'token': token,
+          'platform': 'android',
+          'prefs': _prefsPayload(),
+        });
+      } catch (_) {}
+    }
+  }
+
+  /// Re-sync token + notification switches after the student
+  /// changes Notification settings.
+  static Future<void> syncTokenPrefs() async {
+    try {
+      await initFirebaseForPush();
+      await _registerToken(await FirebaseMessaging.instance.getToken());
+    } catch (_) {}
+  }
   /// Set when a non-message notification is tapped; the shell
   /// listens and opens the Notifications screen.
   static final openNotifications = ValueNotifier<int>(0);
@@ -280,15 +318,13 @@ class PushCalls {
       await initFirebaseForPush();
       final msg = FirebaseMessaging.instance;
       await msg.requestPermission(alert: true, badge: true, sound: true);
-      Future<void> registerToken(String? token) async {
-        if (token != null && ApiClient.instance.signedIn) {
-          try {
-            await ApiClient.instance.postJson('/api/fcm/token', {'token': token});
-          } catch (_) {}
-        }
-      }
-      await registerToken(await msg.getToken());
-      msg.onTokenRefresh.listen(registerToken);
+      await _registerToken(await msg.getToken());
+      // init() runs at login and again in the shell: wire the
+      // message listeners once or every foreground alert stacks
+      // duplicate local notifications.
+      if (_listenersWired) return;
+      _listenersWired = true;
+      msg.onTokenRefresh.listen(_registerToken);
       FirebaseMessaging.onMessage.listen((m) {
         final d = m.data;
         events.add(Map<String, dynamic>.from(d));

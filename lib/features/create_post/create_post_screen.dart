@@ -3,6 +3,7 @@ import '../../host/expo_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../host/api_client.dart';
+import '../../host/lite_media.dart';
 import '../../host/offline.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -159,7 +160,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   Future<void> pick(bool video) async {
     final picker=ImagePicker();
     final f=video?await picker.pickVideo(source:ImageSource.gallery)
-      :await picker.pickImage(source:ImageSource.gallery,imageQuality:85);
+      :await picker.pickImage(source:ImageSource.gallery,imageQuality:72,maxWidth:1280,maxHeight:1280);
     if(f!=null) setState((){ media=f;
       mediaMime=f.mimeType ?? (video?'video/mp4':'image/jpeg'); });
   }
@@ -172,11 +173,11 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     } else if(text.isEmpty && media==null){ snack(context,'Write something or add photo/video.'); return; }
     setState(()=>busy=true);
     try{
-      String? imageKey;
+      String? imageKey; String? posterKey;
       if(media!=null){
-        final up=await ApiClient.instance.uploadMedia(media!.path,
+        final up=await uploadLiteMedia(media!.path,
           'post',mediaMime??'image/jpeg');
-        imageKey='${up['key']}';
+        imageKey=up.key; posterKey=up.posterKey;
       }
       var bodyText=text;
       if(mode=='poll'){
@@ -185,7 +186,8 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
       }
       final body={'text':bodyText,'scope':scope,
         'type':mode=='poll'?'Poll':postType,
-        if(imageKey!=null)'imageKey':imageKey};
+        if(imageKey!=null)'imageKey':imageKey,
+        if(posterKey!=null)'posterKey':posterKey};
       try{ await ApiClient.instance.postJson('/api/posts',body); }
       catch(e){ if(imageKey==null){ await Outbox.enqueue('/api/posts',body);
           if(mounted) snack(context,'Offline. Post queued.'); }

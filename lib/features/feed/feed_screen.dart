@@ -12,6 +12,7 @@ import '../create_post/create_post_screen.dart';
 import '../profile/profile_screen.dart';
 import '../stories/create_story_screen.dart';
 import '../../host/push_calls.dart';
+import '../../host/cache_sync.dart';
 
 /// Real feed for home, school and class scopes from /api/posts.
 /// Stories on home from /api/stories. Advertisement Sponsored card
@@ -56,6 +57,33 @@ List<dynamic> mergeFeedOrder(List<dynamic> visible,
   return merged;
 }
 
+/// Delta merge: new posts front (after pinned), compact updates
+/// applied in place, deleted removed. Silent sync never refetches
+/// the whole feed and never reshuffles visible order.
+List<dynamic> mergeDeltaFeed(List<dynamic> visible, Map delta) {
+  final deleted = {for (final id in (delta['deletedIds'] as List? ?? [])) '$id'};
+  final out = [for (final e in visible)
+    if (!deleted.contains('${(e as Map)['id']}')) Map<String,dynamic>.from(e)];
+  final byId = {for (final e in out) '${e['id']}': e};
+  for (final raw in (delta['updates'] as List? ?? [])) {
+    final u = Map<String,dynamic>.from(raw as Map);
+    final old = byId['${u['id']}'];
+    if (old == null) continue;
+    old['text'] = u['text']; old['image'] = u['image'];
+    old['poster'] = u['poster']; old['pinned'] = u['pinned'];
+    old['likes'] = u['likes']; old['comments'] = u['comments'];
+    old['liked'] = u['liked']; old['myReaction'] = u['myReaction'];
+    if (u['authorAvatar'] != null && old['author'] is Map) {
+      (old['author'] as Map)['avatar'] = u['authorAvatar'];
+    }
+  }
+  final fresh = [for (final e in (delta['posts'] as List? ?? []))
+    if (!byId.containsKey('${(e as Map)['id']}')) e];
+  final pinned = out.where((e) => e['pinned'] == true).toList();
+  final rest = out.where((e) => e['pinned'] != true).toList();
+  return [...pinned, ...fresh, ...rest];
+}
+
 /// Promote + Advertisement slot after the 2nd post and then every
 /// 4th post, exactly the PWA Home pattern, now in every scope.
 /// Whether an incoming server sequence replaces the visible order
@@ -97,7 +125,7 @@ class FeedScreen extends StatefulWidget {
 }
 class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> posts=[]; List<dynamic> stories=[];
-  int? _feedEpoch;
+  int? _feedEpoch; static int _refreshCount=0;
   List<dynamic> promoted=[]; bool _promotedTried=false;
   bool loading=true; String? error;
   Map<String,dynamic>? community; List<dynamic> timetable=[];
@@ -111,22 +139,38 @@ class _FeedScreenState extends State<FeedScreen> {
     _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));}
   @override void dispose(){_pushSub?.cancel();super.dispose();}
   Future<void> load({bool silent=false}) async {
-    // Only the very first load shows the loading state. Every
-    // later sync (push, return from Create Post, delete) merges
-    // silently over what is already on screen.
     if(!silent && posts.isEmpty) setState((){loading=true;error=null;});
     try {
-      // Server order is authoritative: Home hits the per-user
-      // ranked algorithm in GET /api/posts, School/Class the
-      // server chronological order. Never re-sort on the client.
-      final r=await ApiClient.instance.getJson('/api/posts?scope=${widget.scope}');
-      final incoming=((r as Map)['posts'] as List?) ?? [];
-      final incomingEpoch=(r['feedEpoch'] as num?)?.toInt();
-      posts=shouldAdoptFeedOrder(silent:silent,
-            hasPosts:posts.isNotEmpty,visibleEpoch:_feedEpoch,
-            incomingEpoch:incomingEpoch)
-        ? incoming : mergeFeedOrder(posts,incoming);
-      if(incomingEpoch!=null) _feedEpoch=incomingEpoch;
+      if(posts.isEmpty){
+        final cached=await LocalCache.get('feed_${widget.scope}');
+        if(cached is List && cached.isNotEmpty){
+          posts=cached; if(mounted) setState(()=>loading=false);
+        }
+      }
+      // Strict refresh rule: every explicit pull-to-refresh sends
+      // a fresh nonce, server returns a new sequence immediately
+      // with latest front. Silent sync is delta only: since +
+      // known ids, new/updates/deleted, no full feed, no reshuffle.
+      final since=posts.fold<int>(0,(m,e){
+        final t=((e as Map)['createdAt'] as num?)?.toInt() ?? 0;
+        return t>m?t:m;});
+      final useDelta=silent && posts.isNotEmpty && since>0;
+      final path=useDelta
+        ? '/api/posts?scope=${widget.scope}&since=$since&known=${Uri.encodeQueryComponent(posts.map((e)=>'${(e as Map)['id']}').join(','))}'
+        : '/api/posts?scope=${widget.scope}${widget.scope=='home' ? '&refresh=${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}x${++_refreshCount}' : ''}';
+      final r=await ApiClient.instance.getJson(path) as Map;
+      if(useDelta && r['delta']==true){
+        posts=mergeDeltaFeed(posts,Map<String,dynamic>.from(r));
+      } else {
+        final incoming=(r['posts'] as List?) ?? [];
+        final incomingEpoch=(r['feedEpoch'] as num?)?.toInt();
+        posts=shouldAdoptFeedOrder(silent:silent,
+              hasPosts:posts.isNotEmpty,visibleEpoch:_feedEpoch,
+              incomingEpoch:incomingEpoch)
+          ? incoming : mergeFeedOrder(posts,incoming);
+        if(incomingEpoch!=null) _feedEpoch=incomingEpoch;
+      }
+      await LocalCache.put('feed_${widget.scope}',posts);
       // Promote rotation: fetch once (again only on an explicit
       // non-silent reload), never on silent sync.
       if(!_promotedTried || !silent){
@@ -135,15 +179,15 @@ class _FeedScreenState extends State<FeedScreen> {
           promoted=((pr as Map)['promoted'] as List?) ?? [];
         } catch(_){}
       }
-      if (widget.scope=='home') {
+      if (widget.scope=='home' && !silent) {
         try { final s=await ApiClient.instance.getJson('/api/stories');
           stories=((s as Map)['stories'] as List?) ?? []; } catch(_){}
       }
-      if (widget.scope!='home') {
+      if (widget.scope!='home' && !silent) {
         try { final cm=await ApiClient.instance.getJson('/api/communities');
           community=Map<String,dynamic>.from(cm as Map); } catch(_){}
       }
-      if (widget.scope=='class') {
+      if (widget.scope=='class' && !silent) {
         try { final t=await ApiClient.instance.getJson('/api/class/timetable');
           timetable=((t as Map)['timetable'] as List?) ?? []; } catch(_){}
       }

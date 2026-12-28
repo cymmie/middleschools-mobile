@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../host/push_calls.dart';
 import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
@@ -52,6 +53,7 @@ class _NotificationSettingsScreenState
       inactiveTrackColor:const Color(0xFFE3E3E0),
       inactiveThumbColor:Colors.white,
       onChanged:(v) async { set(v); await settings.save();
+        PushCalls.syncTokenPrefs();
         if(mounted) setState((){}); }));
   @override Widget build(BuildContext c)=>Scaffold(
     appBar:AppBar(

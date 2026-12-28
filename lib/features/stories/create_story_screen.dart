@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../host/api_client.dart';
+import '../../host/lite_media.dart';
 import '../../host/expo_icons.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -25,7 +26,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
     final picker=ImagePicker();
     final f=video
       ? await picker.pickVideo(source:ImageSource.gallery)
-      : await picker.pickImage(source:ImageSource.gallery,imageQuality:85);
+      : await picker.pickImage(source:ImageSource.gallery,imageQuality:72,maxWidth:1080,maxHeight:1920);
     if(f!=null && mounted) setState((){ media=f;
       mediaMime=f.mimeType ?? (video?'video/mp4':'image/jpeg'); });
   }
@@ -35,10 +36,11 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
     if(media==null){ snack(context,'Choose a picture or video for your story.'); return; }
     setState(()=>busy=true);
     try{
-      final up=await ApiClient.instance.uploadMedia(
-        media!.path,'story',mediaMime??'image/jpeg');
+      final up=await uploadLiteMedia(
+        media!.path,'post',mediaMime??'image/jpeg');
       await ApiClient.instance.postJson('/api/posts',{
-        'type':'Story','scope':'home','text':'','imageKey':'${up['key']}'});
+        'type':'Story','scope':'home','text':'','imageKey':up.key,
+        if(up.posterKey!=null)'posterKey':up.posterKey});
       if(mounted){ snack(context,'Story posted');
         Navigator.pop(context,true); }
     }catch(e){ if(mounted) snack(context,'$e'); }
