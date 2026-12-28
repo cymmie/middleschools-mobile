@@ -146,7 +146,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
             else { video!.play(); timer=Timer(const Duration(seconds:5),()=>nav(1)); }
             setState((){});
           },
-          child:FittedBox(fit:BoxFit.cover,cacheWidth:720,
+          child:FittedBox(fit:BoxFit.cover,
             child:SizedBox(width:video!.value.size.width,
               height:video!.value.size.height,child:VideoPlayer(video!))))
       else Container(color:Colors.black,alignment:Alignment.center,
