@@ -31,6 +31,22 @@ import 'call_join_gate.dart';
 /// switchCamera(), and speaker/earpiece via
 /// getAudioDevices/setAudioDevice. Remote and self video render
 /// through the SDK VideoView.
+/// Outgoing status wording: Calling until the server confirms
+/// ringing, Ringing (with ringback tone) until answered.
+String outgoingCallStatus(String serverStatus,String kind)=>
+  serverStatus=='answered'
+    ? (kind=='video'?'Video calling...':'Voice calling...')
+    : serverStatus=='declined' ? 'Call declined'
+    : serverStatus=='no_answer' ? 'No answer'
+    : serverStatus=='ringing' ? 'Ringing...'
+    : 'Calling...';
+/// Which controls show: incoming ringing = Accept/Decline only;
+/// after Accept (Connecting) or outgoing = in-call controls, never
+/// Accept/Decline stuck over a connecting call (2026-12-28 shot).
+bool showAcceptDecline({required bool incoming,
+    required bool acceptStarted,required bool answered})=>
+  incoming && !acceptStarted && !answered;
+
 class CallScreen extends StatefulWidget {
   final String peerName; final String? peerId; final String? groupId;
   final String kind; final String? meetingId; final bool incoming;
@@ -48,6 +64,7 @@ class _CallScreenState extends State<CallScreen> {
   RealtimekitClient? meeting;
   String? meetingId; String status='Connecting...'; bool ended=false;
   Timer? statusPoll; Timer? elapsedTimer; Timer? ringTimer;
+  Timer? connectTimer; bool ringbackOn=false;
   bool acceptStarted=false; bool speakerApplied=false;
   static const _native=MethodChannel('middleschools/calls');
   DateTime? answeredAt; String elapsed='00:00';
@@ -92,7 +109,17 @@ class _CallScreenState extends State<CallScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_)=>accept());
       }
     }
-    else { start(); } }
+    else { status='Calling...'; start(); } }
+  void startRingback(){
+    if(ringbackOn || widget.incoming) return;
+    ringbackOn=true;
+    _native.invokeMethod('startRingback').catchError((_)=>null);
+  }
+  void stopRingback(){
+    if(!ringbackOn) return;
+    ringbackOn=false;
+    _native.invokeMethod('stopRingback').catchError((_)=>null);
+  }
   void stopRinging(){
     ringTimer?.cancel();
     _native.invokeMethod('stopRinging').catchError((_)=>null);
@@ -126,7 +153,7 @@ class _CallScreenState extends State<CallScreen> {
     });
   }
   @override void dispose(){
-    stopRinging();
+    stopRinging(); stopRingback(); connectTimer?.cancel();
     _native.invokeMethod('clearCallUi').catchError((_)=>null);
     statusPoll?.cancel(); elapsedTimer?.cancel();
     joinFallbackTimer?.cancel(); joinRetryTimer?.cancel();
@@ -253,9 +280,12 @@ class _CallScreenState extends State<CallScreen> {
     joinFallbackTimer?.cancel(); joinRetryTimer?.cancel();
     // SDK reports join via callback and room listener: run once.
     if(!joinGate.onJoined()) return;
-    mediaFailed=false;
+    mediaFailed=false; connectTimer?.cancel();
     setState(()=>joined=true);
-    if(widget.incoming && answeredAt==null){
+    if(!widget.incoming && answeredAt==null && mounted) {
+      setState(()=>status='Ringing...'); }
+    if(showAcceptDecline(incoming:widget.incoming,
+              acceptStarted:acceptStarted,answered:answeredAt!=null)){
       answeredAt=DateTime.now(); startElapsed();
       if(mounted) setState(()=>status=
         widget.kind=='video'?'Video calling...':'Voice calling...');
@@ -290,6 +320,17 @@ class _CallScreenState extends State<CallScreen> {
       });
     }
   }
+  /// Never sit on Connecting forever: if media has not joined in
+  /// 25s, say so plainly and stop ringback (server ring expires
+  /// at 45s; the student can end and call again).
+  void armConnectTimeout(){
+    connectTimer?.cancel();
+    connectTimer=Timer(const Duration(seconds:25),(){
+      if(ended || joined || !mounted) return;
+      stopRingback();
+      fail('Call could not connect. Check your connection and call again.');
+    });
+  }
   Future<void> start() async {
     try{
       final r=await ApiClient.instance.postJson('/api/call/start',
@@ -301,10 +342,11 @@ class _CallScreenState extends State<CallScreen> {
         if(mounted) setState(()=>status='Call could not start. Please try again.');
         return;
       }
-      if(mounted) setState(()=>status=
-        widget.kind=='video'?'Video calling...':'Voice calling...');
-      await joinWithToken('${r['token']}');
+      if(mounted) setState(()=>status='Calling...');
+      startRingback();
       pollStatus();
+      armConnectTimeout();
+      await joinWithToken('${r['token']}');
     }catch(e){ if(mounted) setState(()=>status='$e'); }
   }
   void pollStatus(){
@@ -314,12 +356,12 @@ class _CallScreenState extends State<CallScreen> {
       try{ final r=await ApiClient.instance.getJson('/api/call/status?meetingId=$meetingId') as Map;
         final s='${r['status']}';
         if(s=='answered' && answeredAt==null){
-          answeredAt=DateTime.now(); startElapsed();
+          answeredAt=DateTime.now(); startElapsed(); stopRingback();
         }
-        if(mounted && !mediaFailed) setState(()=>status=s=='answered'
-          ?(widget.kind=='video'?'Video calling...':'Voice calling...')
-          :s=='declined'?'Call declined':s=='no_answer'?'No answer'
-          :(widget.kind=='video'?'Video calling...':'Voice calling...'));
+        if(s=='declined'||s=='no_answer') stopRingback();
+        if(mounted && !mediaFailed) {
+          setState(()=>status=outgoingCallStatus(s,widget.kind));
+        }
         if(s=='declined'||s=='no_answer'){ statusPoll?.cancel(); }
       }catch(_){}
     });
@@ -342,6 +384,7 @@ class _CallScreenState extends State<CallScreen> {
     try{
       final r=await ApiClient.instance.postJson('/api/call/join',{'meetingId':meetingId}) as Map;
       if(mounted) setState(()=>status='Connecting...');
+      armConnectTimeout();
       // Timer + in-call controls start in onJoined, once media is
       // really joined, not on the join request alone.
       await joinWithToken('${r['token']}');
@@ -351,7 +394,7 @@ class _CallScreenState extends State<CallScreen> {
     }
   }
   Future<void> end(bool decline) async {
-    ended=true; stopRinging();
+    ended=true; stopRinging(); stopRingback(); connectTimer?.cancel();
     statusPoll?.cancel(); elapsedTimer?.cancel();
     joinFallbackTimer?.cancel(); joinRetryTimer?.cancel();
     // dispose() leaves the room and cleans native listeners.
@@ -534,7 +577,8 @@ class _CallScreenState extends State<CallScreen> {
         _pill(ExpoIcons.graphic_eq_rounded,'Voice clear'),
       ]),
       const SizedBox(height:24),
-      if(widget.incoming && answeredAt==null)
+      if(showAcceptDecline(incoming:widget.incoming,
+              acceptStarted:acceptStarted,answered:answeredAt!=null))
         Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
           control(ExpoIcons.call_rounded,'Accept',accept,accept:true),
           control(ExpoIcons.call_end,'Decline',()=>end(true),end:true),

@@ -138,7 +138,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
       if(ago.isNotEmpty) ago].join(' - ');
     return Scaffold(backgroundColor:Colors.black,body:Stack(
       fit:StackFit.expand,children:[
-      if(image.isNotEmpty&&!isVideo) Image.network(image,headers:ApiClient.instance.mediaHeadersFor(image),fit:BoxFit.cover,
+      if(image.isNotEmpty&&!isVideo) Image.network(image,headers:ApiClient.instance.mediaHeadersFor(image),fit:BoxFit.cover,cacheWidth:720,
         errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
       else if(isVideo && videoReady && video!=null)
         GestureDetector(onTap:(){
@@ -146,7 +146,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
             else { video!.play(); timer=Timer(const Duration(seconds:5),()=>nav(1)); }
             setState((){});
           },
-          child:FittedBox(fit:BoxFit.cover,
+          child:FittedBox(fit:BoxFit.cover,cacheWidth:720,
             child:SizedBox(width:video!.value.size.width,
               height:video!.value.size.height,child:VideoPlayer(video!))))
       else Container(color:Colors.black,alignment:Alignment.center,

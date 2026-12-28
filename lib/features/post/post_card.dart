@@ -41,6 +41,16 @@ bool shouldAutoplayVideo(double fraction,
         [double viewportFraction = 0]) =>
     fraction >= kVideoAutoplayVisibility ||
     viewportFraction >= kVideoAutoplayViewportShare;
+/// Lite rule (Zenas 2026-12-28, old Mercy video black
+/// "Tap to retry" at 181KB/s): a legacy video uploaded before
+/// Lite compression has no poster and is uncompressed, so it
+/// must never auto-download on scroll - that burned student
+/// data and timed out into the black retry state. Legacy and
+/// Data-Saver videos load only on an explicit tap. New Lite
+/// videos (poster present) keep unmuted autoplay at 60 percent.
+bool videoAutoplayAllowed({required String posterUrl,
+        required bool dataSaver}) =>
+    posterUrl.isNotEmpty && !dataSaver;
 /// Fraction of the VIEWPORT covered by [rect] (global coordinates).
 double viewportFractionOf(Rect rect, Rect viewport) {
   if (viewport.width <= 0 || viewport.height <= 0) return 0;
@@ -1066,6 +1076,7 @@ class _PostVideoState extends State<PostVideo>
   static _PostVideoState? _active;
   VideoPlayerController? ctl; bool ready=false; bool failed=false;
   bool muted=false; bool userPaused=false; bool _wasEligible=false;
+  bool _tapLoaded=false;
   bool _appResumed=true; double? scrubbing;
   ScrollPosition? _scrollPos;
   Animation<double>? _coveredAnim;
@@ -1112,7 +1123,7 @@ class _PostVideoState extends State<PostVideo>
   }
   @override void didChangeMetrics(){ _evaluate(); }
 
-  void _tick(){ if(mounted && ready) setState((){}); }
+  void _tick(){ final c=ctl; if(c!=null && c.value.hasError && !failed && mounted){ setState(()=>failed=true); return; } if(mounted && ready) setState((){}); }
 
   Rect? _viewportRect(){
     // Nearest scroll viewport, so app bar / bottom nav areas do
@@ -1151,7 +1162,7 @@ class _PostVideoState extends State<PostVideo>
       httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
     ctl=c;
     c.addListener(_tick);
-    c.initialize().timeout(const Duration(seconds:25)).then((_) async {
+    c.initialize().timeout(const Duration(seconds:90)).then((_) async {
       if(!mounted || ctl!=c) return;
       try {
         await c.setLooping(true);
@@ -1191,13 +1202,28 @@ class _PostVideoState extends State<PostVideo>
   void _evaluate(){
     if(!mounted) return;
     final fraction=_visibleFraction();
-    // Lite: no preload at all until 60 percent visible.
-    if(shouldAutoplayVideo(fraction,_viewportFraction())) _ensureController();
+    // Lite: no preload at all until 60 percent visible, and a
+    // legacy uncompressed video (no poster) or Data Saver never
+    // auto-downloads: it loads only when the student taps play.
+    final autoplayOk=videoAutoplayAllowed(posterUrl:widget.posterUrl,
+        dataSaver:AppSettings.instance.dataSaver);
+    if(fraction==0 && ctl!=null && !_tapLoaded){
+      // Fully offscreen: dispose so ExoPlayer stops buffering
+      // (pause alone kept downloading every scrolled-past video).
+      ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
+      ready=false; failed=false;
+      if(_active==this) _active=null;
+    }
+    if(autoplayOk &&
+        shouldAutoplayVideo(fraction,_viewportFraction())) {
+      _ensureController();
+    }
     final route=ModalRoute.of(context);
     final covered=route!=null && !route.isCurrent;
     final wrongTab=widget.tabIndex!=null &&
         shellTab.value!=widget.tabIndex && (route?.isFirst ?? true);
     final eligible=_appResumed && !covered && !wrongTab &&
+        (autoplayOk || _tapLoaded) &&
         shouldAutoplayVideo(fraction,_viewportFraction());
     if(eligible && !_wasEligible) userPaused=false;
     _wasEligible=eligible;
@@ -1210,7 +1236,12 @@ class _PostVideoState extends State<PostVideo>
 
   Future<void> togglePlay() async {
     final c=ctl;
-    if(failed){
+    if(c==null && !ready){
+      // Legacy/Data-Saver placeholder tap: explicit load+play.
+      _tapLoaded=true; userPaused=false;
+      _ensureController();
+      if(mounted) setState((){});
+    } else if(failed){
       // Tap on the black video-off state retries the load instead
       // of calling play() on a dead controller forever.
       userPaused=false;
@@ -1257,7 +1288,9 @@ class _PostVideoState extends State<PostVideo>
             Text('Tap to retry',style:TextStyle(color:Colors.white70,
               fontSize:12,fontWeight:FontWeight.w700))])))));
     if(!ready || ctl==null) return AspectRatio(aspectRatio:16/9,
-      child:Stack(fit:StackFit.expand,children:[
+      child:GestureDetector(onTap:togglePlay,
+        behavior:HitTestBehavior.opaque,
+        child:Stack(fit:StackFit.expand,children:[
         if(widget.posterUrl.isNotEmpty)
           Image.network(ApiClient.instance.mediaUrl(widget.posterUrl),
             headers:ApiClient.instance.mediaHeadersFor(
@@ -1265,10 +1298,18 @@ class _PostVideoState extends State<PostVideo>
             fit:BoxFit.cover,cacheWidth:720,
             errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
         else const ColoredBox(color:Colors.black),
-        const Center(child:CircleAvatar(radius:26,
-          backgroundColor:Color(0x99000000),
-          child:Icon(ExpoIcons.play_arrow,color:Colors.white,size:30))),
-      ]));
+        Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          const CircleAvatar(radius:26,
+            backgroundColor:Color(0x99000000),
+            child:Icon(ExpoIcons.play_arrow,color:Colors.white,size:30)),
+          if(widget.posterUrl.isEmpty && !_tapLoaded) ...[
+            const SizedBox(height:6),
+            const Text('Tap to play - saves data',
+              style:TextStyle(color:Colors.white70,fontSize:12,
+                fontWeight:FontWeight.w700)),
+          ],
+        ])),
+      ])));
     final v=ctl!.value;
     final dur=v.duration.inMilliseconds/1000.0;
     final pos=(scrubbing ?? v.position.inMilliseconds/1000.0)

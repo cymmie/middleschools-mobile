@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.Ringtone
+import android.media.AudioManager
 import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -31,6 +33,7 @@ import io.flutter.plugin.common.MethodChannel
  */
 class MainActivity : FlutterActivity() {
     private var ringtone: Ringtone? = null
+    private var ringback: ToneGenerator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var permissionResult: MethodChannel.Result? = null
     private var permissionVideo: Boolean = false
@@ -42,6 +45,8 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "startRinging" -> { startRinging(); result.success(true) }
                     "stopRinging" -> { stopRinging(); result.success(true) }
+                    "startRingback" -> { startRingback(); result.success(true) }
+                    "stopRingback" -> { stopRingback(); result.success(true) }
                     "clearCallUi" -> { clearCallUi(); result.success(true) }
                     "requestCallPermissions" -> {
                         permissionVideo = call.argument<Boolean>("video") == true
@@ -98,6 +103,24 @@ class MainActivity : FlutterActivity() {
                 @Suppress("DEPRECATION") vibrator.vibrate(pattern, 0)
             }
         } catch (_: Exception) { }
+    }
+
+    // Outgoing ringback: the caller hears the phone-style
+    // ring-ring tone while the other phone rings (Zenas
+    // 2026-12-28: outgoing call was silent, no ringing sound).
+    private fun startRingback() {
+        try {
+            stopRingback()
+            ringback = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80).apply {
+                startTone(ToneGenerator.TONE_SUP_RINGTONE, -1)
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun stopRingback() {
+        try { ringback?.stopTone() } catch (_: Exception) { }
+        try { ringback?.release() } catch (_: Exception) { }
+        ringback = null
     }
 
     private fun stopRingtoneOnly() {
@@ -189,6 +212,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         stopRinging()
+        stopRingback()
         super.onDestroy()
     }
 }

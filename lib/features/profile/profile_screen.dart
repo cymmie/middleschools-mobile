@@ -191,7 +191,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             :isVideoMediaUrl(cover)
               ? MsLoopingVideo(key:ValueKey(cover),url:msCacheBustedMediaUrl(cover),
                   fallback:CustomPaint(painter:_CoverPainter()))
-              : Image.network(msCacheBustedMediaUrl(cover),key:ValueKey(cover),headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,
+              : Image.network(msCacheBustedMediaUrl(cover),key:ValueKey(cover),headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,cacheWidth:720,
                   errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter())))),
         if('${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty)
           Positioned(top:14,right:16,child:Container(
@@ -672,7 +672,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                     : Image.network(msCacheBustedMediaUrl(cover),
                         key:ValueKey(cover),
                         headers:ApiClient.instance.mediaHeadersFor(cover),
-                        fit:BoxFit.cover,
+                        fit:BoxFit.cover,cacheWidth:720,
                         errorBuilder:(_,__,___)=>
                           CustomPaint(painter:_CoverPainter())))),
             Positioned(left:8,top:8,child:Material(

@@ -330,7 +330,7 @@ class _FeedScreenState extends State<FeedScreen> {
               child:cover.isEmpty
                 ? const Center(child:Icon(ExpoIcons.school_outlined,
                     color:MsColors.yellow,size:56))
-                : Image.network(cover,headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,
+                : Image.network(cover,headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,cacheWidth:720,
                     errorBuilder:(_,__,___)=>const Center(child:Icon(
                       ExpoIcons.school_outlined,color:MsColors.yellow,size:56)))),
             const Positioned.fill(child:DecoratedBox(
@@ -1266,7 +1266,7 @@ class _PromotedCardState extends State<PromotedCard> {
                     :widget.scope=='class'?2:0)
               : Image.network(media,
                   headers:ApiClient.instance.mediaHeadersFor(media),
-                  fit:BoxFit.contain,width:double.infinity,
+                  fit:BoxFit.contain,width:double.infinity,cacheWidth:720,
                   errorBuilder:(_,__,___)=>const SizedBox.shrink()))],
         if(actions!=null) actions else const SizedBox(height:8),
       ]));

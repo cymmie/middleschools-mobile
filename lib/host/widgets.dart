@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'expo_icons.dart';
 import 'package:flutter/services.dart';
 import 'api_client.dart';
+import 'media_cache.dart';
 import 'theme.dart';
 import 'package:video_player/video_player.dart';
 
@@ -75,7 +76,7 @@ class MsAvatar extends StatelessWidget {
           fallback:loading(),failedFallback:fallback())))
       else ClipOval(child:Image.network(url,key:ValueKey(url),
         headers:ApiClient.instance.mediaHeadersFor(url),width:radius*2,height:radius*2,
-        fit:BoxFit.cover,
+        fit:BoxFit.cover,cacheWidth:(radius*6).round(),
         frameBuilder:(_,child,frame,wasSync)=>
           (wasSync||frame!=null)?child:loading(),
         loadingBuilder:(_,child,progress)=>progress==null?child:loading(),
@@ -374,12 +375,34 @@ class _MsLoopingVideoState extends State<MsLoopingVideo> {
     // clip just because this widget stayed in the tree.
     if(old.url!=widget.url){ ctl?.dispose(); ctl=null; _load(); }
   }
-  void _load(){
+  bool _streamRetried=false;
+  void _onCtlTick(){
+    final c=ctl;
+    if(c!=null && c.value.hasError && !failed && mounted){
+      // Prepared then errored (codec/moov): one streaming retry,
+      // evicting a possibly corrupt cached file first.
+      if(!_streamRetried){ _streamRetried=true;
+        MsMediaCache.evict(widget.url); _load(stream:true); }
+      else setState(()=>failed=true);
+    }
+  }
+  Future<void> _load({bool stream=false}) async {
     ready=false; failed=false;
-    final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
-      httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
+    // Download-once file cache: every avatar instance used to
+    // re-download the whole clip in parallel (data burn, and the
+    // post video starved into black Tap to retry).
+    VideoPlayerController c;
+    final file=stream?null:await MsMediaCache.loopingVideoFile(widget.url);
+    if(!mounted) return;
+    if(file!=null){ c=VideoPlayerController.file(file); }
+    else {
+      c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
+        httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
+    }
+    ctl?.removeListener(_onCtlTick); ctl?.dispose();
     ctl=c;
-    c.initialize().timeout(const Duration(seconds:20)).then((_) async {
+    c.addListener(_onCtlTick);
+    c.initialize().timeout(const Duration(seconds:45)).then((_) async {
       if(!mounted || ctl!=c) return;
       // A play/volume hiccup must not mark a prepared video failed.
       try {
@@ -388,9 +411,15 @@ class _MsLoopingVideoState extends State<MsLoopingVideo> {
         await c.play();
       } catch(_){}
       if(mounted && ctl==c) setState(()=>ready=true);
-    }).catchError((_){ if(mounted && ctl==c) setState(()=>failed=true); });
+    }).catchError((_){
+      if(!mounted || ctl!=c) return;
+      if(!_streamRetried){ _streamRetried=true;
+        MsMediaCache.evict(widget.url); _load(stream:true); }
+      else setState(()=>failed=true);
+    });
   }
-  @override void dispose(){ ctl?.dispose(); super.dispose(); }
+  @override void dispose(){ ctl?.removeListener(_onCtlTick);
+    ctl?.dispose(); super.dispose(); }
   @override Widget build(BuildContext c){
     if(failed) {
       return widget.failedFallback ?? widget.fallback ??
@@ -469,7 +498,7 @@ class _MsVideoPlayerState extends State<MsVideoPlayer> {
       httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
     ctl=c;
     c.addListener(_tick);
-    c.initialize().timeout(const Duration(seconds:25)).then((_) async {
+    c.initialize().timeout(const Duration(seconds:90)).then((_) async {
       if(!mounted || ctl!=c) return;
       try {
         await c.setLooping(true);
@@ -479,7 +508,7 @@ class _MsVideoPlayerState extends State<MsVideoPlayer> {
       if(mounted && ctl==c) setState(()=>ready=true);
     }).catchError((_){ if(mounted && ctl==c) setState(()=>failed=true); });
   }
-  void _tick(){ if(mounted && ready) setState((){}); }
+  void _tick(){ final c=ctl; if(c!=null && c.value.hasError && !failed && mounted){ setState(()=>failed=true); return; } if(mounted && ready) setState((){}); }
   @override void dispose(){
     ctl?.removeListener(_tick);
     ctl?.dispose();
