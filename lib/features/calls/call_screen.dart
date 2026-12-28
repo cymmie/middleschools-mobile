@@ -9,10 +9,35 @@ import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import 'call_join_gate.dart';
 
-/// Approved Premium call UI: black screen, MiddleSchools Premium
-/// header with PREMIUM pill, end-to-end encrypted, You preview card,
-/// big green initials circle, name, calling status and timer,
-/// HD Video and Voice clear pills, Speaker Video Mute Flip End.
+/// NovaBase Personal Call interface (ui-evidence/novabase-actual/
+/// personal-one-to-one.jpg and personal-group-voice.jpg), built on
+/// the real backend signalling and RealtimeKit media:
+/// - Voice one-to-one: near-black screen, peer name top centre,
+///   status/timer under it, minimise top-left dark circle, add
+///   participant top-right, big circular peer avatar centre, bottom
+///   floating island More, Video, Speaker (white when active),
+///   Mute, red End, with no labels.
+/// - Video one-to-one: remote fills the screen, name/timer top
+///   centre, minimise/add in the corners, self-view lower right
+///   rounded rect with camera swap and a more-controls button
+///   beside it (no fake effects; it opens the real controls sheet
+///   with video on/off, flip, participants and reactions), island
+///   Speaker, Mute, red End.
+/// - Incoming: same dark structure, big avatar, name, Incoming
+///   voice/video call, red Decline left and green Accept right only
+///   while ringing, plus real start-muted / turn-off-video
+///   preferences that apply on answer.
+/// - Group voice/video: title/timer top centre, minimise and
+///   participants corners, 3x3 tiles from real RealtimeKit
+///   participants (self included), coloured names, active speaker
+///   blue outline and waveform from the SDK active-speaker event,
+///   muted marker, reactions over the SDK broadcast channel, island
+///   More, Video, Speaker, Mute, End.
+/// Minimise keeps the call alive: the call body is reparented by
+/// GlobalKey into a root overlay pill (tap to return, mute/end and
+/// accept/decline while ringing stay live), so popping the route
+/// never disposes the meeting, timers or signalling. Android back
+/// minimises the same way instead of dropping the call.
 /// Signalling is the real backend; media is RealtimeKit with the
 /// backend-issued participant token. No secret reaches the app.
 ///
@@ -25,8 +50,8 @@ import 'call_join_gate.dart';
 /// audio/video published or received, silence at both ends (the
 /// 2026-12-27 silent-call root cause). CallJoinGate owns the
 /// sequencing, including bounded retries after a failed join.
-/// Audio starts enabled,
-/// video only for video calls. Controls use
+/// Audio starts enabled unless start-muted was chosen, video only
+/// for video calls unless turned off before answering. Controls use
 /// localUser.enable/disableAudio/Video with onResult errors,
 /// switchCamera(), and speaker/earpiece via
 /// getAudioDevices/setAudioDevice. Remote and self video render
@@ -46,33 +71,185 @@ String outgoingCallStatus(String serverStatus,String kind)=>
 bool showAcceptDecline({required bool incoming,
     required bool acceptStarted,required bool answered})=>
   incoming && !acceptStarted && !answered;
+/// The receiver's media really joined the room: that, not the
+/// Accept tap (server status answered), is when the caller's
+/// ringback stops and the timer starts. Older receivers never
+/// report joined, so answered with no joinedAt for 12s still
+/// counts rather than ringing forever.
+bool callPeerJoined({required String status,int? answeredAtMs,
+    int? joinedAtMs,required int nowMs}) {
+  if(status!='answered') return false;
+  if(joinedAtMs!=null) return true;
+  return answeredAtMs!=null && nowMs-answeredAtMs>12000;
+}
+/// Timer starts on media join for the receiver. The old code
+/// gated this on showAcceptDecline (incoming && !acceptStarted),
+/// which is always false after Accept set acceptStarted, so the
+/// receiver sat on Connecting with no timer while the caller
+/// timer already counted (2026-12-28).
+bool startTimerOnJoin({required bool incoming,
+    required bool acceptStarted})=>incoming || acceptStarted;
+
+/// NovaBase layout choice. Group wins over one-to-one video: a
+/// group call is tiles even when cameras are on. One-to-one shows
+/// the video layout when either side is publishing video.
+enum CallLayout { incoming, voice, video, groupVoice, groupVideo }
+bool isGroupCall({String? groupId,required int remoteCount})=>
+  groupId!=null || remoteCount>1;
+CallLayout callLayout({required bool incomingRinging,
+    required bool group,required bool videoMode,
+    required bool remoteVideo}) {
+  if(incomingRinging) return CallLayout.incoming;
+  final video=videoMode || remoteVideo;
+  if(group) return video ? CallLayout.groupVideo : CallLayout.groupVoice;
+  return video ? CallLayout.video : CallLayout.voice;
+}
+/// Bottom island order, exact to the NovaBase images. Video
+/// one-to-one keeps Speaker, Mute, End; video on/off and flip stay
+/// reachable beside the self-view and in the more sheet.
+List<String> callIslandControls(CallLayout layout)=>switch(layout){
+  CallLayout.incoming=>const ['decline','accept'],
+  CallLayout.video=>const ['speaker','mute','end'],
+  _=>const ['more','video','speaker','mute','end'],
+};
+/// Header line under the name: the running timer once media is
+/// joined both ends, otherwise the plain status (Calling, Ringing,
+/// Connecting, Incoming voice call, Call declined).
+String callHeaderSubtitle({required bool timerRunning,
+    required String status,required String elapsed})=>
+  timerRunning ? elapsed : status;
+/// Timer wording like the images: 2:42, 8:13, then 1:02:03.
+String formatCallElapsed(Duration d){
+  final s=d.inSeconds<0?0:d.inSeconds;
+  final m=(s~/60)%60, sec=(s%60).toString().padLeft(2,'0');
+  return d.inHours>0 ? '${d.inHours}:${m.toString().padLeft(2,'0')}:$sec'
+    : '$m:$sec';
+}
+/// Group tiles: 3 across for the 3x3 image, 2 across while only a
+/// few students have joined so tiles stay readable.
+int callGridColumns(int tileCount)=>tileCount>4 ? 3 : 2;
+/// Coloured tile names, stable per student like the group image.
+Color callNameColor(String name){
+  const palette=[Color(0xFF4DA3FF),Color(0xFF2BD97B),
+    Color(0xFFFFC531),Color(0xFFB388FF),Color(0xFFFF7A7A),
+    Color(0xFF4DD0E1),Colors.white];
+  var hash=0;
+  for(final u in name.trim().toLowerCase().codeUnits) {
+    hash=(hash*31+u)&0x7fffffff;
+  }
+  return palette[hash%palette.length];
+}
+/// Dedupe SDK participant lists (joined and active overlap) by id,
+/// keeping first-seen order.
+List<T> dedupeCallParticipants<T>(Iterable<T> items,
+    String Function(T) idOf){
+  final seen=<String>{}; final out=<T>[];
+  for(final item in items){ if(seen.add(idOf(item))) out.add(item); }
+  return out;
+}
+/// Media that really publishes on answer for the incoming
+/// preferences: start muted and turn off video never answer the
+/// call by themselves, they only shape the join.
+({bool audio,bool video}) initialCallMedia({required String kind,
+    required bool startMuted,required bool startVideoOff})=>
+  (audio:!startMuted,video:kind=='video' && !startVideoOff);
 
 class CallScreen extends StatefulWidget {
   final String peerName; final String? peerId; final String? groupId;
   final String kind; final String? meetingId; final bool incoming;
+  /// Real peer picture from the chat row, when the caller has it.
+  /// Incoming calls fall back to the SDK participant picture once
+  /// media joins, then initials; never a stock picture.
+  final String? peerAvatar;
   /// Accept was tapped on the ringing notification: answer at once.
   final bool autoAccept;
   /// When the caller started ringing (epoch ms), for the 45s ring
   /// timeout. Null means ring for 45s from when this screen opens.
   final int? createdAtMs;
+  /// Internal: the live call body key, carried across minimise and
+  /// expand so the same State (meeting, timers, signalling) moves
+  /// between the route and the overlay instead of being disposed.
+  final GlobalKey? restoreKey;
   const CallScreen({super.key,required this.peerName,this.peerId,this.groupId,
     this.kind='voice',this.meetingId,this.incoming=false,
-    this.autoAccept=false,this.createdAtMs});
+    this.peerAvatar,this.autoAccept=false,this.createdAtMs,
+    this.restoreKey});
   @override State<CallScreen> createState()=>_CallScreenState();
 }
 class _CallScreenState extends State<CallScreen> {
+  late final GlobalKey<_CallBodyState> _bodyKey=
+    widget.restoreKey as GlobalKey<_CallBodyState>? ??
+      GlobalKey<_CallBodyState>();
+  bool _hidden=false;
+  _CallBody _body({required bool minimised})=>_CallBody(
+    key:_bodyKey,bodyKey:_bodyKey,peerName:widget.peerName,
+    peerId:widget.peerId,groupId:widget.groupId,kind:widget.kind,
+    meetingId:widget.meetingId,incoming:widget.incoming,
+    peerAvatar:widget.peerAvatar,autoAccept:widget.autoAccept,
+    createdAtMs:widget.createdAtMs,minimised:minimised,
+    onMinimise:_minimise);
+  /// Minimise without ending: move the live call body into a root
+  /// overlay pill in the same frame the route empties, then pop the
+  /// empty route. The GlobalKey carries the State across, so the
+  /// meeting, ringback, polls and timer keep running untouched.
+  void _minimise(){
+    if(_hidden || !mounted) return;
+    final overlay=Overlay.of(context,rootOverlay:true);
+    late final OverlayEntry entry;
+    entry=OverlayEntry(builder:(_)=>_body(minimised:true));
+    _bodyKey.currentState?.attachOverlay(entry);
+    overlay.insert(entry);
+    setState(()=>_hidden=true);
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted) Navigator.pop(context);
+    });
+  }
+  @override Widget build(BuildContext c)=>_hidden
+    ? const SizedBox.expand()
+    : _body(minimised:false);
+}
+
+class _CallBody extends StatefulWidget {
+  final GlobalKey<_CallBodyState> bodyKey;
+  final String peerName; final String? peerId; final String? groupId;
+  final String kind; final String? meetingId; final bool incoming;
+  final String? peerAvatar; final bool autoAccept;
+  final int? createdAtMs; final bool minimised;
+  final VoidCallback onMinimise;
+  const _CallBody({required super.key,required this.bodyKey,
+    required this.peerName,this.peerId,this.groupId,
+    required this.kind,this.meetingId,required this.incoming,
+    this.peerAvatar,required this.autoAccept,this.createdAtMs,
+    required this.minimised,required this.onMinimise});
+  @override State<_CallBody> createState()=>_CallBodyState();
+}
+class _CallBodyState extends State<_CallBody> {
+  /// One live call per meeting/peer/group. A second screen for the
+  /// same call (incoming poll after minimise popped the route, or
+  /// tapping call again in chat) returns to the live call instead
+  /// of starting a duplicate meeting.
+  static final Map<String,_CallBodyState> _active={};
+  bool _duplicate=false;
+  bool _allowPop=false;
+  OverlayEntry? _overlayEntry;
   RealtimekitClient? meeting;
   String? meetingId; String status='Connecting...'; bool ended=false;
   Timer? statusPoll; Timer? elapsedTimer; Timer? ringTimer;
   Timer? connectTimer; bool ringbackOn=false;
   bool acceptStarted=false; bool speakerApplied=false;
   static const _native=MethodChannel('middleschools/calls');
-  DateTime? answeredAt; String elapsed='00:00';
+  DateTime? answeredAt; String elapsed='0:00';
   bool muted=false; bool videoOn=true; bool speaker=true;
-  bool joined=false; bool mediaFailed=false;
+  bool videoMode=false;
+  bool startMuted=false; bool startVideoOff=false;
+  bool joined=false; bool mediaFailed=false; String? serverStatus;
   final CallJoinGate joinGate=CallJoinGate();
   Timer? joinFallbackTimer; Timer? joinRetryTimer;
   RtkRemoteParticipant? remoteVideo;
+  List<RtkRemoteParticipant> remotes=[];
+  String? activeSpeakerId;
+  final Map<String,String> reactions={};
+  final Map<String,Timer> _reactionTimers={};
   StreamSubscription<RtkParticipants>? participantsSub;
   late final _RoomListener roomListener=_RoomListener(
     onInitCompleted:(){
@@ -90,8 +267,71 @@ class _CallScreenState extends State<CallScreen> {
     onNoCamera:()=>warn('Camera permission is off, so they cannot '
       'see you. Allow the camera for MiddleSchools in your phone '
       'settings, then call again.'));
+  late final _ParticipantsListener participantsListener=
+    _ParticipantsListener(
+      onActiveSpeaker:(p){
+        if(mounted) setState(()=>activeSpeakerId=p?.id);
+      },
+      onBroadcast:(type,payload){
+        if(type!='ms-reaction') return;
+        final reaction='${payload['reaction'] ?? ''}';
+        if(reaction!='heart' && reaction!='thumbsUp') return;
+        showReaction('${payload['senderId'] ?? ''}',
+          '${payload['name'] ?? ''}',reaction);
+      });
+  String get _registryKey=>meetingId!=null && meetingId!.isNotEmpty
+    ? 'meeting:$meetingId'
+    : widget.groupId!=null ? 'group:${widget.groupId}'
+    : 'peer:${widget.peerId ?? widget.peerName}';
+  void _register(){
+    _active[_registryKey]=this;
+    if(meetingId!=null && meetingId!.isNotEmpty) {
+      _active['meeting:$meetingId']=this;
+    }
+  }
+  void attachOverlay(OverlayEntry entry)=>_overlayEntry=entry;
+  /// Leave this host only: remove the overlay pill when minimised,
+  /// pop the route when full screen. Either way dispose() runs the
+  /// one real teardown.
+  void _closeSelf(){
+    if(widget.minimised){
+      final entry=_overlayEntry; _overlayEntry=null;
+      entry?.remove();
+    } else if(mounted && !_allowPop) {
+      // PopScope blocks back/minimise pops; a real close lifts
+      // the block first, then pops on the next frame.
+      setState(()=>_allowPop=true);
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted) Navigator.pop(context);
+      });
+    }
+  }
+  void _expand(){
+    if(!widget.minimised) return;
+    final entry=_overlayEntry; _overlayEntry=null;
+    Navigator.of(context).push(MaterialPageRoute(builder:(_)=>
+      CallScreen(peerName:widget.peerName,peerId:widget.peerId,
+        groupId:widget.groupId,kind:widget.kind,meetingId:meetingId,
+        incoming:widget.incoming,peerAvatar:widget.peerAvatar,
+        autoAccept:false,createdAtMs:widget.createdAtMs,
+        restoreKey:widget.bodyKey)));
+    entry?.remove();
+  }
   @override void initState(){super.initState();meetingId=widget.meetingId;
-    videoOn=widget.kind=='video';
+    videoOn=widget.kind=='video'; videoMode=videoOn;
+    final existing=_active[_registryKey];
+    if(existing!=null && !identical(existing,this)){
+      // Same call already live (minimised or full screen): return
+      // to it, answer it if Accept was tapped, never ring twice.
+      _duplicate=true;
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        existing._expand();
+        if(widget.autoAccept) existing.accept();
+        _closeSelf();
+      });
+      return;
+    }
+    _register();
     if(widget.incoming){
       status='Incoming ${widget.kind} call';
       // Ring like a phone: looping system ringtone + vibration over
@@ -109,7 +349,7 @@ class _CallScreenState extends State<CallScreen> {
         WidgetsBinding.instance.addPostFrameCallback((_)=>accept());
       }
     }
-    else { status='Calling...'; start(); } }
+    else { status='Calling...'; startRingback(); start(); } }
   void startRingback(){
     if(ringbackOn || widget.incoming) return;
     ringbackOn=true;
@@ -131,7 +371,7 @@ class _CallScreenState extends State<CallScreen> {
     // Server expires the ringing call to no_answer itself; closing
     // here must not post decline (that would read as rejected).
     ended=true; statusPoll?.cancel();
-    Navigator.pop(context);
+    _closeSelf();
   }
   /// While ringing, watch the server: caller hang-up, decline on
   /// another device, or expiry closes this screen and stops the
@@ -139,20 +379,27 @@ class _CallScreenState extends State<CallScreen> {
   void pollIncomingStatus(){
     statusPoll?.cancel();
     statusPoll=Timer.periodic(const Duration(seconds:2),(_) async {
+      if(WidgetsBinding.instance.lifecycleState!=
+          AppLifecycleState.resumed) return;
       if(meetingId==null || ended || acceptStarted) return;
       try{
         final r=await ApiClient.instance
           .getJson('/api/call/status?meetingId=$meetingId') as Map;
         final s='${r['status']}';
+        // Group/invited calls stay ringable after someone else
+        // answers; only a 1-to-1 answered elsewhere closes this.
+        final answeredElsewhere=s=='answered' && r['groupId']==null;
         if(s=='declined' || s=='no_answer' || r['endedAt']!=null ||
-            s=='answered'){
+            answeredElsewhere){
           stopRinging(); ended=true; statusPoll?.cancel();
-          if(mounted) Navigator.pop(context);
+          if(mounted) _closeSelf();
         }
       }catch(_){}
     });
   }
   @override void dispose(){
+    _active.removeWhere((_,v)=>identical(v,this));
+    for(final t in _reactionTimers.values) t.cancel();
     stopRinging(); stopRingback(); connectTimer?.cancel();
     _native.invokeMethod('clearCallUi').catchError((_)=>null);
     statusPoll?.cancel(); elapsedTimer?.cancel();
@@ -161,6 +408,8 @@ class _CallScreenState extends State<CallScreen> {
     final m=meeting; meeting=null;
     try{ m?.removeMeetingRoomEventListener(roomListener); }catch(_){}
     try{ m?.removeSelfEventListener(selfListener); }catch(_){}
+    try{ m?.removeParticipantsEventListener(participantsListener);
+    }catch(_){}
     // Leave, then clean native listeners as the SDK prescribes, so a
     // later call in the same app session can init again.
     try{
@@ -173,10 +422,6 @@ class _CallScreenState extends State<CallScreen> {
       try{ m?.cleanAllNativeListeners(); }catch(_){}
     }
     super.dispose();
-  }
-  String get initials {
-    final parts=widget.peerName.trim().split(RegExp(r'\s+'));
-    return parts.take(2).map((p)=>p.isEmpty?'':p[0].toUpperCase()).join();
   }
   void warn(String msg){ if(mounted) snack(context,msg); }
   void fail(String msg){
@@ -192,15 +437,16 @@ class _CallScreenState extends State<CallScreen> {
     catch(_){ return false; }
     finally{ recorder.dispose(); }
   }
-  /// Ask for microphone (and camera on video calls) BEFORE joining,
-  /// through MainActivity, so RealtimeKit publishes real tracks
-  /// instead of joining muted/black when the permission prompt
-  /// raced SDK init. Falls back to the record plugin for the mic.
+  /// Ask for microphone (and camera when video will publish)
+  /// BEFORE joining, through MainActivity, so RealtimeKit
+  /// publishes real tracks instead of joining muted/black when the
+  /// permission prompt raced SDK init. Falls back to the record
+  /// plugin for the mic.
   Future<void> requestCallPermissions() async {
-    var mic=false; var camera=widget.kind!='video';
+    var mic=false; var camera=!videoOn;
     try{
       final r=await _native.invokeMethod<Map>('requestCallPermissions',
-        {'video':widget.kind=='video'});
+        {'video':videoOn});
       mic=r?['mic']==true; camera=camera || r?['camera']==true;
     }catch(_){}
     if(!mic) mic=await requestMic();
@@ -219,20 +465,22 @@ class _CallScreenState extends State<CallScreen> {
     meeting=m;
     m.addMeetingRoomEventListener(roomListener);
     m.addSelfEventListener(selfListener);
+    m.addParticipantsEventListener(participantsListener);
     participantsSub?.cancel();
     participantsSub=m.participantsStream.listen((parts){
       if(!mounted) return;
-      final all=[...parts.joined,...parts.active];
+      final all=dedupeCallParticipants(
+        [...parts.joined,...parts.active],(r)=>r.id);
       RtkRemoteParticipant? pick;
       for(final r in all){ if(r.videoEnabled){ pick=r; break; } }
-      setState(()=>remoteVideo=pick);
+      setState((){ remotes=all; remoteVideo=pick; });
       // Audio devices often only list once a remote joins; route
       // to speaker/earpiece then if the join-time attempt found none.
       if(all.isNotEmpty && !speakerApplied) applySpeaker(speaker,quiet:true);
     },onError:(_){});
     m.init(
-      RtkMeetingInfo(authToken:token,enableAudio:true,
-        enableVideo:widget.kind=='video',
+      RtkMeetingInfo(authToken:token,enableAudio:!muted,
+        enableVideo:videoOn,
         displayName:ApiClient.instance.myName),
       // NOT a join trigger: this fires before native init completes.
       // Joining here was the silent-call bug. Only the room
@@ -241,7 +489,7 @@ class _CallScreenState extends State<CallScreen> {
       onSuccess:(){
         joinGate.onInitCallback();
         joinFallbackTimer?.cancel();
-        joinFallbackTimer=Timer(const Duration(seconds:10),(){
+        joinFallbackTimer=Timer(const Duration(seconds:5),(){
           if(!ended && mounted && joinGate.onFallbackTimeout()) {
             joinRoom();
           }
@@ -262,7 +510,7 @@ class _CallScreenState extends State<CallScreen> {
     final retry=joinGate.onJoinFailed();
     if(retry){
       joinRetryTimer?.cancel();
-      joinRetryTimer=Timer(const Duration(seconds:2),(){
+      joinRetryTimer=Timer(const Duration(seconds:1),(){
         if(!ended && mounted && joinGate.onRetry()) joinRoom();
       });
       return;
@@ -282,40 +530,65 @@ class _CallScreenState extends State<CallScreen> {
     if(!joinGate.onJoined()) return;
     mediaFailed=false; connectTimer?.cancel();
     setState(()=>joined=true);
-    if(!widget.incoming && answeredAt==null && mounted) {
-      setState(()=>status='Ringing...'); }
-    if(showAcceptDecline(incoming:widget.incoming,
-              acceptStarted:acceptStarted,answered:answeredAt!=null)){
-      answeredAt=DateTime.now(); startElapsed();
+    if(!widget.incoming && answeredAt==null && mounted &&
+        serverStatus!='declined' && serverStatus!='no_answer') {
+      // Calling... until the server confirms the other phone is
+      // ringing; only then Ringing... (pollStatus owns that).
+      setState(()=>status=outgoingCallStatus(
+        serverStatus ?? 'calling',widget.kind));
+      // Joining the room changes the audio route/mode and can
+      // kill the ringback tone started before it: restart it so
+      // the caller actually hears ringing until answer.
+      stopRingback(); startRingback();
+    }
+    if(startTimerOnJoin(incoming:widget.incoming,
+            acceptStarted:acceptStarted) && answeredAt==null){
+      answeredAt=DateTime.now(); startElapsed(); stopRinging();
       if(mounted) setState(()=>status=
         widget.kind=='video'?'Video calling...':'Voice calling...');
+      // Tell the server media joined: the caller's ringback and
+      // timer wait for this, not for the Accept tap alone.
+      if(meetingId!=null) {
+        ApiClient.instance.postJson('/api/call/joined',
+          {'meetingId':meetingId}).catchError((_)=>null);
+      }
     }
     final self=meeting?.localUser;
     if(self!=null){
       if(!self.isMicrophonePermissionGranted) selfListener.onNoMic();
-      if(widget.kind=='video' && !self.isCameraPermissionGranted) {
+      if(videoOn && !self.isCameraPermissionGranted) {
         selfListener.onNoCamera();
       }
       // Publish explicitly: init defaults can land muted/black when
       // the permission prompt raced SDK init, which is one-way
       // silence on the other phone. Only when the student has not
-      // muted / turned video off themselves.
+      // muted / turned video off themselves (start-muted and
+      // turn-off-video choices are honoured the same way).
       if(!muted && !self.audioEnabled) self.enableAudio(onResult:(e){
         if(e!=null) warn('Microphone: ${e.message}');
       });
-      if(widget.kind=='video' && videoOn && !self.videoEnabled) {
+      if(muted && self.audioEnabled) self.disableAudio(onResult:(_){});
+      if(videoOn && !self.videoEnabled) {
         self.enableVideo(onResult:(e){
           if(e!=null) warn('Camera: ${e.message}');
         });
       }
+      if(!videoOn && self.videoEnabled) self.disableVideo(onResult:(_){});
     }
     applySpeaker(speaker,quiet:true);
     // Route again shortly after join; the device list can be empty
     // in the first moments and a silent miss leaves earpiece audio.
     for(final ms in [800,2000]){
       Future.delayed(Duration(milliseconds:ms),(){
-        if(mounted && joined && !ended && !speakerApplied) {
-          applySpeaker(speaker,quiet:true);
+        if(!mounted || !joined || ended) return;
+        if(!speakerApplied) applySpeaker(speaker,quiet:true);
+        // Both ends must hear: re-publish mic if SDK landed muted.
+        final s=meeting?.localUser;
+        if(s!=null && !muted && !s.audioEnabled) {
+          s.enableAudio(onResult:(_){});
+        }
+        if(s!=null && videoOn && !s.videoEnabled) {
+          s.enableVideo(onResult:(_){});
         }
       });
     }
@@ -342,25 +615,57 @@ class _CallScreenState extends State<CallScreen> {
         if(mounted) setState(()=>status='Call could not start. Please try again.');
         return;
       }
+      _register();
       if(mounted) setState(()=>status='Calling...');
       startRingback();
       pollStatus();
       armConnectTimeout();
       await joinWithToken('${r['token']}');
-    }catch(e){ if(mounted) setState(()=>status='$e'); }
+    }catch(e){ stopRingback();
+      if(mounted) setState(()=>status='$e'); }
   }
   void pollStatus(){
     statusPoll?.cancel();
     statusPoll=Timer.periodic(const Duration(seconds:2),(_) async {
+      if(WidgetsBinding.instance.lifecycleState!=
+          AppLifecycleState.resumed) return;
       if(meetingId==null||ended) return;
       try{ final r=await ApiClient.instance.getJson('/api/call/status?meetingId=$meetingId') as Map;
-        final s='${r['status']}';
-        if(s=='answered' && answeredAt==null){
+        final s='${r['status']}'; serverStatus=s;
+        // Peer hung up (or caller cancelled while connecting):
+        // close instead of leaving a live timer over a dead call.
+        // Our own end() sets ended first, so this is the peer.
+        if(r['endedAt']!=null && (answeredAt!=null || acceptStarted ||
+            s=='declined' || s=='no_answer')){
+          if(s=='declined' || s=='no_answer'){
+            stopRingback();
+            if(mounted && !widget.incoming) {
+              setState(()=>status=outgoingCallStatus(s,widget.kind));
+            }
+            statusPoll?.cancel();
+            return;
+          }
+          ended=true; stopRinging(); stopRingback();
+          statusPoll?.cancel(); elapsedTimer?.cancel();
+          if(mounted) _closeSelf();
+          return;
+        }
+        if(widget.incoming) return;
+        final peerJoined=callPeerJoined(status:s,
+          answeredAtMs:(r['answeredAt'] as num?)?.toInt(),
+          joinedAtMs:(r['joinedAt'] as num?)?.toInt(),
+          nowMs:DateTime.now().millisecondsSinceEpoch);
+        if(peerJoined && answeredAt==null){
           answeredAt=DateTime.now(); startElapsed(); stopRingback();
         }
         if(s=='declined'||s=='no_answer') stopRingback();
-        if(mounted && !mediaFailed) {
-          setState(()=>status=outgoingCallStatus(s,widget.kind));
+        if(mounted && !mediaFailed && answeredAt==null) {
+          // Answered but media not joined yet: Connecting, with
+          // ringback still sounding, never a running timer.
+          setState(()=>status=s=='answered'
+            ? 'Connecting...' : outgoingCallStatus(s,widget.kind));
+        } else if(mounted && !mediaFailed && peerJoined) {
+          setState(()=>status=outgoingCallStatus('answered',widget.kind));
         }
         if(s=='declined'||s=='no_answer'){ statusPoll?.cancel(); }
       }catch(_){}
@@ -370,9 +675,8 @@ class _CallScreenState extends State<CallScreen> {
     elapsedTimer?.cancel();
     elapsedTimer=Timer.periodic(const Duration(seconds:1),(_){
       if(answeredAt!=null && mounted){
-        final d=DateTime.now().difference(answeredAt!);
-        setState(()=>elapsed='${d.inMinutes.toString().padLeft(2,'0')}:'
-          '${(d.inSeconds%60).toString().padLeft(2,'0')}');
+        setState(()=>elapsed=
+          formatCallElapsed(DateTime.now().difference(answeredAt!)));
       }
     });
   }
@@ -381,16 +685,26 @@ class _CallScreenState extends State<CallScreen> {
     acceptStarted=true;
     stopRinging();
     statusPoll?.cancel();
+    // Incoming preferences shape the join, they never answered by
+    // themselves: start muted / camera off publish exactly that.
+    final media=initialCallMedia(kind:widget.kind,
+      startMuted:startMuted,startVideoOff:startVideoOff);
+    muted=!media.audio; videoOn=media.video; videoMode=media.video;
+    // Swap Accept/Decline for in-call controls immediately, not
+    // after the join round trip.
+    if(mounted) setState(()=>status='Connecting...');
     try{
       final r=await ApiClient.instance.postJson('/api/call/join',{'meetingId':meetingId}) as Map;
       if(mounted) setState(()=>status='Connecting...');
       armConnectTimeout();
+      pollStatus();
       // Timer + in-call controls start in onJoined, once media is
       // really joined, not on the join request alone.
       await joinWithToken('${r['token']}');
     }catch(e){
       acceptStarted=false;
       if(mounted) setState(()=>status='$e');
+      pollIncomingStatus();
     }
   }
   Future<void> end(bool decline) async {
@@ -402,7 +716,7 @@ class _CallScreenState extends State<CallScreen> {
       try{ await ApiClient.instance.postJson(
         decline?'/api/call/decline':'/api/call/end',{'meetingId':meetingId}); }catch(_){}
     }
-    if(mounted) Navigator.pop(context);
+    if(mounted) _closeSelf();
   }
   bool get ready{
     if(meeting==null || !joined){
@@ -412,7 +726,12 @@ class _CallScreenState extends State<CallScreen> {
     return true;
   }
   void toggleMute(){
-    if(!ready) return;
+    // Before media joins this is a real preference: init and the
+    // join-time publish both honour it.
+    if(meeting==null || !joined){
+      setState(()=>muted=!muted);
+      return;
+    }
     final self=meeting!.localUser;
     final target=!muted;
     void done(e){
@@ -422,17 +741,23 @@ class _CallScreenState extends State<CallScreen> {
     muted ? self.enableAudio(onResult:done)
           : self.disableAudio(onResult:done);
   }
-  void toggleVideo(){
-    if(!ready) return;
-    final self=meeting!.localUser;
-    if(!videoOn && !self.isCameraPermissionGranted){
-      selfListener.onNoCamera();
+  Future<void> toggleVideo() async {
+    final target=!videoOn;
+    if(meeting==null || !joined){
+      setState((){ videoOn=target; videoMode=target; });
       return;
     }
-    final target=!videoOn;
+    final self=meeting!.localUser;
+    if(target && !self.isCameraPermissionGranted){
+      // Voice calls never asked for the camera: ask now, then try
+      // to publish; the SDK listener still warns if refused.
+      try{ await _native.invokeMethod('requestCallPermissions',
+        {'video':true}); }catch(_){}
+      if(!mounted) return;
+    }
     void done(e){
       if(e!=null){ warn('Camera: ${e.message}'); return; }
-      if(mounted) setState(()=>videoOn=target);
+      if(mounted) setState((){ videoOn=target; videoMode=target; });
     }
     videoOn ? self.disableVideo(onResult:done)
             : self.enableVideo(onResult:done);
@@ -469,139 +794,632 @@ class _CallScreenState extends State<CallScreen> {
     }
   }
   void toggleSpeaker(){
-    if(!ready) return;
+    if(meeting==null || !joined){
+      setState(()=>speaker=!speaker);
+      return;
+    }
     speakerApplied=false;
     applySpeaker(!speaker);
   }
-  Widget control(IconData icon,String label,VoidCallback onTap,
-      {bool end=false,bool accept=false,bool active=false}) =>
-    Column(mainAxisSize:MainAxisSize.min,children:[
-      InkWell(onTap:onTap,customBorder:const CircleBorder(),child:Container(
-        width:66,height:66,
+  String _participantKey(RtkRemoteParticipant r)=>
+    (r.customParticipantId!=null && r.customParticipantId!.isNotEmpty)
+      ? r.customParticipantId! : r.userId;
+  void showReaction(String senderId,String name,String reaction){
+    var key=senderId;
+    if(key.isEmpty || key==ApiClient.instance.myId) {
+      key=key==ApiClient.instance.myId ? 'me' : name;
+    }
+    if(key.isEmpty) return;
+    _reactionTimers[key]?.cancel();
+    if(mounted) setState(()=>reactions[key]=reaction);
+    _reactionTimers[key]=Timer(const Duration(seconds:4),(){
+      if(mounted) setState(()=>reactions.remove(key));
+    });
+  }
+  /// Reactions ride the SDK broadcast channel to every joined
+  /// participant; the sender tile shows it locally at once.
+  void sendReaction(String reaction){
+    if(!ready) return;
+    try{
+      meeting!.participants.broadcastMessage('ms-reaction',{
+        'reaction':reaction,
+        'senderId':ApiClient.instance.myId,
+        'name':ApiClient.instance.myName});
+      showReaction(ApiClient.instance.myId,
+        ApiClient.instance.myName,reaction);
+    }catch(e){ warn('Reaction could not send: $e'); }
+  }
+  Set<String> get _inCallIds=>{ApiClient.instance.myId,
+    if(widget.peerId!=null) widget.peerId!,
+    for(final r in remotes) ...[_participantKey(r),r.userId]};
+  void openAddParticipant(){
+    if(meetingId==null || meetingId!.isEmpty){
+      warn('The call is still starting. Try again in a moment.');
+      return;
+    }
+    showModalBottomSheet<void>(context:context,
+      backgroundColor:const Color(0xFF141416),
+      shape:const RoundedRectangleBorder(
+        borderRadius:BorderRadius.vertical(top:Radius.circular(24))),
+      isScrollControlled:true,
+      builder:(_)=>_AddParticipantSheet(meetingId:meetingId!,
+        excludeIds:_inCallIds,
+        onInvited:(name)=>warn('Ringing $name...')));
+  }
+  void openParticipants(){
+    showModalBottomSheet<void>(context:context,
+      backgroundColor:const Color(0xFF141416),
+      shape:const RoundedRectangleBorder(
+        borderRadius:BorderRadius.vertical(top:Radius.circular(24))),
+      isScrollControlled:true,
+      builder:(sheet)=>SafeArea(child:Padding(
+        padding:const EdgeInsets.fromLTRB(20,18,20,20),
+        child:Column(mainAxisSize:MainAxisSize.min,
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Participants',style:TextStyle(color:Colors.white,
+            fontSize:19,fontWeight:FontWeight.w900)),
+          const SizedBox(height:14),
+          _participantRow(ApiClient.instance.myName,
+            ApiClient.instance.userMedia(ApiClient.instance.user,'avatar'),
+            muted:muted,video:videoOn,you:true),
+          for(final r in remotes)
+            _participantRow(r.name,r.picture,
+              muted:!r.audioEnabled,video:r.videoEnabled),
+          if(remotes.isEmpty) const Padding(
+            padding:EdgeInsets.symmetric(vertical:8),
+            child:Text('Nobody else has joined yet.',
+              style:TextStyle(color:Colors.white60,fontSize:14))),
+          const SizedBox(height:12),
+          SizedBox(width:double.infinity,height:48,child:FilledButton(
+            style:FilledButton.styleFrom(backgroundColor:Colors.white,
+              foregroundColor:Colors.black,
+              shape:RoundedRectangleBorder(
+                borderRadius:BorderRadius.circular(14))),
+            onPressed:(){ Navigator.pop(sheet); openAddParticipant(); },
+            child:const Text('Add participant',
+              style:TextStyle(fontWeight:FontWeight.w900)))),
+        ]))));
+  }
+  Widget _participantRow(String name,String? avatar,
+      {required bool muted,required bool video,bool you=false})=>Padding(
+    padding:const EdgeInsets.symmetric(vertical:7),
+    child:Row(children:[
+      MsAvatar(name:name,imageUrl:avatar,radius:21),
+      const SizedBox(width:12),
+      Expanded(child:Text(you?'$name (You)':name,
+        style:TextStyle(color:callNameColor(name),fontSize:16,
+          fontWeight:FontWeight.w800),
+        overflow:TextOverflow.ellipsis)),
+      Icon(video?ExpoIcons.videocam_rounded
+          :ExpoIcons.videocam_off_rounded,
+        color:Colors.white54,size:20),
+      const SizedBox(width:10),
+      Icon(muted?ExpoIcons.mic_off_rounded:ExpoIcons.mic_rounded,
+        color:muted?MsColors.red:Colors.white54,size:20),
+    ]));
+  /// More sheet: every row is a real control. No screen share or
+  /// effects rows, because this app has neither to offer.
+  void openMore(){
+    showModalBottomSheet<void>(context:context,
+      backgroundColor:const Color(0xFF141416),
+      shape:const RoundedRectangleBorder(
+        borderRadius:BorderRadius.vertical(top:Radius.circular(24))),
+      builder:(sheet)=>SafeArea(child:Padding(
+        padding:const EdgeInsets.fromLTRB(12,14,12,16),
+        child:Column(mainAxisSize:MainAxisSize.min,children:[
+          _moreRow(ExpoIcons.people,'Participants',(){
+            Navigator.pop(sheet); openParticipants(); }),
+          _moreRow(ExpoIcons.person_add,'Add participant',(){
+            Navigator.pop(sheet); openAddParticipant(); }),
+          _moreRow(videoOn?ExpoIcons.videocam_off_rounded
+              :ExpoIcons.videocam_rounded,
+            videoOn?'Turn video off':'Turn video on',(){
+              Navigator.pop(sheet); toggleVideo(); }),
+          if(videoOn) _moreRow(ExpoIcons.cameraswitch_outlined,
+            'Flip camera',(){ Navigator.pop(sheet); flipCamera(); }),
+          _moreRow(speaker?ExpoIcons.volume_off_rounded
+              :ExpoIcons.volume_up_rounded,
+            speaker?'Use earpiece':'Use speaker',(){
+              Navigator.pop(sheet); toggleSpeaker(); }),
+          const Divider(color:Colors.white12,height:24),
+          Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+            _reactionButton(ExpoIcons.favorite,MsColors.red,'heart',
+              'Send heart reaction',sheet),
+            const SizedBox(width:28),
+            _reactionButton(ExpoIcons.thumb_up,MsColors.yellow,
+              'thumbsUp','Send thumbs up reaction',sheet),
+          ]),
+        ]))));
+  }
+  Widget _moreRow(IconData icon,String label,VoidCallback onTap)=>
+    ListTile(leading:Icon(icon,color:Colors.white,size:24),
+      title:Text(label,style:const TextStyle(color:Colors.white,
+        fontSize:16,fontWeight:FontWeight.w700)),
+      onTap:onTap,shape:RoundedRectangleBorder(
+        borderRadius:BorderRadius.circular(14)));
+  Widget _reactionButton(IconData icon,Color color,String reaction,
+      String label,BuildContext sheet)=>Semantics(button:true,
+    label:label,child:InkWell(
+      onTap:(){ Navigator.pop(sheet); sendReaction(reaction); },
+      customBorder:const CircleBorder(),
+      child:Container(width:58,height:58,
+        decoration:const BoxDecoration(shape:BoxShape.circle,
+          color:Color(0xFF232326)),
+        child:Icon(icon,color:color,size:27))));
+
+  bool get _ringing=>showAcceptDecline(incoming:widget.incoming,
+    acceptStarted:acceptStarted,answered:answeredAt!=null);
+  bool get _group=>isGroupCall(groupId:widget.groupId,
+    remoteCount:remotes.length);
+  CallLayout get _layout=>callLayout(incomingRinging:_ringing,
+    group:_group,videoMode:videoMode,remoteVideo:remoteVideo!=null);
+  String get _subtitle=>callHeaderSubtitle(
+    timerRunning:answeredAt!=null,status:status,elapsed:elapsed);
+  String? get _peerPicture{
+    if(widget.peerAvatar!=null && widget.peerAvatar!.isNotEmpty) {
+      return widget.peerAvatar;
+    }
+    for(final r in remotes){
+      if(r.picture!=null && r.picture!.isNotEmpty) return r.picture;
+    }
+    return null;
+  }
+  static const _bg=Color(0xFF0A0A0B);
+  static const _circle=Color(0xFF1E1E20);
+  Widget _cornerButton(IconData icon,String label,VoidCallback onTap)=>
+    Semantics(button:true,label:label,child:InkWell(onTap:onTap,
+      customBorder:const CircleBorder(),
+      child:Container(width:44,height:44,
+        decoration:const BoxDecoration(shape:BoxShape.circle,
+          color:Color(0x99000000)),
+        child:Icon(icon,color:Colors.white,size:21))));
+  Widget _header()=>Padding(
+    padding:const EdgeInsets.fromLTRB(16,10,16,0),
+    child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      _cornerButton(ExpoIcons.keyboard_arrow_down,'Minimise call',
+        widget.onMinimise),
+      Expanded(child:Column(children:[
+        Text(widget.peerName,textAlign:TextAlign.center,
+          style:const TextStyle(color:Colors.white,fontSize:19,
+            fontWeight:FontWeight.w800,
+            shadows:[Shadow(color:Colors.black54,blurRadius:8)]),
+          overflow:TextOverflow.ellipsis),
+        const SizedBox(height:2),
+        Text(_subtitle,textAlign:TextAlign.center,
+          style:const TextStyle(color:Colors.white70,fontSize:14,
+            fontWeight:FontWeight.w600,
+            shadows:[Shadow(color:Colors.black54,blurRadius:8)])),
+      ])),
+      _cornerButton(
+        _group?ExpoIcons.people:ExpoIcons.person_add,
+        _group?'Participants':'Add participant',
+        _group?openParticipants:openAddParticipant),
+    ]));
+  Widget _islandButton(String id){
+    final (icon,label,onTap,active,isEnd)=switch(id){
+      'more'=>(ExpoIcons.more_horiz,'More options',openMore,false,false),
+      'video'=>(videoOn?ExpoIcons.videocam_rounded
+          :ExpoIcons.videocam_off_rounded,
+        videoOn?'Turn video off':'Turn video on',
+        ()=>toggleVideo(),false,false),
+      'speaker'=>(speaker?ExpoIcons.volume_up_rounded
+          :ExpoIcons.volume_off_rounded,
+        speaker?'Use earpiece':'Use speaker',
+        toggleSpeaker,speaker,false),
+      'mute'=>(muted?ExpoIcons.mic_off_rounded:ExpoIcons.mic_rounded,
+        muted?'Unmute':'Mute',toggleMute,muted,false),
+      _=>(ExpoIcons.call_end,'End call',()=>end(false),false,true),
+    };
+    return Semantics(button:true,label:label,child:InkWell(
+      onTap:onTap,customBorder:const CircleBorder(),
+      child:Container(width:56,height:56,
         decoration:BoxDecoration(shape:BoxShape.circle,
-          gradient:end
-            ? const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
-                colors:[Color(0xFFFF6B6B),MsColors.red])
-            : accept
-              ? const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
-                  colors:[Color(0xFF2BD97B),Color(0xFF159947)])
-              : active
-                ? const LinearGradient(colors:[Colors.white,Color(0xFFEDEDEA)])
-                : const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
-                    colors:[Color(0xFF2A2A2C),Color(0xFF151517)]),
-          border:Border.all(color:end||accept||active?Colors.transparent:Colors.white24),
-          boxShadow:end
-            ? const[BoxShadow(color:Color(0x66FF4D4D),blurRadius:22,offset:Offset(0,8))]
-            : accept
-              ? const[BoxShadow(color:Color(0x5522C55E),blurRadius:22,offset:Offset(0,8))]
-              : const[]),
-        child:Icon(icon,color:active?MsColors.black:Colors.white,size:29))),
-      const SizedBox(height:7),
-      Text(label,style:const TextStyle(color:Colors.white,fontSize:13,
-        fontWeight:FontWeight.w600)),
-    ]);
-  @override Widget build(BuildContext c)=>Scaffold(
-    backgroundColor:Colors.black,
-    body:Stack(children:[
-      const Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(
-        gradient:RadialGradient(center:Alignment(0,-0.25),radius:1.15,
-          colors:[Color(0xFF17251C),Colors.black])))),
-      const Positioned(left:0,right:0,bottom:6,
-        child:Opacity(opacity:0.55,child:MsArcs(height:64))),
-      SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(20,14,20,18),
-      child:Column(children:[
-      Row(children:[
-        ClipRRect(borderRadius:BorderRadius.circular(10),
-          child:Image.asset('assets/icon/icon-512.png',width:46,height:46,fit:BoxFit.cover)),
-        const SizedBox(width:12),
-        const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text('MiddleSchools Premium',
-            style:TextStyle(color:Colors.white,fontSize:19,fontWeight:FontWeight.w800)),
-          Row(children:[Icon(ExpoIcons.lock,size:14,color:Colors.white70),SizedBox(width:4),
-            Text('End-to-end encrypted',style:TextStyle(color:Colors.white70,fontSize:13))]),
-        ])),
-        Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:6),
-          decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(10)),
-          child:const Text('PREMIUM',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13))),
-      ]),
-      const SizedBox(height:18),
-      Align(alignment:Alignment.centerRight,child:Container(
-        width:118,height:158,
-        decoration:BoxDecoration(borderRadius:BorderRadius.circular(18),
-          gradient:const LinearGradient(begin:Alignment.topCenter,
-            end:Alignment.bottomCenter,
-            colors:[Color(0xFF333336),Color(0xFF171719)]),
-          border:Border.all(color:Colors.white24),
-          boxShadow:const[BoxShadow(color:Color(0x66000000),blurRadius:18,offset:Offset(0,8))]),
-        child:Stack(children:[
-          if(videoOn && joined)
-            Positioned.fill(child:ClipRRect(
-              borderRadius:BorderRadius.circular(18),
-              child:const VideoView(isSelfParticipant:true)))
-          else
-            const Center(child:Icon(ExpoIcons.person_rounded,size:78,color:Colors.white38)),
-          Positioned(left:8,bottom:8,child:Container(
-            padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
-            decoration:BoxDecoration(color:Colors.black54,borderRadius:BorderRadius.circular(8)),
-            child:const Text('You',style:TextStyle(color:Colors.white,fontSize:13)))),
-        ]))),
-      if(remoteVideo!=null) ...[
-        const SizedBox(height:14),
-        Expanded(child:ClipRRect(borderRadius:BorderRadius.circular(20),
-          child:VideoView(meetingParticipant:remoteVideo))),
-        const SizedBox(height:16),
-      ] else const Spacer(),
-      if(remoteVideo==null) Container(width:176,height:176,padding:const EdgeInsets.all(5),
-        decoration:BoxDecoration(shape:BoxShape.circle,
-          border:Border.all(color:MsColors.green.withValues(alpha:0.45),width:2),
-          boxShadow:const[BoxShadow(color:Color(0x4422C55E),blurRadius:44,spreadRadius:6)]),
-        child:Container(decoration:const BoxDecoration(shape:BoxShape.circle,
-            gradient:RadialGradient(center:Alignment(-0.35,-0.4),
-              colors:[Color(0xFF11945F),Color(0xFF064E33)])),
-          child:Center(child:Text(initials,
-            style:const TextStyle(color:Colors.white,fontSize:64,
-              fontWeight:FontWeight.w800,letterSpacing:1))))),
-      const SizedBox(height:22),
-      Text(widget.peerName,textAlign:TextAlign.center,
-        style:const TextStyle(color:Colors.white,fontSize:35,fontWeight:FontWeight.w900,letterSpacing:-0.5)),
-      const SizedBox(height:8),
-      Text(status,style:const TextStyle(color:Colors.white70,fontSize:18)),
-      const SizedBox(height:6),
-      Text(elapsed,style:const TextStyle(color:Colors.white,fontSize:20)),
-      const Spacer(),
-      Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-        if(widget.kind=='video') ...[
-          _pill(ExpoIcons.hd_outlined,'HD Video'),
-          const SizedBox(width:10),
-        ],
-        _pill(ExpoIcons.graphic_eq_rounded,'Voice clear'),
-      ]),
-      const SizedBox(height:24),
-      if(showAcceptDecline(incoming:widget.incoming,
-              acceptStarted:acceptStarted,answered:answeredAt!=null))
-        Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
-          control(ExpoIcons.call_rounded,'Accept',accept,accept:true),
-          control(ExpoIcons.call_end,'Decline',()=>end(true),end:true),
-        ])
-      else
-        Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
-          control(speaker?ExpoIcons.volume_up_rounded:ExpoIcons.volume_off_rounded,
-            'Speaker',toggleSpeaker,active:speaker),
-          control(videoOn?ExpoIcons.videocam_rounded:ExpoIcons.videocam_off_rounded,
-            'Video',toggleVideo,active:!videoOn),
-          control(muted?ExpoIcons.mic_off_rounded:ExpoIcons.mic_rounded,
-            'Mute',toggleMute,active:muted),
-          control(ExpoIcons.cameraswitch_outlined,'Flip',flipCamera),
-          control(ExpoIcons.call_end,'End',()=>end(false),end:true),
-        ]),
-    ])))]));
-  Widget _pill(IconData icon,String label)=>Container(
-    padding:const EdgeInsets.symmetric(horizontal:16,vertical:9),
-    decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),
-      border:Border.all(color:Colors.white24),color:const Color(0xFF141414)),
+          color:isEnd?MsColors.red
+            :active?Colors.white:const Color(0xFF2A2A2C)),
+        child:Transform.rotate(
+          angle:isEnd?2.35:0,
+          child:Icon(icon,size:26,
+            color:active&&!isEnd?Colors.black:Colors.white)))));
+  }
+  Widget _island()=>Container(
+    padding:const EdgeInsets.symmetric(horizontal:10,vertical:9),
+    decoration:BoxDecoration(color:const Color(0xE61A1A1C),
+      borderRadius:BorderRadius.circular(999),
+      boxShadow:const[BoxShadow(color:Color(0x66000000),
+        blurRadius:24,offset:Offset(0,10))]),
     child:Row(mainAxisSize:MainAxisSize.min,children:[
-      Icon(icon,color:Colors.white,size:18),const SizedBox(width:8),
-      Text(label,style:const TextStyle(color:Colors.white,fontSize:15))]));
+      for(final id in callIslandControls(_layout)) ...[
+        _islandButton(id),
+        if(id!=callIslandControls(_layout).last)
+          const SizedBox(width:10),
+      ],
+    ]));
+  Widget _bigAvatar()=>MsAvatar(name:widget.peerName,
+    imageUrl:_peerPicture,radius:88);
+  Widget _voiceStage()=>Column(children:[
+    _header(),
+    const Spacer(),
+    _bigAvatar(),
+    const Spacer(),
+    Padding(padding:const EdgeInsets.only(bottom:26),child:_island()),
+  ]);
+  Widget _selfView()=>Stack(clipBehavior:Clip.none,children:[
+    Container(width:108,height:144,
+      decoration:BoxDecoration(borderRadius:BorderRadius.circular(16),
+        color:const Color(0xFF232326),
+        border:Border.all(color:Colors.white24),
+        boxShadow:const[BoxShadow(color:Color(0x66000000),
+          blurRadius:18,offset:Offset(0,8))]),
+      child:ClipRRect(borderRadius:BorderRadius.circular(16),
+        child:(videoOn && joined)
+          ? const VideoView(isSelfParticipant:true)
+          : Center(child:MsAvatar(name:ApiClient.instance.myName,
+              imageUrl:ApiClient.instance
+                .userMedia(ApiClient.instance.user,'avatar'),
+              radius:30)))),
+    Positioned(right:-14,top:8,child:Column(children:[
+      _cornerButton(ExpoIcons.cameraswitch_outlined,'Flip camera',
+        flipCamera),
+      const SizedBox(height:8),
+      // Sparkles in the image are effects; this app has no real
+      // effects, so the button opens the real controls sheet
+      // (video on/off, flip, participants, reactions) instead.
+      _cornerButton(ExpoIcons.auto_awesome,'More call controls',
+        openMore),
+    ])),
+  ]);
+  Widget _videoStage()=>Stack(children:[
+    Positioned.fill(child:remoteVideo!=null
+      ? VideoView(meetingParticipant:remoteVideo)
+      : ColoredBox(color:_bg,child:Center(child:_bigAvatar()))),
+    SafeArea(child:Column(children:[
+      _header(),
+      const Spacer(),
+      Padding(padding:const EdgeInsets.fromLTRB(16,0,30,14),
+        child:Align(alignment:Alignment.centerRight,
+          child:_selfView())),
+      Padding(padding:const EdgeInsets.only(bottom:26),
+        child:_island()),
+    ])),
+  ]);
+  Widget _reactionBadge(String? reaction)=>reaction==null
+    ? const SizedBox.shrink()
+    : Container(width:34,height:34,
+        decoration:const BoxDecoration(shape:BoxShape.circle,
+          color:Color(0xCC000000)),
+        child:Icon(reaction=='heart'?ExpoIcons.favorite
+            :ExpoIcons.thumb_up,
+          color:reaction=='heart'?MsColors.red:MsColors.yellow,
+          size:19));
+  Widget _waveform()=>Row(mainAxisSize:MainAxisSize.min,children:[
+    for(final h in const [7.0,13.0,9.0,15.0,8.0]) ...[
+      Container(width:3,height:h,
+        decoration:BoxDecoration(color:const Color(0xFF4DA3FF),
+          borderRadius:BorderRadius.circular(2))),
+      const SizedBox(width:2.5),
+    ],
+  ]);
+  Widget _tile({required String name,required String? picture,
+      required bool tileMuted,required bool speaking,
+      required String? reaction,Widget? video,bool you=false}) {
+    final videoTile=_layout==CallLayout.groupVideo && video!=null;
+    return Container(
+      decoration:BoxDecoration(color:const Color(0xFF141416),
+        borderRadius:BorderRadius.circular(14),
+        border:Border.all(
+          color:speaking?const Color(0xFF2E7CF6):Colors.transparent,
+          width:2)),
+      child:ClipRRect(borderRadius:BorderRadius.circular(12),
+        child:Stack(children:[
+          if(videoTile) Positioned.fill(child:video),
+          if(videoTile)
+            Positioned(left:10,bottom:8,right:10,child:Text(name,
+              style:TextStyle(color:callNameColor(name),fontSize:15,
+                fontWeight:FontWeight.w800,
+                shadows:const[Shadow(color:Colors.black,blurRadius:6)]),
+              overflow:TextOverflow.ellipsis)),
+          if(!videoTile) Center(child:Column(
+            mainAxisAlignment:MainAxisAlignment.center,children:[
+            MsAvatar(name:name,imageUrl:picture,radius:34),
+            const SizedBox(height:6),
+            if(speaking) ...[_waveform(),const SizedBox(height:4)],
+            Text(name,textAlign:TextAlign.center,
+              style:TextStyle(color:callNameColor(name),fontSize:16,
+                fontWeight:FontWeight.w800),
+              overflow:TextOverflow.ellipsis,maxLines:1),
+            if(you) const Text('You',
+              style:TextStyle(color:Colors.white60,fontSize:12.5,
+                fontWeight:FontWeight.w600)),
+          ])),
+          if(tileMuted) Positioned(top:6,left:0,right:0,
+            child:Center(child:Container(width:26,height:26,
+              decoration:const BoxDecoration(shape:BoxShape.circle,
+                color:Color(0xCC000000)),
+              child:const Icon(ExpoIcons.mic_off_rounded,
+                color:Colors.white,size:15)))),
+          Positioned(left:8,bottom:8,child:_reactionBadge(reaction)),
+        ])));
+  }
+  Widget _groupStage(){
+    final tiles=<Widget>[
+      for(final r in remotes) _tile(name:r.name,picture:r.picture,
+        tileMuted:!r.audioEnabled,speaking:activeSpeakerId==r.id,
+        reaction:reactions[_participantKey(r)] ??
+          reactions[r.userId] ?? reactions[r.name],
+        video:r.videoEnabled
+          ? VideoView(meetingParticipant:r) : null),
+      _tile(name:ApiClient.instance.myName,
+        picture:ApiClient.instance
+          .userMedia(ApiClient.instance.user,'avatar'),
+        tileMuted:muted,speaking:false,reaction:reactions['me'],
+        video:(videoOn && joined)
+          ? const VideoView(isSelfParticipant:true) : null,
+        you:true),
+    ];
+    return Column(children:[
+      _header(),
+      Expanded(child:Padding(
+        padding:const EdgeInsets.fromLTRB(12,14,12,10),
+        child:GridView.builder(
+          itemCount:tiles.length,
+          gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount:callGridColumns(tiles.length),
+            crossAxisSpacing:6,mainAxisSpacing:6,
+            childAspectRatio:0.84),
+          itemBuilder:(_,i)=>tiles[i]))),
+      Padding(padding:const EdgeInsets.only(bottom:26),
+        child:_island()),
+    ]);
+  }
+  Widget _preferencePill(IconData icon,String label,bool selected,
+      VoidCallback onTap)=>Semantics(button:true,label:label,
+    selected:selected,child:InkWell(onTap:onTap,
+      borderRadius:BorderRadius.circular(999),
+      child:Container(
+        padding:const EdgeInsets.symmetric(horizontal:16,vertical:10),
+        decoration:BoxDecoration(
+          color:selected?Colors.white:_circle,
+          borderRadius:BorderRadius.circular(999)),
+        child:Row(mainAxisSize:MainAxisSize.min,children:[
+          Icon(icon,size:18,
+            color:selected?Colors.black:Colors.white),
+          const SizedBox(width:8),
+          Text(label,style:TextStyle(
+            color:selected?Colors.black:Colors.white,
+            fontSize:14,fontWeight:FontWeight.w700)),
+        ]))));
+  Widget _answerButton(IconData icon,String label,Color color,
+      VoidCallback onTap)=>Semantics(button:true,label:label,
+    child:InkWell(onTap:onTap,borderRadius:BorderRadius.circular(20),
+    child:Column(mainAxisSize:MainAxisSize.min,children:[
+      Container(width:72,height:72,
+          decoration:BoxDecoration(shape:BoxShape.circle,color:color,
+            boxShadow:[BoxShadow(color:color.withValues(alpha:0.45),
+              blurRadius:24,offset:const Offset(0,8))]),
+          child:Transform.rotate(
+            angle:color==MsColors.red?2.35:0,
+            child:Icon(icon,color:Colors.white,size:32))),
+      const SizedBox(height:8),
+      Text(label,style:const TextStyle(color:Colors.white,
+        fontSize:14,fontWeight:FontWeight.w700)),
+    ])));
+  Widget _incomingStage()=>Column(children:[
+    _header(),
+    const Spacer(),
+    _bigAvatar(),
+    const Spacer(),
+    Wrap(alignment:WrapAlignment.center,spacing:10,runSpacing:10,
+      children:[
+        _preferencePill(ExpoIcons.mic_off_rounded,'Start muted',
+          startMuted,()=>setState(()=>startMuted=!startMuted)),
+        if(widget.kind=='video')
+          _preferencePill(ExpoIcons.videocam_off_rounded,
+            'Turn off video',startVideoOff,
+            ()=>setState(()=>startVideoOff=!startVideoOff)),
+      ]),
+    const SizedBox(height:30),
+    Padding(padding:const EdgeInsets.fromLTRB(44,0,44,30),
+      child:Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,
+        children:[
+          _answerButton(ExpoIcons.call_end,'Decline',MsColors.red,
+            ()=>end(true)),
+          _answerButton(ExpoIcons.call_rounded,'Accept',
+            const Color(0xFF22C55E),accept),
+        ])),
+  ]);
+  Widget _miniPill()=>SafeArea(child:Padding(
+    padding:const EdgeInsets.fromLTRB(12,8,12,0),
+    child:Material(color:Colors.transparent,child:InkWell(
+      onTap:_expand,borderRadius:BorderRadius.circular(999),
+      child:Container(
+        padding:const EdgeInsets.fromLTRB(8,7,8,7),
+        decoration:BoxDecoration(color:const Color(0xF21A1A1C),
+          borderRadius:BorderRadius.circular(999),
+          boxShadow:const[BoxShadow(color:Color(0x66000000),
+            blurRadius:22,offset:Offset(0,8))]),
+        child:Row(children:[
+          MsAvatar(name:widget.peerName,imageUrl:_peerPicture,
+            radius:19),
+          const SizedBox(width:10),
+          Expanded(child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,
+            mainAxisSize:MainAxisSize.min,children:[
+            Text(widget.peerName,
+              style:const TextStyle(color:Colors.white,fontSize:14.5,
+                fontWeight:FontWeight.w800),
+              overflow:TextOverflow.ellipsis),
+            Text(_subtitle,
+              style:const TextStyle(color:Colors.white60,
+                fontSize:12,fontWeight:FontWeight.w600)),
+          ])),
+          if(_ringing) ...[
+            _miniButton(ExpoIcons.call_end,'Decline call',
+              MsColors.red,()=>end(true)),
+            const SizedBox(width:8),
+            _miniButton(ExpoIcons.call_rounded,'Accept call',
+              const Color(0xFF22C55E),accept),
+          ] else ...[
+            _miniButton(muted?ExpoIcons.mic_off_rounded
+                :ExpoIcons.mic_rounded,
+              muted?'Unmute':'Mute',const Color(0xFF2A2A2C),
+              toggleMute),
+            const SizedBox(width:8),
+            _miniButton(ExpoIcons.call_end,'End call',MsColors.red,
+              ()=>end(false)),
+          ],
+        ]))))));
+  Widget _miniButton(IconData icon,String label,Color color,
+      VoidCallback onTap)=>Semantics(button:true,label:label,
+    child:InkWell(onTap:onTap,customBorder:const CircleBorder(),
+      child:Container(width:42,height:42,
+        decoration:BoxDecoration(shape:BoxShape.circle,color:color),
+        child:Transform.rotate(
+          angle:color==MsColors.red?2.35:0,
+          child:Icon(icon,color:Colors.white,size:20)))));
+  @override Widget build(BuildContext c){
+    if(_duplicate) {
+      return widget.minimised ? const SizedBox.shrink()
+        : const Scaffold(backgroundColor:_bg,body:SizedBox.expand());
+    }
+    if(widget.minimised) {
+      return Align(alignment:Alignment.topCenter,child:_miniPill());
+    }
+    final layout=_layout;
+    return PopScope(canPop:_allowPop,
+      onPopInvokedWithResult:(didPop,_){
+        if(!didPop) widget.onMinimise();
+      },
+      child:Scaffold(backgroundColor:_bg,
+        body:layout==CallLayout.video
+          ? _videoStage()
+          : SafeArea(child:switch(layout){
+              CallLayout.incoming=>_incomingStage(),
+              CallLayout.groupVoice||CallLayout.groupVideo=>
+                _groupStage(),
+              _=>_voiceStage(),
+            })));
+  }
+}
+
+/// Add participant: real friends list, real /api/call/invite. The
+/// server rings the invitee into this same meeting and enforces
+/// friends-only, premium-only and blocks; rows already in the call
+/// never show, non-premium friends show why they cannot join.
+class _AddParticipantSheet extends StatefulWidget {
+  final String meetingId; final Set<String> excludeIds;
+  final void Function(String name) onInvited;
+  const _AddParticipantSheet({required this.meetingId,
+    required this.excludeIds,required this.onInvited});
+  @override State<_AddParticipantSheet> createState()=>
+    _AddParticipantSheetState();
+}
+class _AddParticipantSheetState extends State<_AddParticipantSheet> {
+  late final Future<dynamic> _future=
+    ApiClient.instance.getJson('/api/friends');
+  final Set<String> _invited={};
+  final Set<String> _inviting={};
+  bool _premium(Map f){
+    final until=f['verifiedUntil'];
+    final ms=until is num ? until.toInt()
+      : int.tryParse('${until ?? ''}') ?? 0;
+    return ms>DateTime.now().millisecondsSinceEpoch;
+  }
+  Future<void> _invite(Map f) async {
+    final id='${f['id']}';
+    setState(()=>_inviting.add(id));
+    try{
+      await ApiClient.instance.postJson('/api/call/invite',
+        {'meetingId':widget.meetingId,'userId':id});
+      if(!mounted) return;
+      setState((){ _inviting.remove(id); _invited.add(id); });
+      widget.onInvited('${f['name'] ?? 'friend'}');
+    }catch(e){
+      if(!mounted) return;
+      setState(()=>_inviting.remove(id));
+      snack(context,'$e');
+    }
+  }
+  @override Widget build(BuildContext c)=>SafeArea(child:Padding(
+    padding:const EdgeInsets.fromLTRB(20,18,20,20),
+    child:Column(mainAxisSize:MainAxisSize.min,
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('Add participant',style:TextStyle(color:Colors.white,
+        fontSize:19,fontWeight:FontWeight.w900)),
+      const SizedBox(height:4),
+      const Text('Only your friends can join. Their phone will ring.',
+        style:TextStyle(color:Colors.white60,fontSize:13.5)),
+      const SizedBox(height:14),
+      Flexible(child:FutureBuilder<dynamic>(future:_future,
+        builder:(c,snap){
+          if(snap.connectionState!=ConnectionState.done) {
+            return const Padding(padding:EdgeInsets.all(24),
+              child:Center(child:CircularProgressIndicator(
+                color:Colors.white)));
+          }
+          if(snap.hasError || snap.data is! Map) {
+            return const Padding(padding:EdgeInsets.all(16),
+              child:Text('Friends could not load. Check your '
+                'connection.',style:TextStyle(color:Colors.white70,
+                fontWeight:FontWeight.w700)));
+          }
+          final friends=(((snap.data as Map)['friends'] as List?)??[])
+            .map((e)=>Map<String,dynamic>.from(e as Map))
+            .where((f)=>!widget.excludeIds.contains('${f['id']}'))
+            .toList();
+          if(friends.isEmpty) {
+            return const Padding(padding:EdgeInsets.all(16),
+              child:Text('No other friends to add. Only your '
+                'friends can join this call.',
+                style:TextStyle(color:Colors.white70,
+                  fontWeight:FontWeight.w700)));
+          }
+          return ListView(shrinkWrap:true,children:[
+            for(final f in friends) Padding(
+              padding:const EdgeInsets.symmetric(vertical:7),
+              child:Row(children:[
+                MsAvatar(name:'${f['name'] ?? 'Student'}',
+                  imageUrl:ApiClient.instance.userMedia(f,'avatar'),
+                  radius:21),
+                const SizedBox(width:12),
+                Expanded(child:Column(
+                  crossAxisAlignment:CrossAxisAlignment.start,
+                  children:[
+                  Text('${f['name'] ?? 'Student'}',
+                    style:const TextStyle(color:Colors.white,
+                      fontSize:15.5,fontWeight:FontWeight.w800),
+                    overflow:TextOverflow.ellipsis),
+                  Text(_premium(f)
+                      ? [f['classLevel'],f['school']]
+                          .where((v)=>v!=null && '$v'.isNotEmpty)
+                          .join(' - ')
+                      : 'Premium only - calls are premium to premium',
+                    style:const TextStyle(color:Colors.white54,
+                      fontSize:12.5),
+                    overflow:TextOverflow.ellipsis),
+                ])),
+                const SizedBox(width:10),
+                FilledButton(
+                  style:FilledButton.styleFrom(
+                    backgroundColor:Colors.white,
+                    foregroundColor:Colors.black,
+                    disabledBackgroundColor:const Color(0xFF2A2A2C),
+                    disabledForegroundColor:Colors.white54,
+                    shape:RoundedRectangleBorder(
+                      borderRadius:BorderRadius.circular(999))),
+                  onPressed:(!_premium(f) ||
+                      _invited.contains('${f['id']}') ||
+                      _inviting.contains('${f['id']}'))
+                    ? null : ()=>_invite(f),
+                  child:Text(_invited.contains('${f['id']}')
+                      ? 'Invited'
+                      : _inviting.contains('${f['id']}')
+                        ? 'Ringing...' : 'Invite',
+                    style:const TextStyle(
+                      fontWeight:FontWeight.w900))),
+              ])),
+          ]);
+        })),
+    ])));
 }
 
 class _RoomListener extends RtkMeetingRoomEventListener {
@@ -628,4 +1446,15 @@ class _SelfListener extends RtkSelfEventListener {
   @override void onVideoUpdate(bool isEnabled)=>onVideo(isEnabled);
   @override void onMeetingRoomJoinedWithoutMicPermission()=>onNoMic();
   @override void onMeetingRoomJoinedWithoutCameraPermission()=>onNoCamera();
+}
+
+class _ParticipantsListener extends RtkParticipantsEventListener {
+  final void Function(RtkRemoteParticipant?) onActiveSpeaker;
+  final void Function(String,Map<String,dynamic>) onBroadcast;
+  _ParticipantsListener({required this.onActiveSpeaker,
+    required this.onBroadcast});
+  @override void onActiveSpeakerChanged(
+      RtkRemoteParticipant? participant)=>onActiveSpeaker(participant);
+  @override void onNewBroadcastMessage(
+      String type,Map<String,dynamic> payload)=>onBroadcast(type,payload);
 }

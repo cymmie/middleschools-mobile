@@ -160,7 +160,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
   Future<void> pick(bool video) async {
     final picker=ImagePicker();
     final f=video?await picker.pickVideo(source:ImageSource.gallery)
-      :await picker.pickImage(source:ImageSource.gallery,imageQuality:72,maxWidth:1280,maxHeight:1280);
+      :await picker.pickImage(source:ImageSource.gallery,imageQuality:AppSettings.instance.dataSaver?55:72,maxWidth:AppSettings.instance.dataSaver?960:1280,maxHeight:AppSettings.instance.dataSaver?960:1280);
     if(f!=null) setState((){ media=f;
       mediaMime=f.mimeType ?? (video?'video/mp4':'image/jpeg'); });
   }

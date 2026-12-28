@@ -149,14 +149,14 @@ jobs:
       - run: pip install pillow && python3 tool/generate_icon.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test test/call_join_gate_test.dart test/widget_test.dart test/design_test.dart test/crypto_test.dart test/correction7_media_test.dart test/correction7_chat_test.dart test/correction8_test.dart test/correction9_10_test.dart test/correction11_13_test.dart test/feed_post_rectify_test.dart test/profile_rectify_test.dart test/notification_push_test.dart test/email_linking_test.dart test/chats_unread_test.dart test/lite_delta_test.dart test/comment_reactions_test.dart test/lite_video_test.dart test/video_call_state_test.dart
+      - run: flutter test test/call_join_gate_test.dart test/widget_test.dart test/design_test.dart test/crypto_test.dart test/correction7_media_test.dart test/correction7_chat_test.dart test/correction8_test.dart test/correction9_10_test.dart test/correction11_13_test.dart test/feed_post_rectify_test.dart test/profile_rectify_test.dart test/notification_push_test.dart test/email_linking_test.dart test/chats_unread_test.dart test/lite_delta_test.dart test/comment_reactions_test.dart test/lite_video_test.dart test/video_call_state_test.dart test/lite_call_advert_test.dart test/novabase_call_test.dart test/animated_media_test.dart test/lite_remaining_test.dart
       - name: UI screenshot evidence
         run: |
           flutter test --update-goldens test/screenshot_test.dart
           ls -lh test/goldens/
-          zip -j UI-evidence-v0.3.29.zip test/goldens/*.png
+          zip -j UI-evidence-v0.3.33.zip test/goldens/*.png
       - uses: actions/upload-artifact@v4
-        with: { name: middleschools-ui-evidence, path: UI-evidence-v0.3.29.zip }
+        with: { name: middleschools-ui-evidence, path: UI-evidence-v0.3.33.zip }
       - name: Debug APK
         run: flutter build apk --debug --split-per-abi
       - uses: actions/upload-artifact@v4
@@ -185,7 +185,7 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MiddleSchools-arm64.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MiddleSchools-armeabi.apk
-          gh release create v0.3.29 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.29.zip --title 'MiddleSchools Mobile v0.3.29' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.29 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.29.zip --clobber
+          gh release create v0.3.33 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.33.zip --title 'MiddleSchools Mobile v0.3.33' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.33 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.33.zip --clobber
 
   deploy-backend:
     # Backend deploy from GitHub Actions. Cloudflare token lives ONLY
@@ -195,6 +195,45 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: FCM service account from GitHub Secrets to Cloudflare
+        # Zenas 2026-12-28: FCM secret lives in GitHub Secrets
+        # (FCM_SERVICE_ACCOUNT), never in the repo and never in
+        # the APK (students could extract it). Only this job
+        # reads it; the build job never sees it. Actions syncs
+        # it to the Cloudflare Pages production secret the
+        # backend reads (pages secret put writes production
+        # only; there is no preview flag in wrangler v4, and
+        # the value is read from stdin, so the pipe below is
+        # the noninteractive form). Value is masked by Actions
+        # and never printed; only its shape is validated.
+        # Token scope caveat: CLOUDFLARE_API_TOKEN must carry
+        # Account > Cloudflare Pages > Edit on the account in
+        # CLOUDFLARE_ACCOUNT_ID. A Workers-only token passes
+        # whoami yet fails here with Authentication error
+        # [code: 10000]. Pages permission is account-wide, it
+        # cannot be limited to this one project.
+        # Redeploy caveat: a Pages secret change applies to
+        # deployments made after it. Syncing alone does not
+        # restart the running production deployment, so the
+        # next backend/Pages deploy is what makes a rotated
+        # FCM secret take effect live.
+        env:
+          FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$FCM_SERVICE_ACCOUNT" ]; then
+            echo "FCM_SERVICE_ACCOUNT GitHub Secret not set yet. Add it in repo Settings > Secrets and variables > Actions (Firebase service-account JSON). Notifications stay on the old Cloudflare secret until then."
+            exit 0
+          fi
+          printf '%s' "$FCM_SERVICE_ACCOUNT" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('type')=='service_account', 'not a service account'; assert d.get('project_id')=='middleschools-9e524', 'wrong Firebase project'; assert '@' in str(d.get('client_email') or ''), 'missing client_email'; assert 'BEGIN PRIVATE KEY' in str(d.get('private_key') or ''), 'missing private_key'; print('FCM service account shape OK for project middleschools-9e524')"
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "Cloudflare token secret missing; cannot sync FCM secret."; exit 1; fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "CLOUDFLARE_ACCOUNT_ID secret missing; wrangler would prompt for an account and hang/fail in CI. Add it in repo Settings > Secrets and variables > Actions."; exit 1; fi
+          if ! printf '%s' "$FCM_SERVICE_ACCOUNT" | npx --yes wrangler@4 pages secret put FCM_SERVICE_ACCOUNT --project-name=middleschools; then
+            echo "wrangler pages secret put failed. Check CLOUDFLARE_API_TOKEN scope: Account > Cloudflare Pages > Edit on the CLOUDFLARE_ACCOUNT_ID account (a Workers-only token fails with Authentication error [code: 10000])."
+            exit 1
+          fi
+          echo "FCM_SERVICE_ACCOUNT synced from GitHub Secrets to Cloudflare Pages production. It takes effect on the next Pages deployment."
       - name: Deploy backend to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

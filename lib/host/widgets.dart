@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'api_client.dart';
 import 'media_cache.dart';
 import 'theme.dart';
+import 'video_playback.dart';
+import 'lite_data.dart';
+export 'lite_data.dart';
 import 'package:video_player/video_player.dart';
 
 /// Official accounts and their one profile action, exactly like
@@ -50,7 +53,7 @@ class MsAvatar extends StatelessWidget {
   final String name; final String? imageUrl; final double radius; final bool online;
   const MsAvatar({super.key, required this.name, this.imageUrl, this.radius=22, this.online=false});
   @override Widget build(BuildContext c) {
-    final url = msCacheBustedMediaUrl(ApiClient.instance.mediaUrl(imageUrl));
+    final url = msImageVariantUrl(msCacheBustedMediaUrl(ApiClient.instance.mediaUrl(imageUrl)),width:(radius*6).round(),dataSaver:AppSettings.instance.dataSaver);
     final parts=name.trim().split(RegExp(r'\s+')).where((e)=>e.isNotEmpty).toList();
     final initials=parts.isEmpty?'M':parts.take(2).map((e)=>e[0].toUpperCase()).join();
     const tints=[Color(0xFFFFF0C2),Color(0xFFFFE3E3),Color(0xFFDFF5E6),Color(0xFFFFEAD1)];
@@ -76,7 +79,7 @@ class MsAvatar extends StatelessWidget {
           fallback:loading(),failedFallback:fallback())))
       else ClipOval(child:Image.network(url,key:ValueKey(url),
         headers:ApiClient.instance.mediaHeadersFor(url),width:radius*2,height:radius*2,
-        fit:BoxFit.cover,cacheWidth:(radius*6).round(),
+        fit:BoxFit.cover,cacheWidth:isAnimatedImageMediaUrl(url)?null:(radius*6).round(),
         frameBuilder:(_,child,frame,wasSync)=>
           (wasSync||frame!=null)?child:loading(),
         loadingBuilder:(_,child,progress)=>progress==null?child:loading(),
@@ -102,7 +105,7 @@ class MsImageViewer extends StatelessWidget {
       ? Center(child:Padding(padding:const EdgeInsets.all(12),
           child:MsVideoPlayer(url:url,fullscreen:true)))
       : Center(child:InteractiveViewer(minScale:0.8,maxScale:5,
-      child:Image.network(url,headers:ApiClient.instance.mediaHeadersFor(url),fit:BoxFit.contain,
+      child:Image.network(msImageVariantUrl(url,width:1080,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(url),fit:BoxFit.contain,cacheWidth:isAnimatedImageMediaUrl(url)?null:1080,
         loadingBuilder:(_,child,progress)=>progress==null?child:
           const Padding(padding:EdgeInsets.all(28),
             child:CircularProgressIndicator(color:Colors.white)),
@@ -353,9 +356,27 @@ MsMediaKind msMediaKind(String? url) {
   return MsMediaKind.image;
 }
 bool isVideoMediaUrl(String? url)=>msMediaKind(url)==MsMediaKind.video;
+/// Animated GIF/WebP profile picture or banner. These decode
+/// without a cacheWidth resize so the animation itself shows,
+/// never a resized still frame. Files are capped at 5MB
+/// server-side, so Lite data stays bounded.
+bool isAnimatedImageMediaUrl(String? url){
+  final u=(url ?? '').trim().split('?').first.split('#').first;
+  return RegExp(r'\.(gif|webp)$',caseSensitive:false).hasMatch(u);
+}
 
-/// Muted looping video for avatars and covers. Fills its box with
-/// BoxFit.cover; [fallback] shows while loading or on error.
+/// Muted looping video for avatars and covers, autoplay with no
+/// tap exactly like the PWA (muted loop playsinline): a profile
+/// picture must not talk over the one audible post video.
+/// Visible-only: it loads and plays only while at least half of
+/// it is on screen on the selected tab and uncovered route,
+/// pauses when partly scrolled away, and disposes its controller
+/// when fully offscreen, covered, on a hidden tab or when the
+/// app backgrounds, so a feed of video avatars cannot exhaust
+/// decoders or keep buffering. The clip itself downloads once
+/// into the disk cache; coming back plays from file, zero data.
+/// Fills its box with BoxFit.cover; [fallback] shows while
+/// loading, [failedFallback] when it cannot load at all.
 class MsLoopingVideo extends StatefulWidget {
   final String url; final Widget? fallback;
   /// Shown when the video cannot load at all (defaults to
@@ -366,61 +387,120 @@ class MsLoopingVideo extends StatefulWidget {
     this.failedFallback});
   @override State<MsLoopingVideo> createState()=>_MsLoopingVideoState();
 }
-class _MsLoopingVideoState extends State<MsLoopingVideo> {
+class _MsLoopingVideoState extends State<MsLoopingVideo>
+    with WidgetsBindingObserver, MsVideoVisibility {
   VideoPlayerController? ctl; bool ready=false; bool failed=false;
-  @override void initState(){ super.initState(); _load(); }
+  bool _loading=false; bool _streamRetried=false; int _loadGen=0;
+  @override void initState(){ super.initState(); vpInit(); }
+  @override void didChangeDependencies(){
+    super.didChangeDependencies(); vpDeps();
+  }
   @override void didUpdateWidget(MsLoopingVideo old){
     super.didUpdateWidget(old);
     // A replaced video avatar/cover must not keep playing the old
     // clip just because this widget stayed in the tree.
-    if(old.url!=widget.url){ ctl?.dispose(); ctl=null; _load(); }
+    if(old.url!=widget.url){
+      _loadGen++; _streamRetried=false; failed=false;
+      _disposeController(); vpSchedule();
+    }
   }
-  bool _streamRetried=false;
+  @override void dispose(){
+    _loadGen++; vpDispose(); _disposeController(); super.dispose();
+  }
+  void _disposeController(){
+    ctl?.removeListener(_onCtlTick); ctl?.dispose(); ctl=null;
+    ready=false;
+  }
   void _onCtlTick(){
     final c=ctl;
     if(c!=null && c.value.hasError && !failed && mounted){
-      // Prepared then errored (codec/moov): one streaming retry,
-      // evicting a possibly corrupt cached file first.
-      if(!_streamRetried){ _streamRetried=true;
-        MsMediaCache.evict(widget.url); _load(stream:true); }
-      else setState(()=>failed=true);
+      // Prepared then errored (codec/container): evict a possibly
+      // corrupt cached file and retry once by streaming; only a
+      // second failure shows the fallback.
+      if(!_streamRetried){
+        _streamRetried=true; _disposeController();
+        MsMediaCache.evict(widget.url);
+        if(mounted) setState((){});
+        vpSchedule();
+      } else {
+        setState(()=>failed=true);
+      }
     }
   }
-  Future<void> _load({bool stream=false}) async {
-    ready=false; failed=false;
-    // Download-once file cache: every avatar instance used to
-    // re-download the whole clip in parallel (data burn, and the
-    // post video starved into black Tap to retry).
-    VideoPlayerController c;
-    final file=stream?null:await MsMediaCache.loopingVideoFile(widget.url);
+  @override void vpEvaluate(){
     if(!mounted) return;
-    if(file!=null){ c=VideoPlayerController.file(file); }
-    else {
-      c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
-        httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
+    final fraction=vpFraction;
+    final eligible=vpSurfaceVisible &&
+        shouldPlayLoopingVideo(fraction,vpViewportFraction);
+    if(!eligible){
+      if(fraction==0 || !vpSurfaceVisible){
+        // Fully offscreen / hidden tab / covered / backgrounded:
+        // dispose so buffering and the decoder are released.
+        if(ctl!=null){ _disposeController(); setState((){}); }
+      } else if(ctl!=null && ctl!.value.isPlaying){
+        ctl!.pause();
+      }
+      return;
     }
-    ctl?.removeListener(_onCtlTick); ctl?.dispose();
+    if(failed) return;
+    if(ctl==null && !_loading) _load();
+    else if(ready && ctl!=null && !ctl!.value.isPlaying) ctl!.play();
+  }
+  Future<void> _load() async {
+    _loading=true;
+    final gen=++_loadGen;
+    final url=widget.url;
+    // Download-once file cache first; stream only when the clip
+    // is too large to cache or the download failed, and stream
+    // straight away on the one automatic retry.
+    final file=_streamRetried
+        ? null
+        : await MsMediaCache.loopingVideoFile(url);
+    if(!mounted || gen!=_loadGen || url!=widget.url){
+      _loading=false; return;
+    }
+    // Scrolled away while downloading: keep the cached file for
+    // next time, do not create a decoder offscreen.
+    if(!vpSurfaceVisible ||
+        !shouldPlayLoopingVideo(vpFraction,vpViewportFraction)){
+      _loading=false; return;
+    }
+    final c=file!=null
+        ? VideoPlayerController.file(file)
+        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+            httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
     ctl=c;
     c.addListener(_onCtlTick);
-    c.initialize().timeout(const Duration(seconds:45)).then((_) async {
+    try {
+      await c.initialize().timeout(const Duration(seconds:45));
+    } catch(_){
+      _loading=false;
       if(!mounted || ctl!=c) return;
-      // A play/volume hiccup must not mark a prepared video failed.
-      try {
-        await c.setLooping(true);
-        await c.setVolume(0);
+      _disposeController();
+      if(!_streamRetried){
+        _streamRetried=true;
+        await MsMediaCache.evict(url);
+        vpSchedule();
+      } else if(mounted) {
+        setState(()=>failed=true);
+      }
+      return;
+    }
+    _loading=false;
+    if(!mounted || ctl!=c) return;
+    // A play/volume hiccup must not mark a prepared video failed.
+    try {
+      await c.setLooping(true);
+      await c.setVolume(0);
+      if(vpSurfaceVisible &&
+          shouldPlayLoopingVideo(vpFraction,vpViewportFraction)) {
         await c.play();
-      } catch(_){}
-      if(mounted && ctl==c) setState(()=>ready=true);
-    }).catchError((_){
-      if(!mounted || ctl!=c) return;
-      if(!_streamRetried){ _streamRetried=true;
-        MsMediaCache.evict(widget.url); _load(stream:true); }
-      else setState(()=>failed=true);
-    });
+      }
+    } catch(_){}
+    if(mounted && ctl==c) setState(()=>ready=true);
   }
-  @override void dispose(){ ctl?.removeListener(_onCtlTick);
-    ctl?.dispose(); super.dispose(); }
   @override Widget build(BuildContext c){
+    vpSchedule();
     if(failed) {
       return widget.failedFallback ?? widget.fallback ??
         const ColoredBox(color:MsColors.black);
@@ -478,52 +558,146 @@ class MsVideoPlayer extends StatefulWidget {
     this.initialVolume=1,this.fullscreen=false});
   @override State<MsVideoPlayer> createState()=>_MsVideoPlayerState();
 }
-class _MsVideoPlayerState extends State<MsVideoPlayer> {
+class _MsVideoPlayerState extends State<MsVideoPlayer>
+    with WidgetsBindingObserver, MsVideoVisibility {
   VideoPlayerController? ctl; bool ready=false; bool failed=false;
   bool muted=false; double? scrubbing;
+  bool _loading=false; bool _streamRetried=false;
+  bool _userPaused=false; int _loadGen=0; bool _playRequested=false;
   @override void initState(){
     super.initState();
     muted=widget.initialVolume==0;
-    _load();
+    _userPaused=!widget.autoplay;
+    vpInit();
+  }
+  @override void didChangeDependencies(){
+    super.didChangeDependencies(); vpDeps();
   }
   @override void didUpdateWidget(MsVideoPlayer old){
     super.didUpdateWidget(old);
     if(old.url!=widget.url){
-      ctl?.removeListener(_tick); ctl?.dispose(); ctl=null; _load();
+      _loadGen++; _streamRetried=false; failed=false;
+      _disposeController(); vpSchedule();
     }
   }
-  void _load(){
-    ready=false; failed=false;
-    final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
-      httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
+  void _disposeController(){
+    MsAudibleArbiter.release(this);
+    ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
+    ready=false;
+  }
+  @override void vpEvaluate(){
+    if(!mounted) return;
+    if(!vpSurfaceVisible){
+      // Covered, hidden tab or backgrounded: pause and release
+      // the decoder; the cached file makes return instant.
+      if(ctl!=null){ _disposeController(); setState((){}); }
+      return;
+    }
+    if(failed) return;
+    if(ctl==null && !_loading) _load();
+    else if(ready && ctl!=null && !ctl!.value.isPlaying &&
+        !_userPaused && !_playRequested) {
+      _playRequested=true;
+      _play();
+    }
+  }
+  Future<void> _play() async {
+    final c=ctl; if(c==null) return;
+    MsAudibleArbiter.claim(this,_pauseFromArbiter);
+    try {
+      await c.setVolume(muted?0:1);
+      await c.play();
+    } catch(_){}
+    if(mounted) setState((){});
+  }
+  void _pauseFromArbiter(){
+    _userPaused=true;
+    ctl?.pause();
+    if(mounted && ready) setState((){});
+  }
+  Future<void> _load() async {
+    _loading=true;
+    final gen=++_loadGen;
+    final url=widget.url;
+    // Lite stream-first like PostVideo: Range-play compressed
+    // video immediately, never download the whole clip first.
+    // Only an already-cached clip plays from file.
+    final file=_streamRetried
+        ? null
+        : await MsMediaCache.videoFile(url,cachedOnly:true);
+    if(!mounted || gen!=_loadGen || url!=widget.url){
+      _loading=false; return;
+    }
+    if(!vpSurfaceVisible){ _loading=false; return; }
+    final c=file!=null
+        ? VideoPlayerController.file(file)
+        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+            httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
     ctl=c;
     c.addListener(_tick);
-    c.initialize().timeout(const Duration(seconds:90)).then((_) async {
+    try {
+      await c.initialize().timeout(const Duration(seconds:90));
+    } catch(_){
+      _loading=false;
       if(!mounted || ctl!=c) return;
-      try {
-        await c.setLooping(true);
-        await c.setVolume(widget.initialVolume);
-        if(widget.autoplay) await c.play();
-      } catch(_){}
-      if(mounted && ctl==c) setState(()=>ready=true);
-    }).catchError((_){ if(mounted && ctl==c) setState(()=>failed=true); });
+      _disposeController();
+      if(!_streamRetried){
+        _streamRetried=true;
+        await MsMediaCache.evict(url);
+        if(mounted) setState((){});
+        vpSchedule();
+      } else if(mounted) {
+        setState(()=>failed=true);
+      }
+      return;
+    }
+    _loading=false;
+    if(!mounted || ctl!=c) return;
+    try {
+      await c.setLooping(true);
+      await c.setVolume(muted?0:1);
+    } catch(_){}
+    if(mounted && ctl==c) setState(()=>ready=true);
+    if(!_userPaused && vpSurfaceVisible) await _play();
   }
-  void _tick(){ final c=ctl; if(c!=null && c.value.hasError && !failed && mounted){ setState(()=>failed=true); return; } if(mounted && ready) setState((){}); }
+  void _tick(){
+    final c=ctl;
+    if(c!=null && c.value.isPlaying) _playRequested=false;
+    if(c!=null && c.value.hasError && !failed && mounted){
+      if(!_streamRetried){
+        _streamRetried=true; _disposeController();
+        MsMediaCache.evict(widget.url);
+        setState((){});
+        vpSchedule();
+      } else {
+        setState(()=>failed=true);
+      }
+      return;
+    }
+    if(mounted && ready) setState((){});
+  }
   @override void dispose(){
-    ctl?.removeListener(_tick);
-    ctl?.dispose();
+    _loadGen++; vpDispose(); _disposeController();
     super.dispose();
   }
   Future<void> togglePlay() async {
     if(failed){ // tap on the failed state retries from scratch
-      ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
+      _streamRetried=false; failed=false; _userPaused=false;
+      _disposeController();
       if(mounted) setState((){});
-      _load();
+      vpSchedule();
       return;
     }
     final c=ctl; if(c==null) return;
-    try { c.value.isPlaying ? await c.pause() : await c.play(); }
-    catch(_){}
+    if(c.value.isPlaying){
+      _userPaused=true;
+      MsAudibleArbiter.release(this);
+      await c.pause();
+    } else {
+      _userPaused=false; _playRequested=true;
+      await _play();
+      return;
+    }
     if(mounted) setState((){});
   }
   Future<void> toggleMute() async {
@@ -533,14 +707,13 @@ class _MsVideoPlayerState extends State<MsVideoPlayer> {
     if(mounted) setState((){});
   }
   Future<void> openFullscreen() async {
-    final c=ctl;
-    final wasPlaying=c?.value.isPlaying ?? false;
-    await c?.pause();
-    if(!mounted) return;
+    // The pushed fullscreen player claims the arbiter and this
+    // surface is covered, so vpEvaluate disposes this controller;
+    // on return it reloads from cache and resumes if it was
+    // playing. No second audible copy ever runs.
     await Navigator.push(context,MaterialPageRoute(
       builder:(_)=>MsFullscreenVideo(url:widget.url)));
-    if(mounted && wasPlaying) await c?.play();
-    if(mounted) setState((){});
+    if(mounted) vpSchedule();
   }
   Widget ctlButton(Widget icon,String tip,VoidCallback onTap)=>IconButton(
     icon:icon,tooltip:tip,onPressed:onTap,
@@ -548,6 +721,7 @@ class _MsVideoPlayerState extends State<MsVideoPlayer> {
     constraints:const BoxConstraints(minWidth:34,minHeight:34),
     padding:EdgeInsets.zero);
   @override Widget build(BuildContext c){
+    vpSchedule();
     if(failed) return AspectRatio(aspectRatio:16/9,
       child:ColoredBox(color:Colors.black,child:GestureDetector(
         onTap:togglePlay,behavior:HitTestBehavior.opaque,

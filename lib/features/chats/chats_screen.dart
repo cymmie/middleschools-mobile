@@ -8,6 +8,11 @@ import 'package:flutter/material.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../../host/media_cache.dart';
+import '../../host/lite_media.dart';
+import '../../host/video_playback.dart';
+import '../../host/stickers.dart';
+export '../../host/stickers.dart';
 import '../../host/crypto_keys.dart';
 import '../../host/offline.dart';
 import '../../host/push_calls.dart';
@@ -43,23 +48,6 @@ import 'package:http/http.dart' as http;
 /// encrypted rows (ciphertext+iv, media with iv) still decrypt with
 /// the archived keys exactly as before; keys are never touched,
 /// rotated or dropped. See docs/plain-chat-protocol.md.
-const stickerEmojiIds=['beaming','birthday-cake','blowing-kiss','books','cat',
-  'clapping','cold','crying','exploding-head','fire','flushed','football',
-  'glowing-star','graduation-cap','grinning','handshake','heart-eyes','hot',
-  'hushed','joy-tears','party-popper','partying','pencil','pleading',
-  'pouting','rainbow','raised-eyebrow','raising-hands','red-heart','rocket',
-  'rofl','sleepy','slight-smile','smiling','sobbing','star-struck',
-  'sunglasses','thinking','thumbs-up','trophy','wink','wow','yum'];
-const stickerCharIds=['baby-chick','bear','bird','butterfly','cat-face',
-  'cow-face','crab','crying-cat','dog','dolphin','dragon','fox','frog',
-  'front-facing-chick','grinning-cat','hatching-chick','hear-no-evil-monkey',
-  'heart-eyes-cat','honeybee','joy-cat','kangaroo','kissing-cat','lion',
-  'octopus','otter','owl','panda','penguin','pouting-cat','rabbit',
-  'rooster-dj-chicken-closest','see-no-evil-monkey','sloth','snail',
-  'speak-no-evil-monkey','turtle','unicorn','weary-cat','whale','wry-cat'];
-bool isStickerId(String id)=>RegExp(r'^[a-z0-9-]+$').hasMatch(id)&&
-  (stickerEmojiIds.contains(id)||stickerCharIds.contains(id));
-String stickerUrl(String id)=>'${ApiClient.base}/stickers/$id.webp';
 /// Quoted message carried inside a reply payload, PWA shape
 /// reply:{name,text}. Rendered by mediaBubble above the bubble.
 typedef ReplyQuote=({String name,String text});
@@ -360,7 +348,7 @@ Future<PickedMedia?> pickChatMedia(BuildContext c) async {
   final picker=ImagePicker();
   final f=choice=='video'
     ? await picker.pickVideo(source:ImageSource.gallery)
-    : await picker.pickImage(source:choice=='camera'?ImageSource.camera:ImageSource.gallery,imageQuality:85);
+    : await picker.pickImage(source:choice=='camera'?ImageSource.camera:ImageSource.gallery,imageQuality:AppSettings.instance.dataSaver?55:72,maxWidth:AppSettings.instance.dataSaver?960:1280,maxHeight:AppSettings.instance.dataSaver?960:1280);
   if(f==null) return null;
   final lower=f.name.toLowerCase();
   return (path:f.path,name:f.name,
@@ -385,17 +373,23 @@ String mediaMarker(Map<String,dynamic> up,PickedMedia m,{String caption=''}){
 /// forwarded, and no iv. Returns the plain payload JSON string.
 Future<String> uploadPlainChatMedia(PickedMedia m,
     {String caption='',ReplyQuote? reply,int forwarded=0}) async {
-  final bytes=await File(m.path).length();
-  if(bytes>5900000)
-    throw Exception('That file is too big to send in chat (about 6MB max).');
   final kind=m.kind=='image'?'image':m.kind=='audio'?'audio'
     :m.kind=='video'?'video':'file';
-  final up=await ApiClient.instance.uploadMedia(m.path,'chat',m.mime);
-  final mediaKey='${up['key'] ?? ''}';
-  var url='${up['url'] ?? ''}';
-  if(url.isEmpty&&mediaKey.isNotEmpty) url='/media/$mediaKey';
+  // Lite: chat videos compress on the phone first (LowQuality
+  // 24fps MP4), exactly like post/story. The old path uploaded
+  // the camera original and rejected anything over about 6MB
+  // before compression ever ran. Non-video files keep the cap.
+  final isVideo=m.mime.startsWith('video');
+  if(!isVideo && await File(m.path).length()>5900000)
+    throw Exception('That file is too big to send in chat (about 6MB max).');
+  final up=await uploadLiteMedia(m.path,'chat',m.mime,poster:false);
+  if(up.sizeBytes>5900000)
+    throw Exception('That video is too big to send in chat (about 6MB max). Try a shorter video.');
+  final mediaKey=up.key;
+  final url=up.url;
   if(url.isEmpty) throw Exception('Upload failed.');
-  return mediaPayload(kind:kind,mediaKey:mediaKey,url:url,mime:m.mime,
+  return mediaPayload(kind:kind,mediaKey:mediaKey,url:url,
+    mime:up.mime.isEmpty?m.mime:up.mime,
     duration:m.duration,name:kind=='file'?m.name:null,
     caption:caption,reply:reply,forwarded:forwarded);
 }
@@ -425,7 +419,7 @@ Future<List<int>?> fetchEncryptedMedia(
       return null;
     }catch(_){ return null; }
   }();
-  if(_mediaBytesCache.length>80) _mediaBytesCache.remove(_mediaBytesCache.keys.first);
+  while(_mediaBytesCache.length>=24) _mediaBytesCache.remove(_mediaBytesCache.keys.first);
   _mediaBytesCache[p.mediaKey]=future;
   // A failed attempt (key not resolved yet) must not poison the
   // cache; the next build with better candidates retries.
@@ -466,12 +460,7 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
       content=Text(p.text,style:const TextStyle(fontSize:56,height:1.1));
       break;
     case 'sticker':
-      final url=stickerUrl(p.stickerId);
-      content=Image.network(url,
-        headers:ApiClient.instance.mediaHeadersFor(url),
-        width:132,height:132,fit:BoxFit.contain,
-        errorBuilder:(_,__,___)=>const SizedBox(width:132,height:132,
-          child:Icon(ExpoIcons.emoji_emotions_outlined,size:44)));
+      content=MsAnimatedSticker(id:p.stickerId,size:132);
       break;
     case 'image':
       // Plain media (no iv) renders straight from its URL; old
@@ -488,8 +477,8 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
       break;
     case 'video':
       content=p.isPlainMedia
-        ? _PlainVideo(payload:p,own:own)
-        : _EncryptedVideo(payload:p,decryptor:decryptor,own:own);
+        ? _ChatVideo(payload:p,own:own)
+        : _ChatVideo(payload:p,own:own,decryptor:decryptor);
       break;
     case 'file':
       content=ListTile(contentPadding:EdgeInsets.zero,dense:true,
@@ -618,9 +607,9 @@ Widget _postPreviewCard(BuildContext c,ChatPayload p,bool own){
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,
         mainAxisSize:MainAxisSize.min,children:[
         if(thumbUrl.isNotEmpty)
-          Image.network(thumbUrl,
+          Image.network(msImageVariantUrl(thumbUrl,width:540,dataSaver:AppSettings.instance.dataSaver),
             headers:ApiClient.instance.mediaHeadersFor(thumbUrl),
-            width:232,height:140,fit:BoxFit.cover,
+            width:232,height:140,fit:BoxFit.cover,cacheWidth:696,
             errorBuilder:(_,__,___)=>const SizedBox(width:232,height:140,
               child:Icon(ExpoIcons.broken_image_outlined,size:34)))
         else if(isVideo)
@@ -661,7 +650,7 @@ Widget _legacyMediaBubble(BuildContext c,ChatPayload p,bool own){
       InkWell(onTap:()=>showMsImageViewer(c,url),
         borderRadius:BorderRadius.circular(12),
         child:ClipRRect(borderRadius:BorderRadius.circular(12),
-          child:Image.network(url,headers:ApiClient.instance.mediaHeadersFor(url),width:232,height:190,fit:BoxFit.cover,
+          child:Image.network(msImageVariantUrl(url,width:540,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(url),width:232,height:190,fit:BoxFit.cover,cacheWidth:696,
             errorBuilder:(_,__,___)=>const SizedBox(width:232,height:190,
               child:Icon(ExpoIcons.broken_image_outlined,size:34))))),
       if(p.caption.isNotEmpty) Padding(
@@ -671,11 +660,20 @@ Widget _legacyMediaBubble(BuildContext c,ChatPayload p,bool own){
     ]);
   }
   if(p.legacyKind=='audio'&&url.isNotEmpty) return VoiceBubble(url:url,own:own);
+  if(p.legacyKind=='video'&&url.isNotEmpty){
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      _ChatVideo(payload:p,own:own),
+      if(p.caption.isNotEmpty) Padding(
+        padding:const EdgeInsets.fromLTRB(5,7,5,2),
+        child:Text(p.caption,style:TextStyle(
+          color:fg,fontSize:14,height:1.35,fontWeight:FontWeight.w600))),
+    ]);
+  }
   return ListTile(contentPadding:EdgeInsets.zero,dense:true,
-    leading:Icon(p.legacyKind=='video'?ExpoIcons.play_circle_outline:ExpoIcons.insert_drive_file_outlined,
+    leading:Icon(ExpoIcons.insert_drive_file_outlined,
       color:fg,size:28),
-    title:Text(p.legacyKind=='video'?'Video':'File',style:TextStyle(color:fg)),
-    subtitle:Text(p.legacyKind=='video'?'Video - tap to play':'File - tap to open',
+    title:Text('File',style:TextStyle(color:fg)),
+    subtitle:Text('File - tap to open',
       style:TextStyle(color:own?Colors.white60:MsColors.muted)),
     onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication));
 }
@@ -685,43 +683,205 @@ Widget _plainImage(BuildContext c,ChatPayload p,bool own){
     onTap:()=>showMsImageViewer(c,url),
     borderRadius:BorderRadius.circular(12),
     child:ClipRRect(borderRadius:BorderRadius.circular(12),
-      child:Image.network(url,
+      child:Image.network(msImageVariantUrl(url,width:540,dataSaver:AppSettings.instance.dataSaver),
         headers:ApiClient.instance.mediaHeadersFor(url),
-        width:232,height:190,fit:BoxFit.cover,
+        width:232,height:190,fit:BoxFit.cover,cacheWidth:696,
         errorBuilder:(_,__,___)=>SizedBox(width:232,height:190,
           child:Icon(ExpoIcons.broken_image_outlined,size:34,
             color:own?Colors.white60:MsColors.muted)))));
 }
-/// Plain (non-encrypted) chat video: streams from its media URL.
-class _PlainVideo extends StatefulWidget {
+/// Chat video bubble (plain, legacy and old encrypted alike):
+/// autoplays UNMUTED with no tap while properly in view, one
+/// audible video at a time app-wide, pauses when partly
+/// scrolled away and disposes its controller when fully
+/// offscreen, covered or backgrounded. Plain/legacy clips
+/// download once into the disk cache; encrypted clips decrypt
+/// from the archived keys exactly as before. It never leaves
+/// the app to a browser and never downloads while offscreen
+/// in the chat history.
+class _ChatVideo extends StatefulWidget {
   final ChatPayload payload; final bool own;
-  const _PlainVideo({required this.payload,required this.own});
-  @override State<_PlainVideo> createState()=>_PlainVideoState();
+  final ChatMediaDecryptor? decryptor;
+  const _ChatVideo({required this.payload,required this.own,
+    this.decryptor});
+  @override State<_ChatVideo> createState()=>_ChatVideoState();
 }
-class _PlainVideoState extends State<_PlainVideo> {
-  VideoPlayerController? controller; bool failed=false;
-  @override void initState(){ super.initState(); _resolve(); }
-  Future<void> _resolve() async {
-    final url=ApiClient.instance.mediaUrl(widget.payload.mediaUrl);
-    final ctl=VideoPlayerController.networkUrl(Uri.parse(url),
-      httpHeaders:ApiClient.instance.mediaHeadersFor(url)??{});
-    try{
-      await ctl.initialize();
-      if(!mounted){ await ctl.dispose(); return; }
-      setState(()=>controller=ctl);
-    }catch(_){ await ctl.dispose(); if(mounted) setState(()=>failed=true); }
+class _ChatVideoState extends State<_ChatVideo>
+    with WidgetsBindingObserver, MsVideoVisibility {
+  VideoPlayerController? controller; bool ready=false;
+  bool failed=false; bool userPaused=false; bool _wasEligible=false;
+  bool _loading=false; bool _streamRetried=false; int _loadGen=0;
+  bool _playRequested=false;
+  bool get _encrypted => widget.decryptor!=null;
+  String get _url => ApiClient.instance.mediaUrl(
+      widget.payload.legacyUrl.isNotEmpty
+          ? widget.payload.legacyUrl
+          : widget.payload.mediaUrl);
+  @override void initState(){ super.initState(); vpInit(); }
+  @override void didChangeDependencies(){
+    super.didChangeDependencies(); vpDeps();
   }
-  @override void dispose(){ controller?.dispose(); super.dispose(); }
+  @override void dispose(){
+    _loadGen++; vpDispose(); _disposeController(); super.dispose();
+  }
+  void _disposeController(){
+    MsAudibleArbiter.release(this);
+    controller?.removeListener(_tick);
+    controller?.dispose(); controller=null; ready=false;
+  }
+  void _tick(){
+    final c=controller;
+    if(c!=null && c.value.isPlaying) _playRequested=false;
+    if(c!=null && c.value.hasError && !failed && mounted){
+      if(!_encrypted && !_streamRetried){
+        _streamRetried=true; _disposeController();
+        MsMediaCache.evict(_url);
+        setState((){});
+        vpSchedule();
+      } else {
+        setState(()=>failed=true);
+      }
+      return;
+    }
+    if(mounted && ready) setState((){});
+  }
+  bool get _eligible => vpSurfaceVisible &&
+      shouldAutoplayVideo(vpFraction,vpViewportFraction);
+  @override void vpEvaluate(){
+    if(!mounted) return;
+    if(vpFraction==0 || !vpSurfaceVisible){
+      _wasEligible=false;
+      if(controller!=null){ _disposeController(); setState((){}); }
+      return;
+    }
+    final eligible=_eligible;
+    if(eligible && !_wasEligible){ userPaused=false; _playRequested=false; }
+    _wasEligible=eligible;
+    if(!eligible){
+      if(controller!=null && controller!.value.isPlaying){
+        MsAudibleArbiter.release(this);
+        controller!.pause();
+        if(mounted && ready) setState((){});
+      }
+      return;
+    }
+    if(failed) return;
+    if(controller==null && !_loading) _load();
+    else if(ready && controller!=null &&
+        !controller!.value.isPlaying && !userPaused &&
+        !_playRequested) {
+      _playRequested=true;
+      _play();
+    }
+  }
+  Future<void> _play() async {
+    final c=controller; if(c==null) return;
+    MsAudibleArbiter.claim(this,(){
+      userPaused=true; controller?.pause();
+      if(mounted && ready) setState((){});
+    });
+    try {
+      await c.setVolume(1);
+      await c.play();
+    } catch(_){}
+    if(mounted) setState((){});
+  }
+  Future<void> _load() async {
+    _loading=true;
+    final gen=++_loadGen;
+    VideoPlayerController c;
+    if(_encrypted){
+      final bytes=await widget.decryptor!(widget.payload);
+      if(!mounted || gen!=_loadGen){ _loading=false; return; }
+      if(bytes==null){
+        _loading=false;
+        if(mounted) setState(()=>failed=true);
+        return;
+      }
+      final f=await _writeTempMedia(widget.payload,bytes,'mp4');
+      if(!mounted || gen!=_loadGen){ _loading=false; return; }
+      if(!_eligible){ _loading=false; return; }
+      c=VideoPlayerController.file(f);
+    } else {
+      final url=_url;
+      // Lite stream-first like PostVideo: Range-play at once,
+      // never download the whole clip before the first frame.
+      // Only an already-cached clip plays from file.
+      final file=_streamRetried
+          ? null
+          : await MsMediaCache.videoFile(url,cachedOnly:true);
+      if(!mounted || gen!=_loadGen){ _loading=false; return; }
+      if(!_eligible){ _loading=false; return; }
+      c=file!=null
+          ? VideoPlayerController.file(file)
+          : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+              httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
+    }
+    controller=c;
+    c.addListener(_tick);
+    try {
+      await c.initialize().timeout(const Duration(seconds:90));
+    } catch(_){
+      _loading=false;
+      if(!mounted || controller!=c) return;
+      _disposeController();
+      if(!_encrypted && !_streamRetried){
+        _streamRetried=true;
+        await MsMediaCache.evict(_url);
+        if(mounted) setState((){});
+        vpSchedule();
+      } else if(mounted) {
+        setState(()=>failed=true);
+      }
+      return;
+    }
+    _loading=false;
+    if(!mounted || controller!=c) return;
+    try {
+      await c.setLooping(true);
+      await c.setVolume(1);
+    } catch(_){}
+    if(mounted) setState(()=>ready=true);
+    vpSchedule();
+  }
+  Future<void> _toggle() async {
+    if(failed){
+      _streamRetried=false; failed=false; userPaused=false;
+      _disposeController();
+      if(mounted) setState((){});
+      vpSchedule();
+      return;
+    }
+    final c=controller; if(c==null) return;
+    if(c.value.isPlaying){
+      userPaused=true;
+      MsAudibleArbiter.release(this);
+      await c.pause();
+      if(mounted) setState((){});
+    } else {
+      userPaused=false; _playRequested=true;
+      await _play();
+    }
+  }
   @override Widget build(BuildContext c){
+    vpSchedule();
     final ctl=controller;
-    if(ctl==null)
-      return SizedBox(width:232,height:160,child:Center(child:Icon(
-        failed?ExpoIcons.broken_image_outlined:ExpoIcons.play_circle_outline,
-        size:38,color:widget.own?Colors.white60:MsColors.muted)));
+    if(!ready || ctl==null)
+      return SizedBox(width:232,height:160,child:Center(child:
+        failed
+          ? InkWell(onTap:_toggle,child:Column(
+              mainAxisSize:MainAxisSize.min,children:[
+              Icon(ExpoIcons.videocam_off_rounded,size:38,
+                color:widget.own?Colors.white60:MsColors.muted),
+              const SizedBox(height:6),
+              Text('Tap to retry',style:TextStyle(
+                color:widget.own?Colors.white60:MsColors.muted,
+                fontSize:12,fontWeight:FontWeight.w700))]))
+          : const CircularProgressIndicator(color:MsColors.yellow)));
     final size=ctl.value.size;
     final ratio=size.height==0?16/9:size.width/size.height;
     return InkWell(
-      onTap:()=>setState(()=>ctl.value.isPlaying?ctl.pause():ctl.play()),
+      onTap:_toggle,
       borderRadius:BorderRadius.circular(12),
       child:ClipRRect(borderRadius:BorderRadius.circular(12),
         child:SizedBox(width:232,height:232/ratio,child:Stack(
@@ -749,10 +909,10 @@ class _EncryptedImage extends StatelessWidget {
       return InkWell(
         onTap:()=>showDialog<void>(context:c,builder:(d)=>Dialog(
           backgroundColor:Colors.black,insetPadding:const EdgeInsets.all(10),
-          child:InteractiveViewer(child:Image.memory(Uint8List.fromList(data),fit:BoxFit.contain)))),
+          child:InteractiveViewer(child:Image.memory(Uint8List.fromList(data),fit:BoxFit.contain,cacheWidth:1080)))),
         borderRadius:BorderRadius.circular(12),
         child:ClipRRect(borderRadius:BorderRadius.circular(12),
-          child:Image.memory(Uint8List.fromList(data),width:232,height:190,fit:BoxFit.cover,
+          child:Image.memory(Uint8List.fromList(data),width:232,height:190,fit:BoxFit.cover,cacheWidth:696,
             errorBuilder:(_,__,___)=>const SizedBox(width:232,height:190,
               child:Icon(ExpoIcons.broken_image_outlined,size:34)))));
     });
@@ -775,48 +935,6 @@ class _EncryptedVoiceState extends State<_EncryptedVoice> {
     own:widget.own,filePath:filePath,
     duration:widget.payload.duration,peaks:widget.payload.peaks,
     unavailable:failed);
-}
-class _EncryptedVideo extends StatefulWidget {
-  final ChatPayload payload; final ChatMediaDecryptor? decryptor; final bool own;
-  const _EncryptedVideo({required this.payload,required this.decryptor,required this.own});
-  @override State<_EncryptedVideo> createState()=>_EncryptedVideoState();
-}
-class _EncryptedVideoState extends State<_EncryptedVideo> {
-  VideoPlayerController? controller; bool failed=false;
-  @override void initState(){ super.initState(); _resolve(); }
-  Future<void> _resolve() async {
-    final bytes=widget.decryptor==null?null:await widget.decryptor!(widget.payload);
-    if(bytes==null){ if(mounted) setState(()=>failed=true); return; }
-    final f=await _writeTempMedia(widget.payload,bytes,'mp4');
-    final ctl=VideoPlayerController.file(f);
-    try{
-      await ctl.initialize();
-      if(!mounted){ await ctl.dispose(); return; }
-      setState(()=>controller=ctl);
-    }catch(_){ await ctl.dispose(); if(mounted) setState(()=>failed=true); }
-  }
-  @override void dispose(){ controller?.dispose(); super.dispose(); }
-  @override Widget build(BuildContext c){
-    final ctl=controller;
-    if(ctl==null)
-      return SizedBox(width:232,height:160,child:Center(child:Icon(
-        failed?ExpoIcons.broken_image_outlined:ExpoIcons.play_circle_outline,
-        size:38,color:widget.own?Colors.white60:MsColors.muted)));
-    final size=ctl.value.size;
-    final ratio=size.height==0?16/9:size.width/size.height;
-    return InkWell(
-      onTap:()=>setState(()=>ctl.value.isPlaying?ctl.pause():ctl.play()),
-      borderRadius:BorderRadius.circular(12),
-      child:ClipRRect(borderRadius:BorderRadius.circular(12),
-        child:SizedBox(width:232,height:232/ratio,child:Stack(
-          alignment:Alignment.center,children:[
-          VideoPlayer(ctl),
-          if(!ctl.value.isPlaying) Container(width:48,height:48,
-            decoration:const BoxDecoration(color:Color(0x99000000),
-              shape:BoxShape.circle),
-            child:const Icon(ExpoIcons.play_arrow,color:Colors.white,size:28)),
-        ]))));
-  }
 }
 Widget attachButton(BuildContext c,Future<void> Function() onTap)=>IconButton(
   icon:const Icon(ExpoIcons.add,size:23),tooltip:'Attach picture, video or file',
@@ -859,7 +977,7 @@ void premiumStickerSheet(BuildContext c,Future<void> Function(String) onSticker)
             crossAxisCount:5,mainAxisSpacing:8,crossAxisSpacing:8),
           itemCount:ids.length,
           itemBuilder:(_,i){
-            final id=ids[i]; final url=stickerUrl(id);
+            final id=ids[i];
             return InkWell(
               onTap:(){
                 Navigator.pop(sheet);
@@ -874,11 +992,7 @@ void premiumStickerSheet(BuildContext c,Future<void> Function(String) onSticker)
                   borderRadius:BorderRadius.circular(16),
                   border:Border.all(color:MsColors.line))),
                 Padding(padding:const EdgeInsets.all(6),
-                  child:Image.network(url,
-                    headers:ApiClient.instance.mediaHeadersFor(url),
-                    fit:BoxFit.contain,
-                    errorBuilder:(_,__,___)=>const Icon(
-                      ExpoIcons.emoji_emotions_outlined,size:26))),
+                  child:MsAnimatedSticker(id:id,size:64)),
                 if(!premium) const Icon(ExpoIcons.lock,size:18),
               ]));
           })),
@@ -1890,7 +2004,10 @@ class _DmScreenState extends State<DmScreen> {
     // Foreground-only silent sync so typing/replies enter without
     // refresh; FCM wakes it instantly, nothing polls in background.
     _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
-      if(mounted) load(silent:true);
+      if(mounted &&
+          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
+        load(silent:true);
+      }
     });
     await load(silent:true);
   }
@@ -2216,14 +2333,16 @@ class _DmScreenState extends State<DmScreen> {
               constraints:const BoxConstraints(minWidth:36,minHeight:36),
               padding:EdgeInsets.zero,
               onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
-                peerName:widget.name,peerId:widget.userId,kind:'voice')))),
+                peerName:widget.name,peerId:widget.userId,
+                peerAvatar:widget.avatar,kind:'voice')))),
             const SizedBox(width:4),
             IconButton(icon:const Icon(ExpoIcons.videocam_outlined,size:21),
               visualDensity:VisualDensity.compact,
               constraints:const BoxConstraints(minWidth:36,minHeight:36),
               padding:EdgeInsets.zero,
               onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
-                peerName:widget.name,peerId:widget.userId,kind:'video')))),
+                peerName:widget.name,peerId:widget.userId,
+                peerAvatar:widget.avatar,kind:'video')))),
             const SizedBox(width:8),
           ])),
         ]))))),
@@ -2367,7 +2486,10 @@ class _GroupScreenState extends State<GroupScreen> {
     }
     _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
     _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
-      if(mounted) load(silent:true);
+      if(mounted &&
+          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
+        load(silent:true);
+      }
     });
     await load(silent:true);
   }
@@ -2874,14 +2996,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
         await saveCache();
         await askAssistant(caption);
       } else {
-        final up=await ApiClient.instance.uploadMedia(
-          picked.path,'assistant',picked.mime);
+        final lite=await uploadLiteMedia(
+          picked.path,'assistant',picked.mime,poster:false);
+        final up={'key':lite.key,'url':lite.url};
         final marker=mediaMarker(up,picked,caption:caption);
         setState(()=>msgs.add({'text':marker,'own':true,
           'at':DateTime.now().millisecondsSinceEpoch}));
         scroll.jumpToBottom();
         await saveCache();
-        final url=ApiClient.instance.mediaUrl(up['url'] ?? up['key']);
+        final url=ApiClient.instance.mediaUrl(lite.url);
         await askAssistant(
           caption.isEmpty
             ? 'Please solve the assignment in the picture step by step.'

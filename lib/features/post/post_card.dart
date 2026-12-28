@@ -8,6 +8,12 @@ import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../../host/media_cache.dart';
+import '../../host/video_playback.dart';
+import '../../host/stickers.dart';
+export '../../host/video_playback.dart' show visibleFractionOf,
+    viewportFractionOf, shouldAutoplayVideo, videoAutoplayAllowed,
+    kVideoAutoplayVisibility, kVideoAutoplayViewportShare;
 import '../menu/menu_screens.dart';
 import '../profile/profile_screen.dart';
 
@@ -20,45 +26,6 @@ import '../profile/profile_screen.dart';
 /// image rounded 16, then the action row. Home/Post use icon +
 /// count with a bookmark on the right; School/Class use the divided
 /// Like / Comment / Share labelled row from their approved screens.
-
-/// Fraction of [rect] (global coordinates) inside [viewport].
-/// Pure so the 60 percent autoplay rule is unit-testable.
-double visibleFractionOf(Rect rect, Rect viewport) {
-  if (rect.width <= 0 || rect.height <= 0) return 0;
-  final inter = rect.intersect(viewport);
-  if (inter.width <= 0 || inter.height <= 0) return 0;
-  return (inter.width * inter.height) / (rect.width * rect.height);
-}
-
-/// Feed video autoplays (unmuted) only at 60 percent visible.
-/// A tall portrait video can be taller than the viewport, so 60
-/// percent of ITSELF is unreachable and it would never autoplay
-/// (profile Mood video): covering at least half the viewport also
-/// counts as properly in view.
-const double kVideoAutoplayVisibility = 0.6;
-const double kVideoAutoplayViewportShare = 0.5;
-bool shouldAutoplayVideo(double fraction,
-        [double viewportFraction = 0]) =>
-    fraction >= kVideoAutoplayVisibility ||
-    viewportFraction >= kVideoAutoplayViewportShare;
-/// Lite rule (Zenas 2026-12-28, old Mercy video black
-/// "Tap to retry" at 181KB/s): a legacy video uploaded before
-/// Lite compression has no poster and is uncompressed, so it
-/// must never auto-download on scroll - that burned student
-/// data and timed out into the black retry state. Legacy and
-/// Data-Saver videos load only on an explicit tap. New Lite
-/// videos (poster present) keep unmuted autoplay at 60 percent.
-bool videoAutoplayAllowed({required String posterUrl,
-        required bool dataSaver}) =>
-    posterUrl.isNotEmpty && !dataSaver;
-/// Fraction of the VIEWPORT covered by [rect] (global coordinates).
-double viewportFractionOf(Rect rect, Rect viewport) {
-  if (viewport.width <= 0 || viewport.height <= 0) return 0;
-  final inter = rect.intersect(viewport);
-  if (inter.width <= 0 || inter.height <= 0) return 0;
-  return (inter.width * inter.height) /
-      (viewport.width * viewport.height);
-}
 
 /// Exact three-dot post options. Own post: Promote, Edit, Share,
 /// Save, Pin, Delete. Another student's post: Share, Save, Report.
@@ -529,12 +496,10 @@ class _PostCardState extends State<PostCard> {
                     // opens the fullscreen viewer; video autoplays
                     // with sound at its own aspect ratio.
                     isVideoMediaUrl(image)
-                      ? PostVideo(url:image,posterUrl:'${p['poster'] ?? ''}',
-                          tabIndex:widget.scope=='school'?1
-                            :widget.scope=='class'?2:0)
+                      ? PostVideo(url:image,posterUrl:'${p['poster'] ?? ''}')
                       : InkWell(
                           onTap:()=>showMsImageViewer(c,image,title:'Post picture'),
-                          child:Image.network(image,
+                          child:Image.network(msImageVariantUrl(image,width:720,dataSaver:AppSettings.instance.dataSaver),
                             headers:ApiClient.instance.mediaHeadersFor(image),
                             fit:BoxFit.contain,width:double.infinity,cacheWidth:720,
                             loadingBuilder:(_,child,progress)=>progress==null
@@ -719,7 +684,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
   Future<void> sendSticker(String sticker) async {
     try{
       await ApiClient.instance.postJson('/api/posts/${widget.postId}/comments',
-        {'text':'MS_STICKER:$sticker'});
+        {'text':commentStickerText(sticker)});
       await load();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
@@ -783,49 +748,84 @@ class _CommentsScreenState extends State<CommentsScreen> {
   }
   void emojiSheet(){
     const emojis=['😀','😂','🥰','😍','🤔','👍','👏','🙏','🔥','⭐','❤️','🎉','📚','✏️','🏆','💡'];
-    const stickers=['⭐','🏆','🎓','📚','🔥','❤️','👍','🎉','💯','🌟'];
+    var tab=0;
     showModalBottomSheet(context:context,showDragHandle:true,
-      builder:(sheet)=>SafeArea(child:Padding(
-        padding:const EdgeInsets.fromLTRB(14,2,14,16),
-        child:Column(mainAxisSize:MainAxisSize.min,
-          crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Emoji',style:TextStyle(fontSize:15,fontWeight:FontWeight.w900)),
-          const SizedBox(height:8),
-          Wrap(spacing:6,runSpacing:6,children:[
-            for(final e in emojis) InkWell(
-              onTap:(){ setState(()=>ctl.text='${ctl.text}$e'); Navigator.pop(sheet); },
-              child:Padding(padding:const EdgeInsets.all(6),
-                child:Text(e,style:const TextStyle(fontSize:26)))),
-          ]),
-          const SizedBox(height:14),
-          Row(children:[
-            const Text('Premium stickers',
-              style:TextStyle(fontSize:15,fontWeight:FontWeight.w900)),
-            const SizedBox(width:8),
-            Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
-              decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(10)),
-              child:const Text('PREMIUM',style:TextStyle(fontSize:11,fontWeight:FontWeight.w900))),
-          ]),
-          const SizedBox(height:10),
-          if(ApiClient.instance.isPremium)
-            Wrap(spacing:8,runSpacing:8,children:[
-              for(final st in stickers) InkWell(
-                onTap:(){ Navigator.pop(sheet); sendSticker(st); },
-                child:Container(width:54,height:54,alignment:Alignment.center,
-                  decoration:BoxDecoration(color:const Color(0xFFFFF6D6),
-                    borderRadius:BorderRadius.circular(16),
-                    border:Border.all(color:MsColors.line)),
-                  child:Text(st,style:const TextStyle(fontSize:32)))),
-            ])
-          else
-            FilledButton(
-              style:FilledButton.styleFrom(backgroundColor:MsColors.black,
-                foregroundColor:MsColors.yellow),
-              onPressed:(){ Navigator.pop(sheet);
-                Navigator.push(context,MaterialPageRoute(
-                  builder:(_)=>const PremiumScreen())); },
-              child:const Text('Get Premium for stickers - ₦1,000 / 30 days')),
-        ]))));
+      builder:(sheet)=>StatefulBuilder(builder:(sheet,setSheet){
+        final premium=ApiClient.instance.isPremium;
+        final ids=tab==0?stickerEmojiIds:stickerCharIds;
+        Widget tabButton(String label,int value)=>InkWell(
+          onTap:()=>setSheet(()=>tab=value),
+          borderRadius:BorderRadius.circular(999),
+          child:Container(padding:const EdgeInsets.symmetric(horizontal:14,vertical:6),
+            decoration:BoxDecoration(
+              color:tab==value?MsColors.black:const Color(0xFFF0EBDD),
+              borderRadius:BorderRadius.circular(999)),
+            child:Text(label,style:TextStyle(fontWeight:FontWeight.w900,fontSize:12.5,
+              color:tab==value?Colors.white:MsColors.black))));
+        return SafeArea(child:Padding(
+          padding:const EdgeInsets.fromLTRB(14,2,14,16),
+          child:Column(mainAxisSize:MainAxisSize.min,
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Emoji',style:TextStyle(fontSize:15,fontWeight:FontWeight.w900)),
+            const SizedBox(height:8),
+            Wrap(spacing:6,runSpacing:6,children:[
+              for(final e in emojis) InkWell(
+                onTap:(){ setState(()=>ctl.text='${ctl.text}$e'); Navigator.pop(sheet); },
+                child:Padding(padding:const EdgeInsets.all(6),
+                  child:Text(e,style:const TextStyle(fontSize:26)))),
+            ]),
+            const SizedBox(height:14),
+            Row(children:[
+              const Text('Premium stickers',
+                style:TextStyle(fontSize:15,fontWeight:FontWeight.w900)),
+              const SizedBox(width:8),
+              Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
+                decoration:BoxDecoration(color:MsColors.yellow,borderRadius:BorderRadius.circular(10)),
+                child:const Text('PREMIUM',style:TextStyle(fontSize:11,fontWeight:FontWeight.w900))),
+              const Spacer(),tabButton('Emoji',0),const SizedBox(width:6),
+              tabButton('Characters',1),
+            ]),
+            const SizedBox(height:10),
+            // Real animated WebP stickers, same catalog as chat
+            // and the PWA. The old sheet sent plain emoji
+            // characters, so nothing animated ever showed.
+            SizedBox(height:220,child:GridView.builder(
+              gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount:5,mainAxisSpacing:8,crossAxisSpacing:8),
+              itemCount:ids.length,
+              itemBuilder:(_,i){
+                final id=ids[i];
+                return InkWell(
+                  key:ValueKey('comment-sticker-$id'),
+                  onTap:(){
+                    Navigator.pop(sheet);
+                    if(premium){ sendSticker(id); }
+                    else Navigator.push(context,MaterialPageRoute(
+                      builder:(_)=>const PremiumScreen()));
+                  },
+                  borderRadius:BorderRadius.circular(16),
+                  child:Stack(alignment:Alignment.center,children:[
+                    Container(decoration:BoxDecoration(
+                      color:const Color(0xFFFFF6D6),
+                      borderRadius:BorderRadius.circular(16),
+                      border:Border.all(color:MsColors.line))),
+                    Padding(padding:const EdgeInsets.all(6),
+                      child:MsAnimatedSticker(id:id,size:64)),
+                    if(!premium) const Icon(ExpoIcons.lock,size:18),
+                  ]));
+              })),
+            if(!premium) ...[
+              const SizedBox(height:10),
+              FilledButton(
+                style:FilledButton.styleFrom(backgroundColor:MsColors.black,
+                  foregroundColor:MsColors.yellow),
+                onPressed:(){Navigator.pop(sheet);
+                  Navigator.push(context,MaterialPageRoute(
+                    builder:(_)=>const PremiumScreen()));},
+                child:const Text('Get Premium for stickers - ₦1,000 / 30 days')),
+            ],
+          ])));
+      }));
   }
   @override Widget build(BuildContext c){
     final p=widget.post??{};
@@ -906,7 +906,10 @@ class _CommentsScreenState extends State<CommentsScreen> {
                             fontWeight:FontWeight.w600)),
                       ]),
                       const SizedBox(height:2),
-                      if('${m['text'] ?? ''}'.startsWith('MS_STICKER:'))
+                      if(commentStickerId('${m['text'] ?? ''}')!=null)
+                        MsAnimatedSticker(
+                          id:commentStickerId('${m['text'] ?? ''}')!,size:96)
+                      else if('${m['text'] ?? ''}'.startsWith('MS_STICKER:'))
                         Text('${m['text']}'.substring(11),
                           style:const TextStyle(fontSize:44))
                       else
@@ -1052,205 +1055,186 @@ class _PollVoteState extends State<PollVote> {
   }
 }
 
-/// Post video inline. Autoplays UNMUTED only while at least 60
-/// percent of the video is visible in the scroll viewport, pauses
-/// when scrolled past, when the app is minimised, locked or
-/// backgrounded (WidgetsBindingObserver lifecycle), and only one
-/// feed video plays at a time (starting one pauses the rest).
-/// A manual pause is respected until the video leaves and
-/// re-enters at 60 percent; a manual mute is respected across
-/// autoplay. No crop: aspect ratio comes from the video itself.
-/// /media needs the session cookie header or it 401s blank.
+/// Post video inline. EVERY video autoplays UNMUTED with no tap
+/// while at least 60 percent of it is visible in the scroll
+/// viewport (or it covers half the viewport), legacy no-poster
+/// and Data Saver included: there is no tap-to-play gate. Lite
+/// comes from loading only when properly in view, one audible
+/// video at a time app-wide (MsAudibleArbiter), disposing the
+/// controller when fully offscreen, on a hidden shell tab,
+/// covered by a pushed screen, or when the app is minimised,
+/// locked or backgrounded, and downloading the clip once into
+/// the disk cache so re-scrolls cost zero data. A manual pause
+/// is respected until the video leaves and re-enters at 60
+/// percent; a manual mute is respected across autoplay. No
+/// crop: aspect ratio comes from the video itself. /media needs
+/// the session cookie header or it 401s black.
 class PostVideo extends StatefulWidget {
   final String url; final String posterUrl;
-  /// Shell tab this video lives on (Home 0, School 1, Class 2),
-  /// so switching tabs pauses it even though IndexedStack keeps
-  /// the page built. Null when pushed over the shell.
-  final int? tabIndex;
-  const PostVideo({super.key, required this.url, this.posterUrl='', this.tabIndex});
+  const PostVideo({super.key, required this.url, this.posterUrl=''});
   @override State<PostVideo> createState()=>_PostVideoState();
 }
 class _PostVideoState extends State<PostVideo>
-    with WidgetsBindingObserver {
-  /// The one feed video currently allowed to play.
-  static _PostVideoState? _active;
+    with WidgetsBindingObserver, MsVideoVisibility {
   VideoPlayerController? ctl; bool ready=false; bool failed=false;
   bool muted=false; bool userPaused=false; bool _wasEligible=false;
-  bool _tapLoaded=false;
-  bool _appResumed=true; double? scrubbing;
-  ScrollPosition? _scrollPos;
-  Animation<double>? _coveredAnim;
+  bool _loading=false; bool _streamRetried=false; int _loadGen=0;
+  bool _playRequested=false; double? scrubbing;
 
-  @override void initState(){
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    shellTab.addListener(_evaluate);
-    WidgetsBinding.instance.addPostFrameCallback((_)=>_evaluate());
-  }
+  @override void initState(){ super.initState(); vpInit(); }
   @override void didChangeDependencies(){
-    super.didChangeDependencies();
-    // Pause when another screen is pushed over this one.
-    final covered=ModalRoute.of(context)?.secondaryAnimation;
-    if(covered!=_coveredAnim){
-      _coveredAnim?.removeStatusListener(_onCovered);
-      _coveredAnim=covered;
-      _coveredAnim?.addStatusListener(_onCovered);
-    }
-    final pos=Scrollable.maybeOf(context)?.position;
-    if(pos!=_scrollPos){
-      _scrollPos?.removeListener(_evaluate);
-      _scrollPos=pos;
-      _scrollPos?.addListener(_evaluate);
+    super.didChangeDependencies(); vpDeps();
+  }
+  @override void didUpdateWidget(PostVideo old){
+    super.didUpdateWidget(old);
+    if(old.url!=widget.url){
+      _loadGen++; _streamRetried=false; failed=false;
+      userPaused=false; _wasEligible=false;
+      _disposeController(); vpSchedule();
     }
   }
-  void _onCovered(AnimationStatus status){ _evaluate(); }
   @override void dispose(){
-    WidgetsBinding.instance.removeObserver(this);
-    shellTab.removeListener(_evaluate);
-    _coveredAnim?.removeStatusListener(_onCovered);
-    _scrollPos?.removeListener(_evaluate);
-    if(_active==this) _active=null;
-    ctl?.removeListener(_tick);
-    ctl?.dispose();
-    super.dispose();
+    _loadGen++; vpDispose(); _disposeController(); super.dispose();
   }
-  @override void didChangeAppLifecycleState(AppLifecycleState state){
-    // Minimise, lock screen and background all pause; returning
-    // re-evaluates visibility before anything plays again.
-    _appResumed=state==AppLifecycleState.resumed;
-    if(!_appResumed){ _pause(); }
-    else { _wasEligible=false; _evaluate(); }
+  void _disposeController(){
+    MsAudibleArbiter.release(this);
+    ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
+    ready=false;
   }
-  @override void didChangeMetrics(){ _evaluate(); }
-
-  void _tick(){ final c=ctl; if(c!=null && c.value.hasError && !failed && mounted){ setState(()=>failed=true); return; } if(mounted && ready) setState((){}); }
-
-  Rect? _viewportRect(){
-    // Nearest scroll viewport, so app bar / bottom nav areas do
-    // not count as visible. Falls back to the whole screen.
-    final scrollable=Scrollable.maybeOf(context);
-    final ro=scrollable?.context.findRenderObject();
-    if(ro is RenderBox && ro.hasSize){
-      return ro.localToGlobal(Offset.zero) & ro.size;
-    }
-    final size=MediaQuery.maybeSizeOf(context);
-    return size==null ? null : Offset.zero & size;
-  }
-  Rect? _ownRect(){
-    final ro=context.findRenderObject();
-    if(ro is! RenderBox || !ro.hasSize) return null;
-    return ro.localToGlobal(Offset.zero) & ro.size;
-  }
-  double _visibleFraction(){
-    final rect=_ownRect(); final viewport=_viewportRect();
-    if(rect==null || viewport==null) return 0;
-    return visibleFractionOf(rect, viewport);
-  }
-  double _viewportFraction(){
-    final rect=_ownRect(); final viewport=_viewportRect();
-    if(rect==null || viewport==null) return 0;
-    return viewportFractionOf(rect, viewport);
-  }
-
-  void _ensureController({bool retry=false}){
-    if(ctl!=null && !retry) return;
-    if(retry){
-      ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
-      ready=false; failed=false;
-    }
-    final c=VideoPlayerController.networkUrl(Uri.parse(widget.url),
-      httpHeaders:ApiClient.instance.mediaHeadersFor(widget.url) ?? {});
-    ctl=c;
-    c.addListener(_tick);
-    c.initialize().timeout(const Duration(seconds:90)).then((_) async {
-      if(!mounted || ctl!=c) return;
-      try {
-        await c.setLooping(true);
-        await c.setVolume(muted?0:1);
-      } catch(_){}
-      if(mounted && ctl==c) setState(()=>ready=true);
-      _evaluate();
-    }).catchError((_){
-      if(mounted && ctl==c) setState(()=>failed=true);
-    });
-  }
-
-  void _pause(){
+  void _tick(){
     final c=ctl;
-    if(c!=null && c.value.isPlaying) c.pause();
-    if(_active==this) _active=null;
+    if(c!=null && c.value.isPlaying) _playRequested=false;
+    if(c!=null && c.value.hasError && !failed && mounted){
+      // Prepared then errored: one automatic retry the other
+      // way (cached file -> evict + Range stream) before any
+      // failed state is shown. No tap is ever needed to start.
+      if(!_streamRetried){
+        _streamRetried=true; _disposeController();
+        MsMediaCache.evict(widget.url);
+        setState((){});
+        vpSchedule();
+      } else {
+        setState(()=>failed=true);
+      }
+      return;
+    }
     if(mounted && ready) setState((){});
   }
+  bool get _eligible => vpSurfaceVisible &&
+      shouldAutoplayVideo(vpFraction,vpViewportFraction);
+
+  /// Scroll / lifecycle / layout entry point. Loads only when
+  /// properly in view, plays unmuted, pauses when partly away,
+  /// disposes when fully offscreen or the surface is hidden.
+  @override void vpEvaluate(){
+    if(!mounted) return;
+    final fraction=vpFraction;
+    if(fraction==0 || !vpSurfaceVisible){
+      _wasEligible=false;
+      if(ctl!=null){ _disposeController(); setState((){}); }
+      return;
+    }
+    final eligible=_eligible;
+    if(eligible && !_wasEligible){ userPaused=false; _playRequested=false; }
+    _wasEligible=eligible;
+    if(!eligible){
+      if(ctl!=null && ctl!.value.isPlaying){
+        MsAudibleArbiter.release(this);
+        ctl!.pause();
+        if(mounted && ready) setState((){});
+      }
+      return;
+    }
+    if(failed) return;
+    if(ctl==null && !_loading) _load();
+    else if(ready && ctl!=null && !ctl!.value.isPlaying &&
+        !userPaused && !_playRequested) {
+      _playRequested=true;
+      _play();
+    }
+  }
+  Future<void> _load() async {
+    _loading=true;
+    final gen=++_loadGen;
+    final url=widget.url;
+    // Lite stream-first: play the compressed clip by Range at
+    // once (autoplay unmuted, no tap, no whole-file download
+    // before first frame - that full pre-download was the data
+    // burn). Only an already-cached clip plays from file.
+    final file=_streamRetried
+        ? null
+        : await MsMediaCache.videoFile(url,cachedOnly:true);
+    if(!mounted || gen!=_loadGen || url!=widget.url){
+      _loading=false; return;
+    }
+    if(!_eligible){ _loading=false; return; }
+    final c=file!=null
+        ? VideoPlayerController.file(file)
+        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+            httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
+    ctl=c;
+    c.addListener(_tick);
+    try {
+      await c.initialize().timeout(const Duration(seconds:90));
+    } catch(_){
+      _loading=false;
+      if(!mounted || ctl!=c) return;
+      _disposeController();
+      if(!_streamRetried){
+        _streamRetried=true;
+        await MsMediaCache.evict(url);
+        if(mounted) setState((){});
+        vpSchedule();
+      } else if(mounted) {
+        setState(()=>failed=true);
+      }
+      return;
+    }
+    _loading=false;
+    if(!mounted || ctl!=c) return;
+    try {
+      await c.setLooping(true);
+      await c.setVolume(muted?0:1);
+    } catch(_){}
+    if(mounted && ctl==c) setState(()=>ready=true);
+    vpSchedule();
+  }
   Future<void> _play() async {
-    _ensureController(retry:failed);
     final c=ctl; if(c==null) return;
-    // One playing at a time across the whole feed.
-    final other=_active;
-    if(other!=null && other!=this) other._pause();
-    _active=this;
-    // A play() hiccup on a prepared controller is not a load
-    // failure and must not black the video out permanently.
+    MsAudibleArbiter.claim(this,_pauseFromArbiter);
     try {
       await c.setVolume(muted?0:1);
       await c.play();
     } catch(_){}
     if(mounted) setState((){});
   }
-
-  /// Scroll / lifecycle / layout entry point. Preloads when any
-  /// part is on screen, plays only at >=60 percent visible.
-  void _evaluate(){
-    if(!mounted) return;
-    final fraction=_visibleFraction();
-    // Lite: no preload at all until 60 percent visible, and a
-    // legacy uncompressed video (no poster) or Data Saver never
-    // auto-downloads: it loads only when the student taps play.
-    final autoplayOk=videoAutoplayAllowed(posterUrl:widget.posterUrl,
-        dataSaver:AppSettings.instance.dataSaver);
-    if(fraction==0 && ctl!=null && !_tapLoaded){
-      // Fully offscreen: dispose so ExoPlayer stops buffering
-      // (pause alone kept downloading every scrolled-past video).
-      ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
-      ready=false; failed=false;
-      if(_active==this) _active=null;
-    }
-    if(autoplayOk &&
-        shouldAutoplayVideo(fraction,_viewportFraction())) {
-      _ensureController();
-    }
-    final route=ModalRoute.of(context);
-    final covered=route!=null && !route.isCurrent;
-    final wrongTab=widget.tabIndex!=null &&
-        shellTab.value!=widget.tabIndex && (route?.isFirst ?? true);
-    final eligible=_appResumed && !covered && !wrongTab &&
-        (autoplayOk || _tapLoaded) &&
-        shouldAutoplayVideo(fraction,_viewportFraction());
-    if(eligible && !_wasEligible) userPaused=false;
-    _wasEligible=eligible;
-    if(eligible && !userPaused){
-      if(ready && ctl!=null && !ctl!.value.isPlaying) _play();
-    } else if(!eligible){
-      _pause();
-    }
+  void _pauseFromArbiter(){
+    // Another audible video took over: stay paused until this
+    // one leaves and re-enters view (or the student taps play).
+    userPaused=true;
+    ctl?.pause();
+    if(mounted && ready) setState((){});
   }
-
   Future<void> togglePlay() async {
-    final c=ctl;
-    if(c==null && !ready){
-      // Legacy/Data-Saver placeholder tap: explicit load+play.
-      _tapLoaded=true; userPaused=false;
-      _ensureController();
+    if(failed){
+      // Tap on the failed state retries from scratch. This is
+      // error recovery after automatic retries, never a gate:
+      // a healthy video always starts by itself.
+      _streamRetried=false; failed=false; userPaused=false;
+      _disposeController();
       if(mounted) setState((){});
-    } else if(failed){
-      // Tap on the black video-off state retries the load instead
-      // of calling play() on a dead controller forever.
-      userPaused=false;
-      _ensureController(retry:true);
+      vpSchedule();
+      return;
+    }
+    final c=ctl; if(c==null) return;
+    if(c.value.isPlaying){
+      userPaused=true;
+      MsAudibleArbiter.release(this);
+      await c.pause();
       if(mounted) setState((){});
-    } else if(c!=null && c.value.isPlaying){
-      userPaused=true; _pause();
     } else {
-      userPaused=false; await _play();
+      userPaused=false; _playRequested=true;
+      await _play();
     }
   }
   Future<void> toggleMute() async {
@@ -1259,13 +1243,13 @@ class _PostVideoState extends State<PostVideo>
     if(mounted) setState((){});
   }
   Future<void> openFullscreen() async {
-    _pause();
+    // Fullscreen claims the arbiter and covers this surface, so
+    // this controller is disposed; on return it reloads from
+    // cache and autoplays again if still in view.
     await Navigator.push(context,MaterialPageRoute(
       builder:(_)=>MsFullscreenVideo(url:widget.url)));
-    // Back from fullscreen: play again only if still >=60 percent
-    // visible, never blindly resume.
     _wasEligible=false;
-    if(mounted) _evaluate();
+    if(mounted) vpSchedule();
   }
   Widget ctlButton(Widget icon,String tip,VoidCallback onTap)=>IconButton(
     icon:icon,tooltip:tip,onPressed:onTap,
@@ -1278,6 +1262,7 @@ class _PostVideoState extends State<PostVideo>
     return '$m:$sec';
   }
   @override Widget build(BuildContext c){
+    vpSchedule();
     if(failed) return AspectRatio(aspectRatio:16/9,
       child:ColoredBox(color:Colors.black,child:GestureDetector(
         onTap:togglePlay,behavior:HitTestBehavior.opaque,
@@ -1287,29 +1272,21 @@ class _PostVideoState extends State<PostVideo>
             SizedBox(height:6),
             Text('Tap to retry',style:TextStyle(color:Colors.white70,
               fontSize:12,fontWeight:FontWeight.w700))])))));
+    // Loading: poster (or black for legacy) plus spinner. It is
+    // already loading by itself and will play unmuted; there is
+    // no play button to tap and no saves-data gate.
     if(!ready || ctl==null) return AspectRatio(aspectRatio:16/9,
-      child:GestureDetector(onTap:togglePlay,
-        behavior:HitTestBehavior.opaque,
-        child:Stack(fit:StackFit.expand,children:[
+      child:Stack(fit:StackFit.expand,children:[
         if(widget.posterUrl.isNotEmpty)
-          Image.network(ApiClient.instance.mediaUrl(widget.posterUrl),
+          Image.network(msImageVariantUrl(ApiClient.instance.mediaUrl(widget.posterUrl),width:540,dataSaver:AppSettings.instance.dataSaver),
             headers:ApiClient.instance.mediaHeadersFor(
               ApiClient.instance.mediaUrl(widget.posterUrl)),
             fit:BoxFit.cover,cacheWidth:720,
             errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
         else const ColoredBox(color:Colors.black),
-        Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
-          const CircleAvatar(radius:26,
-            backgroundColor:Color(0x99000000),
-            child:Icon(ExpoIcons.play_arrow,color:Colors.white,size:30)),
-          if(widget.posterUrl.isEmpty && !_tapLoaded) ...[
-            const SizedBox(height:6),
-            const Text('Tap to play - saves data',
-              style:TextStyle(color:Colors.white70,fontSize:12,
-                fontWeight:FontWeight.w700)),
-          ],
-        ])),
-      ])));
+        const Center(child:CircularProgressIndicator(
+          color:MsColors.yellow)),
+      ]));
     final v=ctl!.value;
     final dur=v.duration.inMilliseconds/1000.0;
     final pos=(scrubbing ?? v.position.inMilliseconds/1000.0)

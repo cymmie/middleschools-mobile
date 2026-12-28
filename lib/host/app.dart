@@ -137,7 +137,7 @@ class _HostShellState extends State<HostShell> {
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.29',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.33',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -221,7 +221,13 @@ class _HostShellState extends State<HostShell> {
                   fontWeight:FontWeight.w900,fontSize:13.5)),
                 const Icon(ExpoIcons.chevron_right,size:18),
               ])))),
-        Expanded(child:IndexedStack(index:index,children:pages)),
+        Expanded(child:IndexedStack(index:index,children:[
+          // Hidden tabs keep their state but their tickers stop,
+          // so video surfaces there pause and dispose instead of
+          // buffering invisibly (visible-only playback).
+          for(var i=0;i<pages.length;i++)
+            TickerMode(enabled:index==i,child:pages[i]),
+        ])),
       ]),
       bottomNavigationBar:MsBottomNav(selected:index,onTap:(v){shellTab.value=v;setState(()=>index=v);}),
     ));

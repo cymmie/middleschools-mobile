@@ -330,7 +330,7 @@ class _FeedScreenState extends State<FeedScreen> {
               child:cover.isEmpty
                 ? const Center(child:Icon(ExpoIcons.school_outlined,
                     color:MsColors.yellow,size:56))
-                : Image.network(cover,headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,cacheWidth:720,
+                : Image.network(msImageVariantUrl(cover,width:720,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,cacheWidth:720,
                     errorBuilder:(_,__,___)=>const Center(child:Icon(
                       ExpoIcons.school_outlined,color:MsColors.yellow,size:56)))),
             const Positioned.fill(child:DecoratedBox(
@@ -653,7 +653,7 @@ class _FeedScreenState extends State<FeedScreen> {
       decoration:BoxDecoration(shape:BoxShape.circle,
         color:tints[name.length%tints.length],
         image:url.isEmpty?null:DecorationImage(
-          image:NetworkImage(url,headers:ApiClient.instance.mediaHeadersFor(url)),fit:BoxFit.cover)),
+          image:NetworkImage(msImageVariantUrl(url,width:(size*3).round(),dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(url)),fit:BoxFit.cover)),
       child:url.isEmpty?Text(initials,style:TextStyle(
         color:MsColors.black,fontSize:size*0.30,
         fontWeight:FontWeight.w800,letterSpacing:-0.3)):null);
@@ -1204,8 +1204,11 @@ class _PromotedCardState extends State<PromotedCard> {
     return MsCard(padding:const EdgeInsets.fromLTRB(14,11,14,4),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
-          const MsAvatar(name:'Promote',
-            imageUrl:'/promote-avatar.jpg',radius:18),
+          // Advert profile picture: bundled logo, always
+          // displays, zero student data (the network avatar
+          // was blank on Lite, same fix as SponsoredCard).
+          ClipOval(child:Image.asset('assets/icon/icon-512.png',
+            width:36,height:36,fit:BoxFit.cover,cacheWidth:108)),
           const SizedBox(width:9),
           Expanded(child:Column(
             crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1261,13 +1264,16 @@ class _PromotedCardState extends State<PromotedCard> {
         if(media.isNotEmpty) ...[const SizedBox(height:9),
           ClipRRect(borderRadius:BorderRadius.circular(14),
             child:isVideoMediaUrl(media)
-              ? PostVideo(url:media,
-                  tabIndex:widget.scope=='school'?1
-                    :widget.scope=='class'?2:0)
-              : Image.network(media,
+              ? PostVideo(url:media)
+              : Image.network(msImageVariantUrl(media,width:720,dataSaver:AppSettings.instance.dataSaver),
                   headers:ApiClient.instance.mediaHeadersFor(media),
                   fit:BoxFit.contain,width:double.infinity,cacheWidth:720,
-                  errorBuilder:(_,__,___)=>const SizedBox.shrink()))],
+                  // Advert banner must display: bundled artwork
+                  // fallback, never a blank gap, zero extra data.
+                  errorBuilder:(_,__,___)=>Image.asset(
+                    'assets/art/promote-visibility.png',
+                    fit:BoxFit.contain,width:double.infinity,
+                    cacheWidth:720)))],
         if(actions!=null) actions else const SizedBox(height:8),
       ]));
   }
@@ -1285,13 +1291,20 @@ class SponsoredCard extends StatefulWidget {
 class _SponsoredCardState extends State<SponsoredCard> {
   // Adsterra Smart Link, opened only from Learn More inside this card.
   String smartLink='https://full-measure.org/4/4162804160d7424f0df76e48c546cc29';
+  // Lite: every Sponsored card used to fetch /api/ad/like itself,
+  // so one feed scroll fired the same request again and again.
+  // One shared fetch per app session for all cards, scopes alike.
+  static Future<String?>? _sharedLink;
   @override void initState(){super.initState();load();}
   Future<void> load() async {
-    try{ final r=await ApiClient.instance.getJson('/api/ad/like');
-      if(mounted) setState((){
+    _sharedLink ??= () async {
+      try{ final r=await ApiClient.instance.getJson('/api/ad/like');
         final backendLink='${(r as Map)['smartLink'] ?? r['smart_link'] ?? ''}';
-        if(backendLink.startsWith('https://')) smartLink=backendLink;
-      }); }catch(_){}
+        return backendLink.startsWith('https://') ? backendLink : null;
+      }catch(_){ _sharedLink=null; return null; }
+    }();
+    final link=await _sharedLink;
+    if(link!=null && mounted) setState(()=>smartLink=link);
   }
   Future<void> openSmartLink() async {
     // Smart Link only from this card tap, never popup/auto.
@@ -1307,6 +1320,11 @@ class _SponsoredCardState extends State<SponsoredCard> {
     return MsCard(padding:const EdgeInsets.fromLTRB(14,11,14,12),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
+          // Advert profile picture: bundled logo, always displays,
+          // zero student data (network avatar was blank on Lite).
+          ClipOval(child:Image.asset('assets/icon/icon-512.png',
+            width:36,height:36,fit:BoxFit.cover,cacheWidth:108)),
+          const SizedBox(width:9),
           Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
             decoration:BoxDecoration(
               color:dark?const Color(0xFF1E1E1E):MsColors.grey,

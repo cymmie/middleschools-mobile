@@ -18,6 +18,23 @@ void main() {
     expect(showAcceptDecline(incoming: false, acceptStarted: false,
         answered: false), isFalse);
   });
+  test('receiver timer starts on media join after Accept', () {
+    // Regression: gated on !acceptStarted, always false after
+    // Accept, so the receiver sat on Connecting (2026-12-28).
+    expect(startTimerOnJoin(incoming: true, acceptStarted: true), isTrue);
+    expect(startTimerOnJoin(incoming: false, acceptStarted: false), isFalse);
+  });
+  test('caller timer waits for joinedAt, grace for older receivers', () {
+    expect(callPeerJoined(status: 'ringing', nowMs: 100000), isFalse);
+    expect(callPeerJoined(status: 'answered', answeredAtMs: 99000,
+        nowMs: 100000), isFalse);
+    expect(callPeerJoined(status: 'answered', answeredAtMs: 99000,
+        joinedAtMs: 99500, nowMs: 100000), isTrue);
+    expect(callPeerJoined(status: 'answered', answeredAtMs: 80000,
+        nowMs: 100000), isTrue);
+    expect(callPeerJoined(status: 'declined', joinedAtMs: 99500,
+        nowMs: 100000), isFalse);
+  });
   test('looping video cache key stable, ignores cache-bust query', () {
     expect(mediaCacheKey('https://x/media/a/b.mp4?v=abc'),
         mediaCacheKey('https://x/media/a/b.mp4?v=xyz'));

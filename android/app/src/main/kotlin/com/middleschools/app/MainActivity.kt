@@ -11,6 +11,8 @@ import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -34,6 +36,8 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var ringtone: Ringtone? = null
     private var ringback: ToneGenerator? = null
+    private val ringbackHandler = Handler(Looper.getMainLooper())
+    private var ringbackPing: Runnable? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var permissionResult: MethodChannel.Result? = null
     private var permissionVideo: Boolean = false
@@ -111,13 +115,34 @@ class MainActivity : FlutterActivity() {
     private fun startRingback() {
         try {
             stopRingback()
-            ringback = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80).apply {
-                startTone(ToneGenerator.TONE_SUP_RINGTONE, -1)
+            // STREAM_MUSIC, not STREAM_VOICE_CALL: before the call
+            // audio mode is set the voice-call stream is routed to
+            // the earpiece at call volume, so the caller heard no
+            // ringback at all (2026-12-28). Media stream plays on
+            // the speaker the call screen defaults to, and the
+            // volume keys control it while ringing.
+            // Ping-ping ringback (Zenas 2026-12-28): a repeating
+            // ring tone burst every 3s. The continuous
+            // TONE_SUP_RINGTONE was silent on his phone once
+            // WebRTC took the audio mode; scheduled bursts on the
+            // music stream keep sounding until answer/decline/end.
+            val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+            ringback = tone
+            val ping = object : Runnable {
+                override fun run() {
+                    try { tone.startTone(ToneGenerator.TONE_SUP_RINGTONE, 1400) }
+                    catch (_: Exception) { }
+                    ringbackHandler.postDelayed(this, 3000)
+                }
             }
+            ringbackPing = ping
+            ringbackHandler.post(ping)
         } catch (_: Exception) { }
     }
 
     private fun stopRingback() {
+        ringbackPing?.let { ringbackHandler.removeCallbacks(it) }
+        ringbackPing = null
         try { ringback?.stopTone() } catch (_: Exception) { }
         try { ringback?.release() } catch (_: Exception) { }
         ringback = null

@@ -26,7 +26,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
     final picker=ImagePicker();
     final f=video
       ? await picker.pickVideo(source:ImageSource.gallery)
-      : await picker.pickImage(source:ImageSource.gallery,imageQuality:72,maxWidth:1080,maxHeight:1920);
+      : await picker.pickImage(source:ImageSource.gallery,imageQuality:AppSettings.instance.dataSaver?55:72,maxWidth:AppSettings.instance.dataSaver?720:1080,maxHeight:AppSettings.instance.dataSaver?1280:1920);
     if(f!=null && mounted) setState((){ media=f;
       mediaMime=f.mimeType ?? (video?'video/mp4':'image/jpeg'); });
   }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'lite_data.dart';
 
 class ApiException implements Exception {
   final String message; final int status;
@@ -33,11 +34,23 @@ class ApiClient {
     if (cookie == null) { await p.remove('ms_cookie'); } else { await p.setString('ms_cookie', cookie!); }
     if (user == null) { await p.remove('ms_user'); } else { await p.setString('ms_user', jsonEncode(user)); }
   }
+  // Compressed delta transport (Lite): gzip only, never br,
+  // because Dart cannot decode Brotli and advertising it could
+  // make the edge return a body the phone cannot read.
   Map<String,String> get _headers => {
     'Content-Type':'application/json',
+    'Accept-Encoding':'gzip',
     if (signedIn) 'Cookie': cookie!,
   };
-  dynamic _decode(http.Response r) {
+  // Bounded conditional-request cache: a repeat GET sends
+  // If-None-Match and a 304 reuses the decoded body, so an
+  // unchanged delta sync costs headers, not a full payload.
+  // Cleared whenever the signed-in account changes.
+  static const int _etagCacheCap = 32;
+  final Map<String,(String,dynamic)> _etagCache = {};
+  void _clearEtagCache() => _etagCache.clear();
+  dynamic _decode(http.Response r, [String category = 'api']) {
+    MsDataMeter.instance.record(category, down: r.bodyBytes.length);
     dynamic body;
     try { body = r.body.isEmpty ? <String,dynamic>{} : jsonDecode(r.body); } catch (_) { body = <String,dynamic>{}; }
     final setCookie = r.headers['set-cookie'];
@@ -54,8 +67,28 @@ class ApiClient {
     }
     return body;
   }
-  Future<dynamic> getJson(String path) async =>
-      _decode(await http.get(Uri.parse('$base$path'), headers:_headers).timeout(const Duration(seconds:25)));
+  Future<dynamic> getJson(String path) async {
+    final category = path.startsWith('/api/ad/') ? 'advert' : 'api';
+    final cached = _etagCache[path];
+    final headers = {..._headers,
+      if (cached != null) 'If-None-Match': cached.$1};
+    final r = await http.get(Uri.parse('$base$path'), headers:headers)
+        .timeout(const Duration(seconds:25));
+    if (r.statusCode == 304 && cached != null) {
+      MsDataMeter.instance.record(category, down: r.bodyBytes.length);
+      return cached.$2;
+    }
+    final body = _decode(r, category);
+    final etag = r.headers['etag'];
+    if (etag != null && etag.isNotEmpty && r.bodyBytes.length <= 262144) {
+      _etagCache.remove(path);
+      _etagCache[path] = (etag, body);
+      while (_etagCache.length > _etagCacheCap) {
+        _etagCache.remove(_etagCache.keys.first);
+      }
+    }
+    return body;
+  }
   Future<dynamic> postJson(String path, [Map<String,dynamic> body = const {}, Duration timeout = const Duration(seconds:25)]) async =>
       _decode(await http.post(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(timeout));
   Future<dynamic> patchJson(String path, Map<String,dynamic> body) async =>
@@ -71,6 +104,7 @@ class ApiClient {
   String get myEmail => '${user?['email'] ?? ''}';
   Future<Map<String,dynamic>> login(String email, String password) async {
     final r = await postJson('/api/auth/login', {'email':email.trim(),'password':password});
+    _clearEtagCache();
     user = Map<String,dynamic>.from((r as Map)['user'] as Map);
     await _persist(); return Map<String,dynamic>.from(r);
   }
@@ -114,6 +148,7 @@ class ApiClient {
     return '${(r as Map)['message'] ?? 'Password reset. Log in with your new password.'}';
   }
   Future<void> logout() async {
+    _clearEtagCache();
     try { await postJson('/api/auth/logout'); } catch (_) {}
     cookie = null; user = null; await _persist();
   }
@@ -136,23 +171,55 @@ class ApiClient {
     req.fields['kind']=kind; req.fields['mime']=mime;
     req.files.add(await http.MultipartFile.fromPath('file',filePath,
       contentType:MediaType.parse(mime)));
+    final sentBytes = req.files.first.length;
     final res=await http.Response.fromStream(await req.send().timeout(const Duration(seconds:60)));
+    MsDataMeter.instance.record('upload', up: sentBytes);
     return Map<String,dynamic>.from(_decode(res) as Map);
   }
   String mediaUrl(dynamic v) {
     var s = '${v ?? ''}'.trim();
     if (s.isEmpty || s == 'null') return '';
+    if (s.startsWith('//')) s = 'https:$s';
     if (s.startsWith('http://') || s.startsWith('https://')) return s;
-    if (s.startsWith('/')) return '$base$s';
-    // Backend sometimes returns only the storage key (avatar_key,
-    // cover_key, upload key). A bare key is media, never a web page.
-    return '$base/media/$s';
+    // Normalise every relative form the backend and old payloads
+    // use, so a video URL never becomes /media/media/... or
+    // /media//media/... and 404s into a black box: a bare storage
+    // key (avatar_key, cover_key, upload key), media/<key>,
+    // /media/<key> and tmp-media/<key> all land on one URL.
+    // Path segments are encoded so a key with a space or other
+    // reserved character still parses for the player.
+    final rooted = s.startsWith('/');
+    var path = s.replaceFirst(RegExp(r'^/+'), '');
+    if (path.startsWith('uploads/') || path.startsWith('tmp/')) {
+      path = 'media/$path';
+    } else if (!rooted &&
+        !path.startsWith('media/') &&
+        !path.startsWith('tmp-media/')) {
+      // Bare storage key. A rooted path that is not media (for
+      // example /promote-avatar.jpg) is a site asset and stays.
+      path = 'media/$path';
+    }
+    final q = path.indexOf('?');
+    final cleanPath = q >= 0 ? path.substring(0, q) : path;
+    final query = q >= 0 ? path.substring(q) : '';
+    final encoded = cleanPath
+        .split('/')
+        .map(Uri.encodeComponent)
+        .join('/');
+    return '$base/$encoded$query';
   }
   /// /media/ and /tmp-media/ require the signed-in session cookie
-  /// on the backend. Image.network sends no cookie by itself, so
-  /// every media load must carry these headers or it 401s blank.
-  Map<String,String>? mediaHeadersFor(String url) =>
-      signedIn && url.startsWith(base) ? {'Cookie': cookie!} : null;
+  /// on the backend. Image.network and the video player send no
+  /// cookie by themselves, so every media load (download, stream
+  /// and every Range request) must carry these headers or it
+  /// 401s blank/black. Matched by host, not string prefix, so an
+  /// absolute URL on our own host still gets the cookie.
+  Map<String,String>? mediaHeadersFor(String url) {
+    if (!signedIn) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return null;
+    return uri.host == Uri.parse(base).host ? {'Cookie': cookie!} : null;
+  }
   String userMedia(Map? u, String field) {
     if (u == null) return '';
     // First NON-EMPTY of avatar / avatar_key / avatarKey (same for

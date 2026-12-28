@@ -1,9 +1,11 @@
 
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../../host/lite_media.dart';
 import '../post/post_card.dart';
 import '../menu/menu_screens.dart';
 import '../friends/friends_screen.dart';
@@ -84,17 +86,32 @@ Future<void> msPickUploadProfileMedia(BuildContext context,String kind,Map<Strin
   ]);
   if(video==null || !context.mounted) return;
   final picker=ImagePicker();
+  // No imageQuality/maxWidth resize here: re-encoding a GIF or
+  // animated WebP profile picture/banner to a still JPEG was
+  // killing the Premium animation before upload. The original
+  // file uploads as picked; the server caps picture/cover at
+  // 5MB and gates animated media to Premium.
   final f=video!
     ? await picker.pickVideo(source:ImageSource.gallery)
-    : await picker.pickImage(source:ImageSource.gallery,imageQuality:85);
+    : await picker.pickImage(source:ImageSource.gallery);
   if(f==null) return;
   final ext=f.path.split('.').last.toLowerCase();
   final mime=f.mimeType ?? (video!
     ? (ext=='webm'?'video/webm':ext=='mov'?'video/quicktime':'video/mp4')
     : (ext=='png'?'image/png':ext=='gif'?'image/gif':
-       ext=='webp'?'image/webp':'image/jpeg'));
+       ext=='webp'?'image/webp':ext=='heic'?'image/heic':
+       ext=='heif'?'image/heif':'image/jpeg'));
+  if(!video! && await File(f.path).length()>5*1024*1024){
+    if(context.mounted) snack(context,
+      'That picture is too big - 5MB max. Choose a smaller picture or a short animated loop.');
+    return;
+  }
   try{
-    await ApiClient.instance.uploadMedia(f.path,kind,mime);
+    // Lite: a video picture/cover compresses on the phone first
+    // (LowQuality 24fps MP4, no poster upload), so the looping
+    // avatar other students download once is small. The old path
+    // uploaded the camera original straight to R2.
+    await uploadLiteMedia(f.path,kind,mime,poster:false);
     // Drop any cached copy under the old URL so the new picture
     // shows everywhere at once, never the stale one.
     final old=ApiClient.instance.userMedia(current ?? ApiClient.instance.user,kind);
@@ -191,7 +208,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             :isVideoMediaUrl(cover)
               ? MsLoopingVideo(key:ValueKey(cover),url:msCacheBustedMediaUrl(cover),
                   fallback:CustomPaint(painter:_CoverPainter()))
-              : Image.network(msCacheBustedMediaUrl(cover),key:ValueKey(cover),headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,cacheWidth:720,
+              : Image.network(msImageVariantUrl(msCacheBustedMediaUrl(cover),width:720,dataSaver:AppSettings.instance.dataSaver),key:ValueKey(cover),headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,cacheWidth:isAnimatedImageMediaUrl(cover)?null:720,
                   errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter())))),
         if('${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty)
           Positioned(top:14,right:16,child:Container(
@@ -669,10 +686,10 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   : isVideoMediaUrl(cover)
                     ? MsLoopingVideo(key:ValueKey(cover),url:msCacheBustedMediaUrl(cover),
                         fallback:CustomPaint(painter:_CoverPainter()))
-                    : Image.network(msCacheBustedMediaUrl(cover),
+                    : Image.network(msImageVariantUrl(msCacheBustedMediaUrl(cover),width:720,dataSaver:AppSettings.instance.dataSaver),
                         key:ValueKey(cover),
                         headers:ApiClient.instance.mediaHeadersFor(cover),
-                        fit:BoxFit.cover,cacheWidth:720,
+                        fit:BoxFit.cover,cacheWidth:isAnimatedImageMediaUrl(cover)?null:720,
                         errorBuilder:(_,__,___)=>
                           CustomPaint(painter:_CoverPainter())))),
             Positioned(left:8,top:8,child:Material(

@@ -295,9 +295,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       if(thumb.isNotEmpty) ...[
                         const SizedBox(width:8),
                         ClipRRect(borderRadius:BorderRadius.circular(10),
-                          child:Image.network(ApiClient.instance.mediaUrl(thumb),headers:ApiClient.instance.mediaHeadersFor(ApiClient.instance.mediaUrl(thumb)),
-                            width:46,height:46,fit:BoxFit.cover,
-                            errorBuilder:(_,__,___)=>const SizedBox(width:46,height:46))),
+                          child:isVideoMediaUrl(
+                                ApiClient.instance.mediaUrl(thumb))
+                            ? SizedBox(width:46,height:46,
+                                child:MsLoopingVideo(
+                                  url:ApiClient.instance.mediaUrl(thumb),
+                                  fallback:const ColoredBox(
+                                    color:MsColors.black)))
+                            : Image.network(msImageVariantUrl(ApiClient.instance.mediaUrl(thumb),width:192,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(ApiClient.instance.mediaUrl(thumb)),
+                              width:46,height:46,fit:BoxFit.cover,cacheWidth:138,
+                              errorBuilder:(_,__,___)=>const SizedBox(width:46,height:46))),
                       ],
                       const SizedBox(width:6),
                       Column(children:[

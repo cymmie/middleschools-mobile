@@ -6,6 +6,8 @@ import 'package:video_player/video_player.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../../host/media_cache.dart';
+import '../../host/video_playback.dart';
 import '../chats/chats_screen.dart';
 
 /// Exact approved Stories viewer (ui-approved/stories): full-bleed
@@ -19,40 +21,146 @@ class StoryViewerScreen extends StatefulWidget {
   const StoryViewerScreen({super.key,required this.stories,this.initialIndex=0});
   @override State<StoryViewerScreen> createState()=>_StoryViewerScreenState();
 }
-class _StoryViewerScreenState extends State<StoryViewerScreen> {
+class _StoryViewerScreenState extends State<StoryViewerScreen>
+    with WidgetsBindingObserver, MsVideoVisibility {
   late int index; Timer? timer; bool liked=false;
   VideoPlayerController? video; bool videoReady=false;
+  bool videoFailed=false; bool _streamRetried=false;
+  bool _userPaused=false; int _loadGen=0;
   int? ownerViewCount; List<dynamic> ownerViewers=[];
   final replyCtl=TextEditingController();
   Map<String,dynamic> get story=>widget.stories[index];
   Map<String,dynamic> get author=>Map<String,dynamic>.from((story['author'] as Map?)??{});
   bool get isOwner=>'${author['id']}'==ApiClient.instance.myId && ApiClient.instance.myId.isNotEmpty;
-  @override void initState(){super.initState();index=widget.initialIndex;start();}
-  @override void dispose(){timer?.cancel();video?.dispose();replyCtl.dispose();super.dispose();}
+  @override void initState(){
+    super.initState(); index=widget.initialIndex; vpInit(); start();
+  }
+  @override void didChangeDependencies(){
+    super.didChangeDependencies(); vpDeps();
+  }
+  @override void dispose(){
+    _loadGen++; timer?.cancel(); vpDispose();
+    MsAudibleArbiter.release(this);
+    video?.dispose(); replyCtl.dispose(); super.dispose();
+  }
+  @override void vpEvaluate(){
+    if(!mounted) return;
+    if(!vpSurfaceVisible){
+      // Reply DM pushed over the story, or app backgrounded:
+      // pause; resume unmuted on return unless user paused.
+      timer?.cancel();
+      MsAudibleArbiter.release(this);
+      video?.pause();
+      return;
+    }
+    if(videoReady && video!=null && !video!.value.isPlaying &&
+        !_userPaused) {
+      _play();
+      _armTimer();
+    }
+  }
+  void _armTimer(){
+    timer?.cancel();
+    final ctl=video;
+    var wait=const Duration(seconds:5);
+    if(ctl!=null && videoReady && ctl.value.duration>wait) {
+      wait=ctl.value.duration-ctl.value.position;
+      if(wait<const Duration(seconds:1)) {
+        wait=const Duration(seconds:1);
+      }
+    }
+    timer=Timer(wait,()=>nav(1));
+  }
+  Future<void> _play() async {
+    final ctl=video; if(ctl==null) return;
+    MsAudibleArbiter.claim(this,(){
+      _userPaused=true; timer?.cancel(); video?.pause();
+      if(mounted) setState((){});
+    });
+    try {
+      await ctl.setVolume(1);
+      await ctl.play();
+    } catch(_){}
+    if(mounted) setState((){});
+  }
   void start(){
     timer?.cancel(); liked=story['liked']==true; ownerViewCount=null; ownerViewers=[];
-    video?.dispose(); video=null; videoReady=false;
+    _loadGen++; _streamRetried=false; _userPaused=false;
+    MsAudibleArbiter.release(this);
+    video?.dispose(); video=null; videoReady=false; videoFailed=false;
     final url=ApiClient.instance.mediaUrl(story['image']);
-    final isVideo=RegExp(r'\.(mp4|webm|mov)(\?|$)',caseSensitive:false).hasMatch(url);
+    final isVideo=isVideoMediaUrl(url);
     if(isVideo && url.isNotEmpty){
-      final ctl=VideoPlayerController.networkUrl(Uri.parse(url),httpHeaders:ApiClient.instance.mediaHeadersFor(url)??{});
-      video=ctl;
-      ctl.initialize().then((_) async {
-        if(!mounted || video!=ctl) return;
-        await ctl.setLooping(false);
-        await ctl.play();
-        setState(()=>videoReady=true);
-        final dur=ctl.value.duration;
-        if(dur.inSeconds>5){
-          timer?.cancel();
-          timer=Timer(dur,()=>nav(1));
-        }
-      }).catchError((_){});
+      _loadVideo(url);
+      // No advance timer yet: a slow video must not be skipped
+      // before it ever plays. The timer arms when it is ready
+      // (or after the automatic retry fails).
+    } else {
+      _armTimer();
     }
     if(!isOwner){
       ApiClient.instance.postJson('/api/stories/${story['id']}/view').catchError((_)=>null);
     } else { loadOwnerViewers(); }
-    timer=Timer(const Duration(seconds:5),()=>nav(1));
+  }
+  Future<void> _loadVideo(String url) async {
+    final gen=_loadGen;
+    // Lite stream-first like PostVideo: Range-play at once,
+    // never download the whole clip before the first frame.
+    // Only an already-cached clip plays from file. Autoplay
+    // unmuted, no tap.
+    final file=_streamRetried
+        ? null
+        : await MsMediaCache.videoFile(url,cachedOnly:true);
+    if(!mounted || gen!=_loadGen) return;
+    final ctl=file!=null
+        ? VideoPlayerController.file(file)
+        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+            httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
+    video=ctl;
+    ctl.addListener(_videoTick);
+    try {
+      await ctl.initialize().timeout(const Duration(seconds:90));
+    } catch(_){
+      if(!mounted || video!=ctl) return;
+      ctl.removeListener(_videoTick); ctl.dispose(); video=null;
+      if(!_streamRetried){
+        _streamRetried=true;
+        await MsMediaCache.evict(url);
+        if(mounted && gen==_loadGen) _loadVideo(url);
+      } else if(mounted) {
+        setState(()=>videoFailed=true);
+        _armTimer();
+      }
+      return;
+    }
+    if(!mounted || video!=ctl) return;
+    try {
+      await ctl.setLooping(false);
+      await ctl.setVolume(1);
+    } catch(_){}
+    if(mounted) setState(()=>videoReady=true);
+    if(vpSurfaceVisible && !_userPaused) await _play();
+    // Covered (reply DM open) or backgrounded while loading:
+    // do not arm the advance timer, the story must not skip
+    // itself unseen. vpEvaluate re-arms it on return.
+    if(vpSurfaceVisible) _armTimer();
+  }
+  void _videoTick(){
+    final ctl=video;
+    if(ctl!=null && ctl.value.hasError && !videoFailed && mounted){
+      final url=ApiClient.instance.mediaUrl(story['image']);
+      ctl.removeListener(_videoTick); ctl.dispose(); video=null;
+      videoReady=false;
+      if(!_streamRetried){
+        _streamRetried=true;
+        MsMediaCache.evict(url);
+        setState((){});
+        _loadVideo(url);
+      } else {
+        setState(()=>videoFailed=true);
+        _armTimer();
+      }
+    }
   }
   Future<void> loadOwnerViewers() async {
     if(!isOwner) return;
@@ -128,7 +236,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
 
   @override Widget build(BuildContext c){
     final image=ApiClient.instance.mediaUrl(story['image']);
-    final isVideo=RegExp(r'\.(mp4|webm|mov)(\?|$)',caseSensitive:false).hasMatch(image);
+    final isVideo=isVideoMediaUrl(image);
     final name='${author['name'] ?? 'Student'}';
     final first=name.trim().split(' ').first;
     final caption='${story['text'] ?? ''}'.trim();
@@ -138,19 +246,27 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> {
       if(ago.isNotEmpty) ago].join(' - ');
     return Scaffold(backgroundColor:Colors.black,body:Stack(
       fit:StackFit.expand,children:[
-      if(image.isNotEmpty&&!isVideo) Image.network(image,headers:ApiClient.instance.mediaHeadersFor(image),fit:BoxFit.cover,cacheWidth:720,
+      if(image.isNotEmpty&&!isVideo) Image.network(msImageVariantUrl(image,width:720,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(image),fit:BoxFit.cover,cacheWidth:720,
         errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
       else if(isVideo && videoReady && video!=null)
         GestureDetector(onTap:(){
-            if(video!.value.isPlaying){ video!.pause(); timer?.cancel(); }
-            else { video!.play(); timer=Timer(const Duration(seconds:5),()=>nav(1)); }
+            if(video!.value.isPlaying){
+              _userPaused=true; video!.pause(); timer?.cancel();
+              MsAudibleArbiter.release(this);
+            } else { _userPaused=false; _play(); _armTimer(); }
             setState((){});
           },
           child:FittedBox(fit:BoxFit.cover,
-            child:SizedBox(width:video!.value.size.width,
-              height:video!.value.size.height,child:VideoPlayer(video!))))
+            child:SizedBox(
+              width:video!.value.size.width==0?16:video!.value.size.width,
+              height:video!.value.size.height==0?9:video!.value.size.height,
+              child:VideoPlayer(video!))))
       else Container(color:Colors.black,alignment:Alignment.center,
-        child:isVideo?const CircularProgressIndicator(color:MsColors.yellow)
+        child:isVideo?(videoFailed
+          ? const Text('This video could not load.',
+              style:TextStyle(color:Colors.white70,
+                fontWeight:FontWeight.w700))
+          : const CircularProgressIndicator(color:MsColors.yellow))
         :Padding(padding:const EdgeInsets.all(32),child:Text(caption,
           style:const TextStyle(color:Colors.white,fontSize:27,height:1.3,
             fontWeight:FontWeight.w900,letterSpacing:-0.4),

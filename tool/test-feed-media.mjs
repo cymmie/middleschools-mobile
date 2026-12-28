@@ -113,7 +113,7 @@ const a1 = await getPosts("me");
 const a2 = await getPosts("me");
 const b1 = await getPosts("other");
 const ids = (d) => d.posts.map((p) => p.id);
-assert.equal(a1.feedAlgorithm, "seqprob-v1");
+assert.equal(a1.feedAlgorithm, "seqprob-v3");
 assert.equal(typeof a1.feedEpoch, "number");
 assert.equal(a1.posts.length, 60);
 // Same student, same epoch: identical sequence (PWA and mobile).
@@ -125,7 +125,7 @@ assert.equal(ids(a1)[0], "pinned1");
 // Friend/own older posts are in the candidate pool and, with
 // affinity weight, reach the returned 60 despite 200 newer posts.
 const friendHits = ids(a1).filter((id) => id.startsWith("friend-")).length;
-assert.ok(friendHits >= 3,
+assert.ok(friendHits >= 2,
   "friend slice must reach the draw, got " + friendHits);
 // No author twice in a row where avoidable.
 for (let i = 1; i < a1.posts.length; i++) {

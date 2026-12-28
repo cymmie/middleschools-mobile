@@ -1028,12 +1028,17 @@ class _PromoteScreenState extends State<PromoteScreen> {
               child:Row(children:[
                 if(image.isNotEmpty) ...[
                   ClipRRect(borderRadius:BorderRadius.circular(9),
-                    child:Image.network(image,width:40,height:40,
-                      fit:BoxFit.cover,
-                      headers:ApiClient.instance.mediaHeadersFor(image),
-                      errorBuilder:(_,__,___)=>const SizedBox(
-                        width:40,height:40,
-                        child:Icon(ExpoIcons.broken_image_outlined)))),
+                    child:isVideoMediaUrl(image)
+                      ? SizedBox(width:40,height:40,
+                          child:MsLoopingVideo(url:image,
+                            fallback:const ColoredBox(
+                              color:MsColors.black)))
+                      : Image.network(msImageVariantUrl(image,width:192,dataSaver:AppSettings.instance.dataSaver),width:40,height:40,cacheWidth:120,
+                        fit:BoxFit.cover,
+                        headers:ApiClient.instance.mediaHeadersFor(image),
+                        errorBuilder:(_,__,___)=>const SizedBox(
+                          width:40,height:40,
+                          child:Icon(ExpoIcons.broken_image_outlined)))),
                   const SizedBox(width:10),
                 ],
                 Expanded(child:Text(

@@ -10,6 +10,8 @@ import '../../host/api_client.dart';
 import '../../host/crypto_keys.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import '../../host/push_calls.dart';
+import '../../host/media_cache.dart';
 import '../menu/menu_screens.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -36,6 +38,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           if(f is File) total += await f.length();
         }
       }
+      // The bounded download-once media cache is the big one;
+      // the old measure missed it entirely (wrong directory).
+      total += await MsMediaCache.totalBytes();
     }catch(_){}
     if(mounted) setState((){cacheBytes=total;loadingCache=false;});
   }
@@ -43,6 +48,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> freeStorage() async {
     final dir=await cacheDir();
     if(await dir.exists()) await dir.delete(recursive:true);
+    await MsMediaCache.clearAll();
     final p=await SharedPreferences.getInstance();
     for(final k in p.getKeys().toList()){
       if(k.startsWith('cache_')||k=='sync_last') await p.remove(k);
@@ -101,6 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if(ok!=true) return;
     try{
       await ApiClient.instance.postJson('/api/settings/delete-account',{'password':pw.text});
+      await PushCalls.unregisterToken();
       await ApiClient.instance.logout();
       widget.onSignedOut();
     }catch(e){ if(mounted) snack(context,'$e'); }
@@ -240,6 +247,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         deleteAccount,color:MsColors.red,danger:true)),
       const SizedBox(height:11),
       SizedBox(height:46,child:FilledButton(onPressed:() async {
+          await PushCalls.unregisterToken();
           await ApiClient.instance.logout(); widget.onSignedOut();
         },style:FilledButton.styleFrom(backgroundColor:MsColors.black,
           foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:15),
@@ -249,7 +257,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('Logout',style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
           Spacer(),Icon(ExpoIcons.arrow_forward_rounded,size:19)]))),
       const SizedBox(height:12),
-      const Center(child:Text('MiddleSchools\nVersion 0.3.29',textAlign:TextAlign.center,
+      const Center(child:Text('MiddleSchools\nVersion 0.3.33',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:11))),
     ]));
   }
@@ -277,7 +285,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
   Future<void> scan() async {
     final next={'Media':0,'Chats':0,'Documents':0,'Voice Notes':0,'Other':0};
     try{
-      for(final dir in [await getApplicationDocumentsDirectory(),await getTemporaryDirectory()]){
+      for(final dir in [await getApplicationDocumentsDirectory(),await getTemporaryDirectory(),await getApplicationSupportDirectory()]){
         if(!await dir.exists()) continue;
         await for(final f in dir.list(recursive:true)){
           if(f is! File) continue;
@@ -388,6 +396,16 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
         divider(),
         ListTile(dense:true,visualDensity:VisualDensity.compact,contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
           leading:Container(width:36,height:36,decoration:BoxDecoration(
+            color:MsColors.green,borderRadius:BorderRadius.circular(11)),
+            child:const Icon(ExpoIcons.data_saver_on_outlined,color:Colors.white,size:20)),
+          title:const Text('Data used this session',style:TextStyle(fontWeight:FontWeight.w800,fontSize:13.5)),
+          subtitle:Text(
+            '${fmtBytes(MsDataMeter.instance.totalBytes)} measured - '
+            '${MsDataMeter.instance.mbPer10Minutes().toStringAsFixed(1)} MB per 10 minutes',
+            style:const TextStyle(color:MsColors.muted,fontSize:11.5))),
+        divider(),
+        ListTile(dense:true,visualDensity:VisualDensity.compact,contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
+          leading:Container(width:36,height:36,decoration:BoxDecoration(
             color:MsColors.black,borderRadius:BorderRadius.circular(11)),
             child:const Icon(ExpoIcons.cloud_upload_outlined,color:Colors.white,size:20)),
           title:const Text('Chats Backup',style:TextStyle(fontWeight:FontWeight.w800,fontSize:13.5)),
@@ -454,7 +472,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))))),
         ])),
         const SizedBox(height:11),
-        const Center(child:Text('MiddleSchools v0.3.29 - Storage & Data',
+        const Center(child:Text('MiddleSchools v0.3.33 - Storage & Data',
           style:TextStyle(color:MsColors.muted,fontSize:11))),
       ]));
   }

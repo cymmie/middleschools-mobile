@@ -197,9 +197,21 @@ Future<void> _onBackgroundMessage(RemoteMessage message) async {
     await _initLocal(local, background: true);
     if ('${d['kind']}' == 'call') {
       await _showCallNotification(local, _callData(d));
+    } else if (message.notification != null) {
+      // The worker sends Android tokens a notification payload
+      // plus data: Android itself already displays that payload
+      // in the background/killed state (channel
+      // middleschools_messages, tap routes through
+      // onMessageOpenedApp/getInitialMessage). Posting a local
+      // copy here as well showed every message/like twice.
+      // Calls stay data-only, so the ring above is ours alone.
+      return;
     } else {
-      // Text/message and every other real notification: this was
-      // dropped before, so only calls ever alerted off-app.
+      // Data-only (legacy token row, or no notification
+      // payload): post the alert ourselves so text/message
+      // and every other real notification still arrives
+      // off-app. Foreground onMessage always posts locally,
+      // because Android does not display the payload there.
       await _showMessageNotification(local, d);
     }
   } catch (_) {}
@@ -271,16 +283,59 @@ class PushCalls {
     };
   }
 
+  static String? _lastToken;
+  static bool _tokenRegistered = false;
+
   static Future<void> _registerToken(String? token) async {
-    if (token != null && ApiClient.instance.signedIn) {
+    if (token == null || token.isEmpty) return;
+    _lastToken = token;
+    if (!ApiClient.instance.signedIn) return;
+    // Retry with backoff: one silent failure used to leave the
+    // server with no token for this phone, so notifications never
+    // arrived and nothing anywhere said why (2026-12-28).
+    for (final wait in [Duration.zero, Duration(seconds: 2),
+        Duration(seconds: 6)]) {
+      if (wait != Duration.zero) await Future.delayed(wait);
+      if (!ApiClient.instance.signedIn) return;
       try {
         await ApiClient.instance.postJson('/api/fcm/token', {
           'token': token,
           'platform': 'android',
           'prefs': _prefsPayload(),
         });
+        _tokenRegistered = true;
+        return;
       } catch (_) {}
     }
+    _tokenRegistered = false;
+    _reportPushProblem('fcm token registration failed after retries');
+  }
+
+  /// Sanitised trace to the admin App-errors card (kind push).
+  /// Never the token itself.
+  static void _reportPushProblem(String message) {
+    if (!ApiClient.instance.signedIn) return;
+    ApiClient.instance.postJson('/api/client-errors', {
+      'errors': [
+        {'kind': 'push', 'message': message,
+         'source': 'mobile/push', 'view': 'push'},
+      ],
+    }).catchError((_) => null);
+  }
+
+  /// Logout / account deletion: invalidate this phone's FCM
+  /// token so the signed-out student's messages and calls stop
+  /// arriving on a shared phone. The server row is pruned when
+  /// FCM reports the token unregistered, and the next login
+  /// mints and registers a fresh token via init(). Never
+  /// blocks sign-out on a network failure.
+  static Future<void> unregisterToken() async {
+    _tokenRegistered = false;
+    _lastToken = null;
+    try {
+      await initFirebaseForPush();
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (_) {}
   }
 
   /// Re-sync token + notification switches after the student
@@ -317,14 +372,32 @@ class PushCalls {
       // Firebase only if main could not.
       await initFirebaseForPush();
       final msg = FirebaseMessaging.instance;
-      await msg.requestPermission(alert: true, badge: true, sound: true);
-      await _registerToken(await msg.getToken());
+      final perm = await msg.requestPermission(
+          alert: true, badge: true, sound: true);
+      if (perm.authorizationStatus == AuthorizationStatus.denied) {
+        // Token still registers (the student may allow later in
+        // system settings), but Android will not display alerts
+        // meanwhile: leave a trace instead of silent nothing.
+        _reportPushProblem(
+            'notification permission denied on this phone');
+      }
       // init() runs at login and again in the shell: wire the
       // message listeners once or every foreground alert stacks
-      // duplicate local notifications.
-      if (_listenersWired) return;
+      // duplicate local notifications. Wire before getToken so a
+      // token refresh during startup is never missed.
+      if (_listenersWired) {
+        // A token that never landed (offline at login) retries on
+        // every later init instead of waiting for a refresh.
+        if (!_tokenRegistered && _lastToken != null) {
+          await _registerToken(_lastToken);
+        } else {
+          await _registerToken(await msg.getToken());
+        }
+        return;
+      }
       _listenersWired = true;
       msg.onTokenRefresh.listen(_registerToken);
+      await _registerToken(await msg.getToken());
       FirebaseMessaging.onMessage.listen((m) {
         final d = m.data;
         events.add(Map<String, dynamic>.from(d));
@@ -465,7 +538,13 @@ class PushCalls {
           (_) => _openCall(pending, autoAccept: auto));
     }
     if (!ApiClient.instance.isPremium) return;
+    // Zero background polling: FCM rings off-app; this in-app
+    // poll only ticks while the app is in front.
     _poll = Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (WidgetsBinding.instance.lifecycleState !=
+          AppLifecycleState.resumed) {
+        return;
+      }
       if (_pendingCall != null) {
         final pending = _pendingCall!;
         final auto = _pendingAutoAccept;
