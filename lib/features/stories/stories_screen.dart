@@ -267,14 +267,10 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
       if(image.isNotEmpty&&!isVideo) MsCachedImage(url:image,
         fit:BoxFit.cover,decodeWidth:720,
         errorBuilder:()=>const ColoredBox(color:Colors.black))
-      else if(isVideo && _awaitingTap) Stack(
-        fit:StackFit.expand,children:[
-          if('${story['poster'] ?? ''}'.isNotEmpty)
-            MsCachedImage(url:'${story['poster']}',
-              fit:BoxFit.cover,decodeWidth:720,
-              errorBuilder:()=>const ColoredBox(color:Colors.black))
-          else const ColoredBox(color:Colors.black),
-        ])
+      else if(isVideo && _awaitingTap)
+        MsVideoPoster(videoUrl:image,
+          posterUrl:'${story['poster'] ?? ''}',
+          fit:BoxFit.cover)
       else if(isVideo && videoReady && video!=null)
         GestureDetector(onTap:(){
             if(video!.value.isPlaying){
@@ -288,6 +284,14 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
               width:video!.value.size.width==0?16:video!.value.size.width,
               height:video!.value.size.height==0?9:video!.value.size.height,
               child:VideoPlayer(video!))))
+      else if(isVideo && !videoFailed) Stack(
+        fit:StackFit.expand,children:[
+          MsVideoPoster(videoUrl:image,
+            posterUrl:'${story['poster'] ?? ''}',
+            fit:BoxFit.cover),
+          const Center(child:CircularProgressIndicator(
+            color:MsColors.yellow)),
+        ])
       else Container(color:Colors.black,alignment:Alignment.center,
         child:isVideo?(videoFailed
           ? const Text('This video could not load.',

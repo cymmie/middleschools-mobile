@@ -515,6 +515,8 @@ class _PostCardState extends State<PostCard> {
                           child:MsCachedImage(url:image,
                             fit:BoxFit.contain,width:double.infinity,
                             decodeWidth:720,
+                            animatedDecodeWidth:kAnimatedAdvertDecodeWidth,
+                            shrinkAnimated:true,stillWhenDataSaver:true,
                             loadingBuilder:()=>const SizedBox(height:220,
                               child:Center(child:CircularProgressIndicator(
                                 color:MsColors.black))),
@@ -1310,11 +1312,8 @@ class _PostVideoState extends State<PostVideo>
     // itself is disk-cache-once at the canonical URL.
     if(_awaitingTap) return AspectRatio(aspectRatio:16/9,
       child:Stack(fit:StackFit.expand,children:[
-        if(widget.posterUrl.isNotEmpty)
-          MsCachedImage(url:widget.posterUrl,fit:BoxFit.cover,
-            decodeWidth:720,
-            errorBuilder:()=>const ColoredBox(color:Colors.black))
-        else const ColoredBox(color:Colors.black),
+        MsVideoPoster(videoUrl:widget.url,
+          posterUrl:widget.posterUrl,fit:BoxFit.cover),
         GestureDetector(onTap:togglePlay,
           behavior:HitTestBehavior.opaque,
           child:const Center(child:Column(
@@ -1331,11 +1330,8 @@ class _PostVideoState extends State<PostVideo>
     // Loading: poster (or black for legacy) plus spinner.
     if(!ready || ctl==null) return AspectRatio(aspectRatio:16/9,
       child:Stack(fit:StackFit.expand,children:[
-        if(widget.posterUrl.isNotEmpty)
-          MsCachedImage(url:widget.posterUrl,fit:BoxFit.cover,
-            decodeWidth:720,
-            errorBuilder:()=>const ColoredBox(color:Colors.black))
-        else const ColoredBox(color:Colors.black),
+        MsVideoPoster(videoUrl:widget.url,
+          posterUrl:widget.posterUrl,fit:BoxFit.cover),
         const Center(child:CircularProgressIndicator(
           color:MsColors.yellow)),
       ]));

@@ -76,6 +76,20 @@ bool _isAnimatedUrl(String url) {
 class _MsCachedImageState extends State<MsCachedImage> {
   Future<File?>? _future;
   String _loadedFor = '';
+  int _attempt = 0;
+  Timer? _retryTimer;
+
+  /// A failed picture is never permanent (official
+  /// profile/cover/post fix): retry a few times with
+  /// backoff, so one slow-network failure cannot leave
+  /// initials / broken-image / could-not-load on screen
+  /// until the app is restarted.
+  static const int maxAttempts = 4;
+  static const List<Duration> retryDelays = [
+    Duration(seconds: 2),
+    Duration(seconds: 5),
+    Duration(seconds: 10),
+  ];
 
   @override
   void initState() {
@@ -87,33 +101,66 @@ class _MsCachedImageState extends State<MsCachedImage> {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
     AppSettings.instance.removeListener(_onSettings);
     super.dispose();
   }
 
   void _onSettings() {
+    // Data Saver toggle changes still/animated and the
+    // bucket: reload under the new variant, attempts reset.
+    _attempt = 0;
+    _loadedFor = '';
     if (mounted) setState(() {});
   }
 
   String get _canonical =>
       msCanonicalPhotoUrl(ApiClient.instance.mediaUrl(widget.url));
 
+  String get _variantUrl => msPhotoVariantUrl(_canonical,
+      decodeWidth: widget.decodeWidth,
+      dataSaver: AppSettings.instance.dataSaver,
+      shrinkAnimated: widget.shrinkAnimated,
+      stillWhenDataSaver: widget.stillWhenDataSaver);
+
   void _ensureLoaded() {
-    final url = _canonical;
+    final url = _variantUrl;
     if (_future != null && _loadedFor == url) return;
     _loadedFor = url;
     // Check disk before download: MsMediaCache returns the
     // cached file with no network at all when it is present,
     // and deduplicates concurrent asks for the same picture.
-    _future = url.isEmpty
+    // The download is the server-shrunk variant (avatar /
+    // feed / still / compressed animated companion), never
+    // the huge original that timed out on slow data.
+    final future = url.isEmpty
         ? Future<File?>.value(null)
         : MsMediaCache.fileFor(url, kind: widget.cacheKind);
+    _future = future;
+    future.then((file) {
+      if (file != null || !mounted || _loadedFor != url) return;
+      if (_attempt >= maxAttempts - 1) return;
+      final delay = retryDelays[
+          _attempt.clamp(0, retryDelays.length - 1)];
+      _retryTimer?.cancel();
+      _retryTimer = Timer(delay, () {
+        if (!mounted) return;
+        _attempt++;
+        _loadedFor = '';
+        setState(() {});
+      });
+    });
   }
 
   @override
   void didUpdateWidget(MsCachedImage old) {
     super.didUpdateWidget(old);
-    if (old.url != widget.url) _ensureLoaded();
+    if (old.url != widget.url) {
+      _attempt = 0;
+      _retryTimer?.cancel();
+      _loadedFor = '';
+      _ensureLoaded();
+    }
   }
 
   Widget _fallback(bool failed) {
@@ -335,6 +382,69 @@ class _MsCodecImageState extends State<_MsCodecImage> {
       width: width,
       height: widget.height,
       fit: widget.fit,
+    );
+  }
+}
+
+
+/// Video picture preview (correction 11): the poster picture
+/// shown before tap-to-play under Data Saver. Tries the
+/// payload poster first, then the backend derived poster
+/// companion (?v=poster) for legacy/chat/story/advert videos
+/// whose payload poster is empty, each disk-cache-once at
+/// its own cache entry. Only when every candidate fails
+/// does [errorBuilder] show.
+class MsVideoPoster extends StatefulWidget {
+  final String videoUrl;
+  final String posterUrl;
+  final BoxFit fit;
+  final int decodeWidth;
+  final Widget Function()? errorBuilder;
+  const MsVideoPoster({
+    super.key,
+    required this.videoUrl,
+    this.posterUrl = '',
+    this.fit = BoxFit.cover,
+    this.decodeWidth = 720,
+    this.errorBuilder,
+  });
+  @override
+  State<MsVideoPoster> createState() => _MsVideoPosterState();
+}
+
+class _MsVideoPosterState extends State<MsVideoPoster> {
+  int _candidate = 0;
+  @override
+  void didUpdateWidget(MsVideoPoster old) {
+    super.didUpdateWidget(old);
+    if (old.videoUrl != widget.videoUrl ||
+        old.posterUrl != widget.posterUrl) {
+      _candidate = 0;
+    }
+  }
+  @override
+  Widget build(BuildContext c) {
+    final candidates = msVideoPosterCandidates(widget.videoUrl,
+        posterUrl: widget.posterUrl);
+    if (_candidate >= candidates.length) {
+      return widget.errorBuilder?.call() ??
+          const ColoredBox(color: Colors.black);
+    }
+    final url = candidates[_candidate];
+    return MsCachedImage(
+      key: ValueKey('poster:$url'),
+      url: url,
+      fit: widget.fit,
+      decodeWidth: widget.decodeWidth,
+      loadingBuilder: () => const ColoredBox(color: Colors.black),
+      errorBuilder: () {
+        // Advance to the derived companion after this frame;
+        // never setState during build.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _candidate++);
+        });
+        return const ColoredBox(color: Colors.black);
+      },
     );
   }
 }

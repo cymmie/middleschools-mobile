@@ -542,12 +542,18 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
         const ColoredBox(color:MsColors.black);
     }
     if(!ready || ctl==null) {
-      // Under Data Saver with nothing cached the fallback
-      // is the still picture; initials, never a download.
-      return (_saver && _stillChecked)
-          ? (widget.failedFallback ?? widget.fallback ??
-              const ColoredBox(color:MsColors.black))
-          : (widget.fallback ?? const ColoredBox(color:MsColors.black));
+      // Under Data Saver with nothing cached the poster
+      // picture preview is the still picture (correction
+      // 11); initials/fallback only when no poster exists.
+      // The clip itself is never downloaded for the still.
+      if(_saver && _stillChecked) {
+        return MsVideoPoster(videoUrl:widget.url,
+          fit:BoxFit.cover,decodeWidth:360,
+          errorBuilder:()=>widget.failedFallback ??
+            widget.fallback ??
+            const ColoredBox(color:MsColors.black));
+      }
+      return widget.fallback ?? const ColoredBox(color:MsColors.black);
     }
     final size=ctl!.value.size;
     return FittedBox(fit:BoxFit.cover,clipBehavior:Clip.hardEdge,
@@ -796,11 +802,8 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     vpSchedule();
     if(_awaitingTap) return AspectRatio(aspectRatio:16/9,
       child:Stack(fit:StackFit.expand,children:[
-        if(widget.posterUrl.isNotEmpty)
-          MsCachedImage(url:widget.posterUrl,fit:BoxFit.cover,
-            decodeWidth:720,
-            errorBuilder:()=>const ColoredBox(color:Colors.black))
-        else const ColoredBox(color:Colors.black),
+        MsVideoPoster(videoUrl:widget.url,
+          posterUrl:widget.posterUrl,fit:BoxFit.cover),
         GestureDetector(onTap:togglePlay,
           behavior:HitTestBehavior.opaque,
           child:const Center(child:Column(
@@ -823,9 +826,13 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
             SizedBox(height:6),
             Text('Tap to retry',style:TextStyle(color:Colors.white70,
               fontSize:12,fontWeight:FontWeight.w700))])))));
-    if(!ready || ctl==null) return const AspectRatio(aspectRatio:16/9,
-      child:ColoredBox(color:Colors.black,child:Center(
-        child:CircularProgressIndicator(color:MsColors.yellow))));
+    if(!ready || ctl==null) return AspectRatio(aspectRatio:16/9,
+      child:Stack(fit:StackFit.expand,children:[
+        MsVideoPoster(videoUrl:widget.url,
+          posterUrl:widget.posterUrl,fit:BoxFit.cover),
+        const Center(child:CircularProgressIndicator(
+          color:MsColors.yellow)),
+      ]));
     final v=ctl!.value;
     final dur=v.duration.inMilliseconds/1000.0;
     final pos=(scrubbing ?? v.position.inMilliseconds/1000.0)

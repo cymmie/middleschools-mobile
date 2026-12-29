@@ -450,7 +450,7 @@ Future<String> uploadPlainChatMedia(PickedMedia m,
   final isVideo=m.mime.startsWith('video');
   if(!isVideo && await File(m.path).length()>5900000)
     throw Exception('That file is too big to send in chat (about 6MB max).');
-  final up=await uploadLiteMedia(m.path,'chat',m.mime,poster:false);
+  final up=await uploadLiteMedia(m.path,'chat',m.mime);
   if(up.sizeBytes>5900000)
     throw Exception('That video is too big to send in chat (about 6MB max). Try a shorter video.');
   final mediaKey=up.key;
@@ -980,17 +980,32 @@ class _ChatVideoState extends State<_ChatVideo>
     if(_awaitingTap)
       return SizedBox(width:232,height:160,child:InkWell(
         onTap:_toggle,borderRadius:BorderRadius.circular(12),
-        child:Container(color:Colors.black,alignment:Alignment.center,
-          child:const Column(mainAxisSize:MainAxisSize.min,
-            children:[
-              CircleAvatar(radius:26,
-                backgroundColor:Color(0x99000000),
-                child:Icon(ExpoIcons.play_arrow,
-                  color:Colors.white,size:30)),
-              SizedBox(height:6),
-              Text('Tap to play',style:TextStyle(
-                color:Colors.white,fontSize:12,
-                fontWeight:FontWeight.w700))]))));
+        child:ClipRRect(borderRadius:BorderRadius.circular(12),
+          child:Stack(fit:StackFit.expand,children:[
+            if(!_encrypted)
+              MsVideoPoster(videoUrl:_url,fit:BoxFit.cover,
+                decodeWidth:464)
+            else const ColoredBox(color:Colors.black),
+            const Center(child:Column(mainAxisSize:MainAxisSize.min,
+              children:[
+                CircleAvatar(radius:26,
+                  backgroundColor:Color(0x99000000),
+                  child:Icon(ExpoIcons.play_arrow,
+                    color:Colors.white,size:30)),
+                SizedBox(height:6),
+                Text('Tap to play',style:TextStyle(
+                  color:Colors.white,fontSize:12,
+                  fontWeight:FontWeight.w700))])),
+          ]))));
+    if((!ready || ctl==null) && !failed && !_encrypted)
+      return SizedBox(width:232,height:160,child:ClipRRect(
+        borderRadius:BorderRadius.circular(12),
+        child:Stack(fit:StackFit.expand,children:[
+          MsVideoPoster(videoUrl:_url,fit:BoxFit.cover,
+            decodeWidth:464),
+          const Center(child:CircularProgressIndicator(
+            color:MsColors.yellow)),
+        ])));
     if(!ready || ctl==null)
       return SizedBox(width:232,height:160,child:Center(child:
         failed
@@ -3176,7 +3191,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
         await askAssistant(caption);
       } else {
         final lite=await uploadLiteMedia(
-          picked.path,'assistant',picked.mime,poster:false);
+          picked.path,'assistant',picked.mime);
         final up={'key':lite.key,'url':lite.url};
         final marker=mediaMarker(up,picked,caption:caption);
         setState(()=>msgs.add({'text':marker,'own':true,

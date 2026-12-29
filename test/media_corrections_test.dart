@@ -53,7 +53,11 @@ void main() {
 
   group('item 8 disk cache once, validated, bounded', () {
     test('cache key is one entry per canonical media', () {
+      // Server now really resizes: each shrunk bucket is its
+      // own entry, other query wishes share the canonical one.
       expect(mediaCacheKey('https://x/media/a/photo.jpg?v=avatar&msw=96'),
+          isNot(mediaCacheKey('https://x/media/a/photo.jpg')));
+      expect(mediaCacheKey('https://x/media/a/photo.jpg?msw=96'),
           mediaCacheKey('https://x/media/a/photo.jpg'));
       expect(mediaCacheKey('https://x/media/a/note.m4a'), endsWith('.m4a'));
       expect(mediaCacheKey('https://x/stickers/books.webp'), endsWith('.webp'));
@@ -188,7 +192,7 @@ void main() {
     Future<void> seed(String url, MsCacheKind kind, List<int> bytes) async {
       final dir = Directory('${tmp.path}/ms-media-cache');
       await dir.create(recursive: true);
-      final key = mediaCacheKey(msCanonicalPhotoUrl(url),
+      final key = mediaCacheKey(url,
           fallbackExt: kind == MsCacheKind.sticker
               ? 'webp'
               : kind == MsCacheKind.voice
@@ -208,11 +212,11 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('photo renders from disk, variant URL same entry',
+    testWidgets('photo renders from disk, shrunk variant entry',
         (tester) async {
       const url = 'https://middleschools.pages.dev/media/uploads/u/photo.jpg';
       await tester
-          .runAsync(() => seed(url, MsCacheKind.photo, base64Decode(_png1x1)));
+          .runAsync(() => seed('$url?v=avatar', MsCacheKind.photo, base64Decode(_png1x1)));
       await pumpReal(
           tester,
           const MaterialApp(
@@ -229,8 +233,10 @@ void main() {
     testWidgets('animated avatar still under saver, shrunk off',
         (tester) async {
       const url = 'https://middleschools.pages.dev/media/uploads/u/loop.gif';
-      await tester
-          .runAsync(() => seed(url, MsCacheKind.photo, base64Decode(_gif1x1)));
+      await tester.runAsync(() async {
+        await seed('$url?v=still', MsCacheKind.photo, base64Decode(_gif1x1));
+        await seed('$url?v=anim', MsCacheKind.photo, base64Decode(_gif1x1));
+      });
       AppSettings.instance.dataSaver = true;
       await pumpReal(
           tester,

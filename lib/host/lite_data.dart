@@ -48,7 +48,15 @@ String msCanonicalPhotoUrl(String url) {
   if (uri == null || _hasUnsafeQuery(uri)) return url;
   final kept = <String, String>{
     for (final e in uri.queryParameters.entries)
-      if (!kPhotoVariantQueryKeys.contains(e.key.toLowerCase()))
+      if (!kPhotoVariantQueryKeys.contains(e.key.toLowerCase()) ||
+          // A video poster/still/animated companion is a
+          // different stored picture, not a photo-size wish:
+          // stripping it turned the preview back into the
+          // video file and the picture never showed.
+          ((e.key.toLowerCase() == 'v' ||
+                  e.key.toLowerCase() == 'msv') &&
+              const {'poster', 'still', 'anim', 'animated'}
+                  .contains(e.value.toLowerCase())))
         e.key: e.value,
   };
   // Uri.replace cannot drop the query entirely, so the
@@ -62,6 +70,65 @@ String msCanonicalPhotoUrl(String url) {
     queryParameters: kept.isEmpty ? null : kept,
     fragment: uri.fragment.isEmpty ? null : uri.fragment,
   ).toString();
+}
+
+/// Server-resized photo variant (official picture fix).
+/// The backend now really shrinks photos (backfilled
+/// companions), so surfaces ask for the exact bucket
+/// instead of the huge original: avatar 96, thumb 320,
+/// feed 720, full 1280. Data Saver steps one bucket
+/// smaller. Animated profile/cover/advert/post surfaces
+/// ask for the compressed shrunk animated companion
+/// (?v=anim, capped 768KB) with Data Saver OFF and the
+/// still companion (?v=still) with it ON, never the
+/// multi-MB original. External/signed/site-asset URLs
+/// and video posters stay untouched.
+String msPhotoBucketForWidth(int? decodeWidth) {
+  final w = decodeWidth ?? 720;
+  if (w <= 160) return 'avatar';
+  if (w <= 400) return 'thumb';
+  if (w <= 900) return 'feed';
+  return 'full';
+}
+
+String msPhotoVariantUrl(String url,
+    {int? decodeWidth,
+    bool dataSaver = false,
+    bool shrinkAnimated = false,
+    bool stillWhenDataSaver = false}) {
+  if (url.isEmpty || !_isOwnMedia(url)) return url;
+  final uri = Uri.tryParse(url);
+  if (uri == null || _hasUnsafeQuery(uri)) return url;
+  final existing =
+      (uri.queryParameters['v'] ?? '').toLowerCase();
+  if (const {'poster', 'still', 'anim', 'animated'}
+      .contains(existing)) {
+    return url;
+  }
+  final path = uri.path.toLowerCase();
+  final animatedExt =
+      path.endsWith('.gif') || path.endsWith('.webp');
+  final String variant;
+  if (animatedExt && (shrinkAnimated || stillWhenDataSaver)) {
+    variant = (dataSaver && stillWhenDataSaver) ? 'still' : 'anim';
+  } else if (animatedExt && !shrinkAnimated) {
+    // Ordinary animated picture / explicit viewer / sticker:
+    // keep the animation itself, decode-capped on device.
+    return url;
+  } else {
+    var bucket = msPhotoBucketForWidth(decodeWidth);
+    if (dataSaver) {
+      const order = ['avatar', 'thumb', 'feed', 'full'];
+      final i = order.indexOf(bucket);
+      if (i > 0) bucket = order[i - 1];
+    }
+    variant = bucket;
+  }
+  return uri.replace(queryParameters: {
+    ...uri.queryParameters,
+    'v': variant,
+    if (dataSaver) 'mss': '1',
+  }).toString();
 }
 
 /// Animated profile/banner/advert shrink caps (item 10):
@@ -230,3 +297,42 @@ class MsDataMeter {
 /// tests: MB per 10 minutes for [bytes] moved in [seconds].
 double mbPer10MinutesFor(int bytes, int seconds) =>
     seconds <= 0 ? 0 : (bytes / (1024 * 1024)) * 600 / seconds;
+
+
+/// Picture preview for a video (correction 11). An explicit
+/// poster from the payload wins; when the payload has none
+/// (legacy posts, chat, stories and adverts whose poster_key
+/// is null) the backend's derived poster companion is asked
+/// for directly with ?v=poster, so Data Saver still shows
+/// the picture preview plus tap-to-play instead of a plain
+/// black box. External/signed videos keep only an explicit
+/// poster: no companion can be derived for them.
+String msVideoPosterUrl(String videoUrl, {String posterUrl = ''}) {
+  final explicit = posterUrl.trim();
+  if (explicit.isNotEmpty && explicit != 'null') {
+    return ApiClient.instance.mediaUrl(explicit);
+  }
+  final resolved = ApiClient.instance.mediaUrl(videoUrl);
+  if (resolved.isEmpty || !_isOwnMedia(resolved)) return '';
+  final uri = Uri.tryParse(resolved);
+  if (uri == null || _hasUnsafeQuery(uri)) return '';
+  final path = uri.path.toLowerCase();
+  final isVideo = path.endsWith('.mp4') ||
+      path.endsWith('.webm') ||
+      path.endsWith('.mov');
+  if (!isVideo) return '';
+  return uri.replace(queryParameters: {'v': 'poster'}).toString();
+}
+
+/// Every preview candidate in order: explicit poster first,
+/// derived companion second, so a stale explicit poster
+/// never hides a real preview.
+List<String> msVideoPosterCandidates(String videoUrl,
+    {String posterUrl = ''}) {
+  final out = <String>[];
+  final explicit = msVideoPosterUrl(videoUrl, posterUrl: posterUrl);
+  if (explicit.isNotEmpty) out.add(explicit);
+  final derived = msVideoPosterUrl(videoUrl);
+  if (derived.isNotEmpty && !out.contains(derived)) out.add(derived);
+  return out;
+}

@@ -77,6 +77,18 @@ bool loopingVideoCacheable(int? contentLength) =>
 
 String mediaCacheKey(String url, {String fallbackExt = 'mp4'}) {
   final clean = url.split('?').first.split('#').first;
+  // A poster/still/animated companion shares the video path
+  // but is a different picture: it must never collide with
+  // the clip's own disk entry (the collision deleted or
+  // replaced one with the other and the preview vanished).
+  final query = Uri.tryParse(url)?.queryParameters ?? const {};
+  final variant = (query['v'] ?? query['msv'] ?? '').toLowerCase();
+  final companion = const {
+    'poster', 'still', 'anim', 'animated',
+    'avatar', 'thumb', 'feed', 'full',
+  }.contains(variant)
+      ? '-$variant'
+      : '';
   var h1 = 0x811c9dc5, h2 = 0x01000193;
   for (final u in clean.codeUnits) {
     h1 = ((h1 ^ u) * 0x01000193) & 0xffffffff;
@@ -88,8 +100,12 @@ String mediaCacheKey(String url, {String fallbackExt = 'mp4'}) {
       .hasMatch(ext)
       ? ext
       : fallbackExt;
+  final extOut = companion.isNotEmpty &&
+          const {'mp4', 'webm', 'mov'}.contains(safeExt)
+      ? 'jpg'
+      : safeExt;
   return '${h1.toRadixString(16)}${h2.toRadixString(16)}'
-      '-${clean.length}.$safeExt';
+      '-${clean.length}$companion.$extOut';
 }
 
 /// Container sniff: MP4/MOV carry an ftyp box at bytes 4-8,
@@ -347,7 +363,7 @@ class MsMediaCache {
       if (headers != null) req.headers.addAll(headers);
       final res = await ApiClient.instance.sharedClient.send(req).timeout(const Duration(seconds: 30));
       if (res.statusCode != 200 ||
-          !videoContentTypeOk(res.headers['content-type']) ||
+          !msCacheContentTypeOk(kind, res.headers['content-type']) ||
           !videoCacheableSize(res.contentLength, capBytes)) {
         // Abort without draining: never download a clip just to
         // discard it. Cancelling the subscription closes the
