@@ -1,22 +1,22 @@
-/// Join sequencing for realtimekit_core (root cause of silent calls,
-/// 2026-12-27).
+/// Join sequencing for realtimekit_core (root causes of silent
+/// calls, 2026-12-27 and 2026-12-29).
 ///
-/// The SDK's Dart `init()` invokes its `onSuccess` callback as soon as
-/// the native `init` method-channel call returns, which is BEFORE the
-/// native client has finished initialising: the reliable signal is
-/// `RtkMeetingRoomEventListener.onMeetingInitCompleted`. Joining from
-/// `init(onSuccess:)` therefore calls `joinRoom()` on a client that is
-/// not ready, the join fails or is dropped, and a join-once guard then
-/// blocks the real join when init does complete. The phone never
-/// enters the room, so it publishes no audio/video and receives none:
-/// silence at both ends, on voice and video, against mobile and PWA.
+/// 2026-12-27: the SDK's Dart `init()` onSuccess fires before native
+/// init completes, so joining from it joins too early and the join
+/// is dropped. Join on `onMeetingInitCompleted`.
 ///
-/// This gate is the single decision point: join only after init
-/// completed (or a long fallback timeout, in case the listener never
-/// fires), exactly once per attempt, with bounded retries when a join
-/// attempt fails instead of latching shut forever.
+/// 2026-12-29: realtimekit_core 0.1.6's Dart wrapper never forwards
+/// or invokes init's onSuccess/onError at all, so a fallback timer
+/// armed inside onSuccess never arms, and if the init-completed
+/// listener event is lost (native singleton cleanup race on repeat
+/// calls in one app session) join is never attempted: receiver stuck
+/// Connecting, caller ringback forever, camera never on. So the
+/// fallback is armed unconditionally at init call time and retries
+/// joinRoom() every couple of seconds until joined or the connect
+/// timeout, including reopening a join attempt that produced
+/// neither success nor failure (stalled).
 class CallJoinGate {
-  CallJoinGate({this.maxAttempts = 3});
+  CallJoinGate({this.maxAttempts = 12});
 
   final int maxAttempts;
   bool initCallbackFired = false;
@@ -26,6 +26,7 @@ class CallJoinGate {
   int attempts = 0;
 
   /// `init(onSuccess:)` fired. This must NEVER trigger a join.
+  /// (In 0.1.6 it never fires at all; kept for SDK upgrades.)
   void onInitCallback() {
     initCallbackFired = true;
   }
@@ -37,12 +38,12 @@ class CallJoinGate {
     return _tryStartJoin();
   }
 
-  /// Long-stop fallback: init callback fired but the completed
-  /// listener never arrived. After a generous wait the native client
-  /// is either ready or dead; one join attempt is safe because a
-  /// failure re-opens the gate for the real init-completed signal.
+  /// Periodic fallback tick, armed unconditionally when init() is
+  /// called (never inside the dead onSuccess). Retries the join
+  /// until joined or attempts run out; an early join that fails
+  /// because native init was not ready just reopens the gate.
   bool onFallbackTimeout() {
-    if (!initCallbackFired || initCompleted) return false;
+    if (initCompleted) return false;
     return _tryStartJoin();
   }
 
@@ -53,21 +54,24 @@ class CallJoinGate {
     return true;
   }
 
-  /// A join attempt failed. Returns true when a retry is allowed
-  /// (init already completed and attempts remain); when init has not
-  /// completed yet the gate simply re-opens so the init-completed
-  /// signal can start the real join.
+  /// A join attempt failed. Returns true when a retry is allowed,
+  /// whether or not init-completed ever arrived.
   bool onJoinFailed() {
     joinInFlight = false;
     if (joined) return false;
-    if (!initCompleted) return false;
     return attempts < maxAttempts;
   }
 
   /// Retry timer fired after a failed attempt.
-  bool onRetry() {
-    if (!initCompleted) return false;
-    return _tryStartJoin();
+  bool onRetry() => _tryStartJoin();
+
+  /// A join attempt produced neither success nor failure within
+  /// the stall window (lost native callback). Reopen so the
+  /// periodic fallback can try again instead of latching shut.
+  bool onJoinStalled() {
+    if (!joinInFlight || joined) return false;
+    joinInFlight = false;
+    return attempts < maxAttempts;
   }
 
   /// Join succeeded. Idempotent: the SDK can report it through both

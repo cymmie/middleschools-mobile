@@ -164,8 +164,8 @@ void main() {
       expect(cache, contains('cachedOnly'));
       final app = read('lib/host/app.dart');
       expect(app, contains('TickerMode(enabled:index==i'));
-      expect(app, contains('v0.3.35'));
-      expect(read('pubspec.yaml'), contains('version: 0.3.35+38'));
+      expect(app, contains('v0.3.36'));
+      expect(read('pubspec.yaml'), contains('version: 0.3.36+39'));
     });
   });
 }

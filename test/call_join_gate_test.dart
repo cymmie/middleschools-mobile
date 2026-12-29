@@ -27,7 +27,7 @@ void main() {
     gate.onInitCallback();
     // Fallback timeout joins, fails because init was not ready.
     expect(gate.onFallbackTimeout(), isTrue);
-    expect(gate.onJoinFailed(), isFalse);
+    expect(gate.onJoinFailed(), isTrue);
     // The real signal can still join: not latched shut.
     expect(gate.onInitCompleted(), isTrue);
     expect(gate.onJoined(), isTrue);
@@ -47,11 +47,22 @@ void main() {
     expect(gate.attempts, 3);
   });
 
-  test('fallback timeout does nothing without init callback', () {
+  test('fallback joins even when init callbacks never fire', () {
+    // 2026-12-29: realtimekit_core 0.1.6 never invokes init
+    // onSuccess, and init-completed can be lost on repeat calls.
+    // The unconditional fallback must still attempt the join.
     final gate = CallJoinGate();
+    expect(gate.onFallbackTimeout(), isTrue);
+    expect(gate.attempts, 1);
+  });
+
+  test('stalled join reopens for the periodic fallback', () {
+    final gate = CallJoinGate();
+    expect(gate.onFallbackTimeout(), isTrue);
     expect(gate.onFallbackTimeout(), isFalse);
-    gate.onInitCallback();
-    expect(gate.onInitCompleted(), isTrue);
-    expect(gate.onFallbackTimeout(), isFalse);
+    expect(gate.onJoinStalled(), isTrue);
+    expect(gate.onRetry(), isTrue);
+    expect(gate.onJoined(), isTrue);
+    expect(gate.onJoinStalled(), isFalse);
   });
 }

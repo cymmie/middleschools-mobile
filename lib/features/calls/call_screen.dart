@@ -229,6 +229,7 @@ class _CallBodyState extends State<_CallBody> {
   /// tapping call again in chat) returns to the live call instead
   /// of starting a duplicate meeting.
   static final Map<String,_CallBodyState> _active={};
+  static Future<void>? _teardown;
   bool _duplicate=false;
   bool _allowPop=false;
   OverlayEntry? _overlayEntry;
@@ -269,6 +270,7 @@ class _CallBodyState extends State<_CallBody> {
       'settings, then call again.'));
   late final _ParticipantsListener participantsListener=
     _ParticipantsListener(
+      onParticipantChanged:(p,present)=>mergeRemote(p,present),
       onActiveSpeaker:(p){
         if(mounted) setState(()=>activeSpeakerId=p?.id);
       },
@@ -290,6 +292,26 @@ class _CallBodyState extends State<_CallBody> {
     }
   }
   void attachOverlay(OverlayEntry entry)=>_overlayEntry=entry;
+  /// Participant join/leave/audio/video events refresh the remote
+  /// list directly; participantsStream alone can miss the update
+  /// that carries remote video, leaving a black/avatar stage while
+  /// audio already flows.
+  void mergeRemote(RtkRemoteParticipant p,bool present){
+    if(!mounted) return;
+    setState((){
+      remotes=[for(final r in remotes) if(r.id!=p.id) r,
+        if(present) p];
+      remoteVideo=null;
+      for(final r in remotes){ if(r.videoEnabled){ remoteVideo=r; break; } }
+    });
+    if(present && !speakerApplied) applySpeaker(speaker,quiet:true);
+  }
+  void logCall(String stage,String detail){
+    ApiClient.instance.postJson('/api/client-errors',{'errors':[
+      {'kind':'call','message':'$stage $detail kind=${widget.kind} '
+        'incoming=${widget.incoming}','source':'mobile/call',
+       'view':'call'}]}).catchError((_)=>null);
+  }
   /// Leave this host only: remove the overlay pill when minimised,
   /// pop the route when full screen. Either way dispose() runs the
   /// one real teardown.
@@ -410,16 +432,28 @@ class _CallBodyState extends State<_CallBody> {
     try{ m?.removeSelfEventListener(selfListener); }catch(_){}
     try{ m?.removeParticipantsEventListener(participantsListener);
     }catch(_){}
-    // Leave, then clean native listeners as the SDK prescribes, so a
-    // later call in the same app session can init again.
-    try{
-      m?.leaveRoom(onSuccess:(){
-        try{ m?.cleanAllNativeListeners(); }catch(_){}
-      },onError:(_){
-        try{ m?.cleanAllNativeListeners(); }catch(_){}
+    // Leave only. cleanAllNativeListeners() cancels every
+    // EventChannel subscription on the native singleton; if it
+    // landed after the next call registered its listeners it
+    // stripped that call's init-completed event and the receiver
+    // never joined (2026-12-29). Dart listeners are already
+    // removed above. Teardown is serialized: the next call waits
+    // for this leave (bounded) before init.
+    if(m!=null){
+      final done=Completer<void>();
+      _teardown=done.future;
+      Timer(const Duration(seconds:3),(){
+        if(!done.isCompleted) done.complete();
       });
-    }catch(_){
-      try{ m?.cleanAllNativeListeners(); }catch(_){}
+      try{
+        m.leaveRoom(onSuccess:(){
+          if(!done.isCompleted) done.complete();
+        },onError:(_){
+          if(!done.isCompleted) done.complete();
+        });
+      }catch(_){
+        if(!done.isCompleted) done.complete();
+      }
     }
     super.dispose();
   }
@@ -460,6 +494,10 @@ class _CallBodyState extends State<_CallBody> {
       return;
     }
     await requestCallPermissions();
+    // Never init while the previous call's leave is still in
+    // flight on the native singleton (bounded wait).
+    try{ await _teardown?.timeout(const Duration(seconds:3)); }
+    catch(_){}
     if(ended || !mounted) return;
     final m=RealtimekitClient();
     meeting=m;
@@ -486,17 +524,28 @@ class _CallBodyState extends State<_CallBody> {
       // Joining here was the silent-call bug. Only the room
       // listener's onMeetingInitCompleted joins (see CallJoinGate),
       // with a long-stop fallback if that listener never fires.
-      onSuccess:(){
-        joinGate.onInitCallback();
-        joinFallbackTimer?.cancel();
-        joinFallbackTimer=Timer(const Duration(seconds:5),(){
-          if(!ended && mounted && joinGate.onFallbackTimeout()) {
-            joinRoom();
-          }
-        });
-      },
+      onSuccess:()=>joinGate.onInitCallback(),
       onError:(e)=>fail('Call could not connect: '
         '${e?.message ?? 'unknown error'}'));
+    // realtimekit_core 0.1.6 never invokes init onSuccess/onError,
+    // so the fallback is armed unconditionally here, not inside
+    // onSuccess (that dead timer was the 2026-12-29 stuck-
+    // Connecting bug). Tick every 2s: retry joinRoom until joined,
+    // reopening attempts that stall with no callback either way.
+    logCall('init','attempts start');
+    joinFallbackTimer?.cancel();
+    var ticks=0;
+    joinFallbackTimer=Timer.periodic(const Duration(seconds:2),(_){
+      if(ended || !mounted || joined){
+        joinFallbackTimer?.cancel(); return;
+      }
+      ticks++;
+      if(joinGate.joinInFlight && ticks%2==0) joinGate.onJoinStalled();
+      if(joinGate.onFallbackTimeout() || joinGate.onRetry()) {
+        logCall('join-retry','attempt ${joinGate.attempts}');
+        joinRoom();
+      }
+    });
   }
   void joinRoom(){
     final m=meeting;
@@ -518,7 +567,8 @@ class _CallBodyState extends State<_CallBody> {
     // No retry left (or init not completed yet, in which case the
     // init-completed signal still joins): only surface a failure
     // once init completed and attempts are exhausted.
-    if(joinGate.initCompleted && !mediaFailed) {
+    logCall('join-failed','${e?.message ?? e}');
+    if(!mediaFailed) {
       mediaFailed=true;
       fail('Call could not connect: ${e?.message ?? 'unknown error'}');
     }
@@ -529,6 +579,7 @@ class _CallBodyState extends State<_CallBody> {
     // SDK reports join via callback and room listener: run once.
     if(!joinGate.onJoined()) return;
     mediaFailed=false; connectTimer?.cancel();
+    logCall('joined','attempt ${joinGate.attempts}');
     setState(()=>joined=true);
     if(!widget.incoming && answeredAt==null && mounted &&
         serverStatus!='declined' && serverStatus!='no_answer') {
@@ -1051,7 +1102,7 @@ class _CallBodyState extends State<_CallBody> {
         boxShadow:const[BoxShadow(color:Color(0x66000000),
           blurRadius:18,offset:Offset(0,8))]),
       child:ClipRRect(borderRadius:BorderRadius.circular(16),
-        child:(videoOn && joined)
+        child:(videoOn && meeting!=null)
           ? const VideoView(isSelfParticipant:true)
           : Center(child:MsAvatar(name:ApiClient.instance.myName,
               imageUrl:ApiClient.instance
@@ -1152,7 +1203,7 @@ class _CallBodyState extends State<_CallBody> {
         picture:ApiClient.instance
           .userMedia(ApiClient.instance.user,'avatar'),
         tileMuted:muted,speaking:false,reaction:reactions['me'],
-        video:(videoOn && joined)
+        video:(videoOn && meeting!=null)
           ? const VideoView(isSelfParticipant:true) : null,
         you:true),
     ];
@@ -1449,10 +1500,19 @@ class _SelfListener extends RtkSelfEventListener {
 }
 
 class _ParticipantsListener extends RtkParticipantsEventListener {
+  final void Function(RtkRemoteParticipant,bool) onParticipantChanged;
   final void Function(RtkRemoteParticipant?) onActiveSpeaker;
   final void Function(String,Map<String,dynamic>) onBroadcast;
-  _ParticipantsListener({required this.onActiveSpeaker,
-    required this.onBroadcast});
+  _ParticipantsListener({required this.onParticipantChanged,
+    required this.onActiveSpeaker,required this.onBroadcast});
+  @override void onParticipantJoin(RtkRemoteParticipant p)=>
+    onParticipantChanged(p,true);
+  @override void onParticipantLeave(RtkRemoteParticipant p)=>
+    onParticipantChanged(p,false);
+  @override void onAudioUpdate(RtkRemoteParticipant p,bool e)=>
+    onParticipantChanged(p,true);
+  @override void onVideoUpdate(RtkRemoteParticipant p,bool e)=>
+    onParticipantChanged(p,true);
   @override void onActiveSpeakerChanged(
       RtkRemoteParticipant? participant)=>onActiveSpeaker(participant);
   @override void onNewBroadcastMessage(
