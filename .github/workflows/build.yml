@@ -204,11 +204,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: middleschools-debug-apk, path: build/app/outputs/flutter-apk/*.apk }
       - name: Release AAB
-        run: flutter build appbundle --release
+        # --no-tree-shake-icons required: custom Expo icon codepoints are not in
+        # MaterialIcons font; subsetting fails (IconTreeShakerException, v0.3.38 CI).
+        run: flutter build appbundle --release --no-tree-shake-icons
       - uses: actions/upload-artifact@v4
         with: { name: middleschools-release-aab, path: build/app/outputs/bundle/release/*.aab }
       - name: Release APK for students
-        run: flutter build apk --release --split-per-abi
+        run: flutter build apk --release --split-per-abi --no-tree-shake-icons
       - name: Verify launcher class and signing certificate
         run: |
           python3 - <<'PYEOF'
