@@ -1,22 +1,21 @@
+import 'package:flutter/services.dart';
 import 'api_client.dart';
 
-/// Lite data layer (v0.3.33): exact-size image variant URLs,
-/// lowest-rendition video URLs and an honest session data meter
-/// (MB per 10 minutes by category). Variant parameters use ms-
-/// prefixed names so they never collide with the cache-bust v=
-/// hash or any signed-URL parameter. The current worker reads
-/// only the pathname for /media/, so these URLs are a safe
-/// no-op today and become real savings the day the backend
-/// serves variants/renditions; no client change will be needed.
-
-const List<int> kImageVariantBuckets = [96, 192, 360, 540, 720, 1080];
-
-int imageVariantBucket(int width) {
-  for (final b in kImageVariantBuckets) {
-    if (width <= b) return b;
-  }
-  return kImageVariantBuckets.last;
-}
+/// Lite data layer: one canonical photo URL everywhere,
+/// lowest-rendition video URLs and an honest session data
+/// meter (MB per 10 minutes by category).
+///
+/// Item 12: until the server really resizes photos, variant
+/// query parameters (msw/msq/msf/w and the old
+/// v=avatar/thumb/feed/full labels) only made the same photo
+/// download again under a new URL at every surface, because
+/// the worker reads only the pathname for /media/. They are
+/// gone. Every photo surface now asks for the one canonical
+/// URL, checks the disk cache first (MsMediaCache) and keeps
+/// a decode cap (cacheWidth) so memory stays Lite even
+/// though the stored file is the original. When the backend
+/// serves real resized variants, this is the one place that
+/// learns about them again.
 
 bool _isOwnMedia(String url) =>
     url.startsWith(ApiClient.base) &&
@@ -29,41 +28,67 @@ bool _hasUnsafeQuery(Uri uri) => uri.queryParameters.keys.any((k) {
           key.contains('expires');
     });
 
-/// Exact-size static image variant. Animated media (GIF/WebP/
-/// HEIC) and video are returned untouched: resizing them would
-/// flatten the Premium animation. External and signed URLs are
-/// untouched so their signatures stay valid.
-String msImageVariantUrl(String url,
-    {required int width, bool dataSaver = false}) {
+/// Query keys that only ever described a client-side
+/// variant wish, never a different stored object.
+const Set<String> kPhotoVariantQueryKeys = {
+  'msw', 'msq', 'msf', 'msv', 'w', 'v',
+};
+
+/// The one photo URL used at every surface for [url]: our
+/// own unsigned media loses every variant/cache-bust
+/// parameter, so avatar, feed, chat, story, banner, advert
+/// and fullscreen all share one disk-cache entry and one
+/// download. External and signed URLs are untouched so
+/// their signatures stay valid, and a replaced avatar or
+/// cover still arrives under a new storage key, so no
+/// cache-bust parameter is needed to see it.
+String msCanonicalPhotoUrl(String url) {
   if (url.isEmpty || !_isOwnMedia(url)) return url;
   final uri = Uri.tryParse(url);
   if (uri == null || _hasUnsafeQuery(uri)) return url;
-  final path = uri.path.toLowerCase();
-  final isStatic = path.endsWith('.jpg') ||
-      path.endsWith('.jpeg') ||
-      path.endsWith('.png');
-  if (!isStatic) return url;
-  final bucket = imageVariantBucket(width);
-  return uri.replace(queryParameters: {
-    ...uri.queryParameters,
-    'v': bucket <= 96
-        ? 'avatar'
-        : bucket <= 360
-            ? 'thumb'
-            : bucket <= 720
-                ? 'feed'
-                : 'full',
-    'w': '$bucket',
-    'msw': '$bucket',
-    'msq': dataSaver ? '55' : '72',
-    'msf': 'webp',
-  }).toString();
+  final kept = <String, String>{
+    for (final e in uri.queryParameters.entries)
+      if (!kPhotoVariantQueryKeys.contains(e.key.toLowerCase()))
+        e.key: e.value,
+  };
+  // Uri.replace cannot drop the query entirely, so the
+  // canonical URL is rebuilt without it.
+  return Uri(
+    scheme: uri.scheme,
+    userInfo: uri.userInfo,
+    host: uri.host,
+    port: uri.hasPort ? uri.port : null,
+    path: uri.path,
+    queryParameters: kept.isEmpty ? null : kept,
+    fragment: uri.fragment.isEmpty ? null : uri.fragment,
+  ).toString();
 }
+
+/// Animated profile/banner/advert shrink caps (item 10):
+/// with Data Saver OFF the animation still plays, but it
+/// decodes way down at these widths instead of the full
+/// stored size. With Data Saver ON those surfaces show a
+/// still first frame (or, for a video loop with nothing
+/// cached, the plain fallback) and download nothing new
+/// for the animation.
+const int kAnimatedAvatarDecodeWidth = 192;
+const int kAnimatedBannerDecodeWidth = 360;
+const int kAnimatedAdvertDecodeWidth = 360;
+
+/// Voice notes record at 24kbps mono (item 8): about 3KB
+/// per second, so a one minute note is roughly 180KB to
+/// upload and for every listener to download once into
+/// the disk cache.
+const int kVoiceNoteBitRate = 24000;
+const int kVoiceNoteSampleRate = 22050;
+const int kVoiceNoteChannels = 1;
 
 /// Lowest playable rendition first. Data Saver asks for the
 /// 360p class, normal mobile autoplay the 480p class, and only
 /// an explicit fullscreen view asks for 720p (still 360p under
-/// Data Saver). Autoplay itself is never gated by this.
+/// Data Saver). The disk-cache key ignores the query, so a
+/// clip saved under Data Saver is the same cache entry
+/// rewatched later at zero data.
 String msVideoVariantUrl(String url,
     {bool dataSaver = false, bool fullscreen = false}) {
   if (url.isEmpty || !_isOwnMedia(url)) return url;
@@ -83,27 +108,77 @@ String msVideoVariantUrl(String url,
   }).toString();
 }
 
-/// Session data meter: real bytes this app moved, by category,
-/// so MB per 10 minutes is measured, never claimed. API and
-/// upload bytes are counted in ApiClient, media-cache downloads
-/// in MsMediaCache. Streamed video bytes are counted by the
-/// player only where the platform reports them, so the meter
-/// labels itself a floor, not the carrier bill.
+/// Session bytes from two Android TrafficStats UID counters.
+/// Counters are cumulative since boot and reset on reboot, so a
+/// current value below the baseline means the counter restarted:
+/// everything counted since then is session traffic. Unsupported
+/// (-1) on either side yields 0, never a negative total.
+int trafficSessionBytes(int baseline, int current) {
+  if (baseline < 0 || current < 0) return 0;
+  return current >= baseline ? current - baseline : current;
+}
+
+/// Session data meter. The headline total is the real Android
+/// TrafficStats UID counter (rx + tx for this app only, read
+/// natively in MainActivity), so it includes photos, streamed
+/// video, calls and raw chat sockets that no Dart code path can
+/// see. A baseline is captured at startup and the session total
+/// is the counter delta. The per-category Dart counts (API,
+/// upload, media cache) stay as a breakdown floor and as the
+/// fallback total where TrafficStats is unsupported.
 class MsDataMeter {
   MsDataMeter._();
   static final MsDataMeter instance = MsDataMeter._();
+  static const _channel = MethodChannel('middleschools/data');
 
-  final DateTime startedAt = DateTime.now();
+  DateTime startedAt = DateTime.now();
   final Map<String, int> _down = {};
   final Map<String, int> _up = {};
+  int? _baseRx;
+  int? _baseTx;
+  int? _lastRx;
+  int? _lastTx;
 
   void record(String category, {int down = 0, int up = 0}) {
     if (down > 0) _down[category] = (_down[category] ?? 0) + down;
     if (up > 0) _up[category] = (_up[category] ?? 0) + up;
   }
 
-  int get totalDown => _down.values.fold(0, (a, b) => a + b);
-  int get totalUp => _up.values.fold(0, (a, b) => a + b);
+  /// True once Android returned real UID counters.
+  bool get hasNativeTraffic => _baseRx != null && _lastRx != null;
+  int get nativeDown => hasNativeTraffic
+      ? trafficSessionBytes(_baseRx!, _lastRx!) : 0;
+  int get nativeUp => hasNativeTraffic
+      ? trafficSessionBytes(_baseTx!, _lastTx!) : 0;
+
+  /// Read the UID counters. The first successful read is the
+  /// session baseline (call it at startup, before traffic); later
+  /// reads refresh the session total. Never throws: unsupported
+  /// platforms keep the category-count fallback.
+  Future<bool> sampleNativeTraffic() async {
+    try {
+      final r = await _channel
+          .invokeMapMethod<String, dynamic>('uidTraffic');
+      final rx = (r?['rx'] as num?)?.toInt() ?? -1;
+      final tx = (r?['tx'] as num?)?.toInt() ?? -1;
+      if (rx < 0 || tx < 0) return false;
+      if (_baseRx == null) {
+        _baseRx = rx;
+        _baseTx = tx;
+        startedAt = DateTime.now();
+      }
+      _lastRx = rx;
+      _lastTx = tx;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  int get categoryDown => _down.values.fold(0, (a, b) => a + b);
+  int get categoryUp => _up.values.fold(0, (a, b) => a + b);
+  int get totalDown => hasNativeTraffic ? nativeDown : categoryDown;
+  int get totalUp => hasNativeTraffic ? nativeUp : categoryUp;
   int get totalBytes => totalDown + totalUp;
 
   Map<String, int> get downByCategory => Map.unmodifiable(_down);
@@ -126,6 +201,9 @@ class MsDataMeter {
             (now ?? DateTime.now()).difference(startedAt).inSeconds,
         'downByCategory': downByCategory,
         'upByCategory': upByCategory,
+        'nativeTraffic': hasNativeTraffic,
+        'nativeDown': nativeDown,
+        'nativeUp': nativeUp,
         'totalBytes': totalBytes,
         'mbPer10Minutes': mbPer10Minutes(now),
       };
@@ -133,6 +211,18 @@ class MsDataMeter {
   void debugReset() {
     _down.clear();
     _up.clear();
+    _baseRx = null;
+    _baseTx = null;
+    _lastRx = null;
+    _lastTx = null;
+  }
+
+  /// Test seam: seed native counters without a platform channel.
+  void debugSeedNative(int baseRx, int baseTx, int lastRx, int lastTx) {
+    _baseRx = baseRx;
+    _baseTx = baseTx;
+    _lastRx = lastRx;
+    _lastTx = lastTx;
   }
 }
 

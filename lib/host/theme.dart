@@ -89,7 +89,9 @@ class AppSettings extends ChangeNotifier {
   static final AppSettings instance = AppSettings._();
   AppSettings._();
   String themeChoice = 'auto'; // dark | light | auto | system
-  bool dataSaver = false;
+  // Data Saver defaults ON for new and unset users (Lite rule);
+  // an explicit student choice in Settings is always kept.
+  bool dataSaver = true;
   bool videoAutoplayMobileData = true;
   String autoDownload = 'wifi'; // wifi | mobile | never
   bool saveToGallery = true;
@@ -121,7 +123,7 @@ class AppSettings extends ChangeNotifier {
   Future<void> restore() async {
     final p = await SharedPreferences.getInstance();
     themeChoice = p.getString('theme_choice') ?? 'auto';
-    dataSaver = p.getBool('data_saver') ?? false;
+    dataSaver = p.getBool('data_saver') ?? true;
     videoAutoplayMobileData = p.getBool('video_autoplay_mobile') ?? true;
     autoDownload = p.getString('auto_download') ?? 'wifi';
     saveToGallery = p.getBool('save_to_gallery') ?? true;

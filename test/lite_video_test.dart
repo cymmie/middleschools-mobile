@@ -7,7 +7,7 @@ import 'package:middleschools/host/media_cache.dart';
 import 'package:middleschools/host/video_playback.dart';
 
 void main() {
-  group('every video autoplays unmuted, no tap gate', () {
+  group('Data Saver OFF autoplays unmuted, ON poster plus tap', () {
     test('legacy no-poster video autoplays', () {
       expect(videoAutoplayAllowed(posterUrl: '', dataSaver: false),
           isTrue);
@@ -18,13 +18,15 @@ void main() {
               posterUrl: '/media/poster.jpg', dataSaver: false),
           isTrue);
     });
-    test('Data Saver never gates autoplay behind a tap', () {
+    test('Data Saver ON is poster plus tap, never autoplay', () {
       expect(
           videoAutoplayAllowed(
               posterUrl: '/media/poster.jpg', dataSaver: true),
-          isTrue);
+          isFalse);
       expect(videoAutoplayAllowed(posterUrl: '', dataSaver: true),
-          isTrue);
+          isFalse);
+      expect(videoTapToPlayRequired(dataSaver: true), isTrue);
+      expect(videoTapToPlayRequired(dataSaver: false), isFalse);
     });
     test('visible-only: 60 percent or half the viewport', () {
       expect(shouldAutoplayVideo(0), isFalse);
@@ -123,14 +125,15 @@ void main() {
 
   group('source gates', () {
     String read(String path) => File(path).readAsStringSync();
-    test('no tap-to-play gate anywhere in lib', () {
+    test('tap-to-play only as the Data Saver poster gate', () {
       final lib = Directory('lib')
           .listSync(recursive: true)
           .whereType<File>()
           .where((f) => f.path.endsWith('.dart'))
           .map((f) => f.readAsStringSync())
           .join('\n');
-      expect(lib, isNot(contains('Tap to play')));
+      expect(lib, contains('Tap to play'));
+      expect(lib, contains('_awaitingTap'));
       expect(lib, isNot(contains('_tapLoaded')));
       expect(lib, isNot(contains('saves data')));
     });
@@ -161,8 +164,8 @@ void main() {
       expect(cache, contains('cachedOnly'));
       final app = read('lib/host/app.dart');
       expect(app, contains('TickerMode(enabled:index==i'));
-      expect(app, contains('v0.3.33'));
-      expect(read('pubspec.yaml'), contains('version: 0.3.33+36'));
+      expect(app, contains('v0.3.34'));
+      expect(read('pubspec.yaml'), contains('version: 0.3.34+37'));
     });
   });
 }

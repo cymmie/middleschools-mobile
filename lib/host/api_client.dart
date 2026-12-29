@@ -13,12 +13,24 @@ class ApiException implements Exception {
 
 /// Real backend client. Session is the server ms_session cookie,
 /// captured on login and persisted on device. No background polling.
+///
+/// One shared connection: every API call, upload and raw media
+/// fetch goes through the single keep-alive http.Client below,
+/// never a fresh client (and fresh TLS handshake) per request.
+/// Identical GETs already in flight coalesce into one request.
 class ApiClient {
   static const base = 'https://middleschools.pages.dev';
   String? cookie;
   Map<String,dynamic>? user;
   static final ApiClient instance = ApiClient._();
   ApiClient._();
+  http.Client _client = http.Client();
+  /// Test seam: swap the shared connection for a fake.
+  void debugSetClient(http.Client client) => _client = client;
+  /// The one shared connection, for media fetches outside the
+  /// JSON API (media cache, chat media, voice notes).
+  http.Client get sharedClient => _client;
+  final Map<String,Future<dynamic>> _inFlightGets = {};
   bool get signedIn => cookie != null && cookie!.isNotEmpty;
   String get myId => '${user?['id'] ?? ''}';
   String get myName => '${user?['name'] ?? 'Student'}';
@@ -48,7 +60,13 @@ class ApiClient {
   // Cleared whenever the signed-in account changes.
   static const int _etagCacheCap = 32;
   final Map<String,(String,dynamic)> _etagCache = {};
-  void _clearEtagCache() => _etagCache.clear();
+  Map<String,dynamic>? _communitiesCache;
+  DateTime? _communitiesAt;
+  void _clearEtagCache() {
+    _etagCache.clear();
+    _communitiesCache = null;
+    _communitiesAt = null;
+  }
   dynamic _decode(http.Response r, [String category = 'api']) {
     MsDataMeter.instance.record(category, down: r.bodyBytes.length);
     dynamic body;
@@ -67,12 +85,36 @@ class ApiClient {
     }
     return body;
   }
-  Future<dynamic> getJson(String path) async {
+  /// Coalescing GET: concurrent identical paths share one
+  /// in-flight request on the shared connection (School and
+  /// Class both asking for communities, Home and Profile both
+  /// asking for the home feed, push fan-out hitting one list).
+  /// Each caller gets its own deep copy, so screens mutating
+  /// their rows never mutate each other.
+  Future<dynamic> getJson(String path) {
+    final existing = _inFlightGets[path];
+    if (existing != null) return existing.then(_deepCopy);
+    final future = _getJsonOnce(path);
+    _inFlightGets[path] = future;
+    future.then((_) {
+      if (identical(_inFlightGets[path], future)) {
+        _inFlightGets.remove(path);
+      }
+    }, onError: (_) {
+      if (identical(_inFlightGets[path], future)) {
+        _inFlightGets.remove(path);
+      }
+    });
+    return future.then(_deepCopy);
+  }
+  dynamic _deepCopy(dynamic v) =>
+      v == null ? null : jsonDecode(jsonEncode(v));
+  Future<dynamic> _getJsonOnce(String path) async {
     final category = path.startsWith('/api/ad/') ? 'advert' : 'api';
     final cached = _etagCache[path];
     final headers = {..._headers,
       if (cached != null) 'If-None-Match': cached.$1};
-    final r = await http.get(Uri.parse('$base$path'), headers:headers)
+    final r = await _client.get(Uri.parse('$base$path'), headers:headers)
         .timeout(const Duration(seconds:25));
     if (r.statusCode == 304 && cached != null) {
       MsDataMeter.instance.record(category, down: r.bodyBytes.length);
@@ -89,12 +131,52 @@ class ApiClient {
     }
     return body;
   }
+  /// School/Class community header, shared by every surface.
+  /// Cached for five minutes (member counts move slowly) and
+  /// coalesced while in flight, so opening School, Class and
+  /// My Classes, or pull-refreshing, never refetches it in a
+  /// loop. Cleared when the signed-in account changes.
+  Future<Map<String,dynamic>> communities({bool force = false}) async {
+    final at = _communitiesAt;
+    if (!force && _communitiesCache != null && at != null &&
+        DateTime.now().difference(at) < const Duration(minutes: 5)) {
+      return Map<String,dynamic>.from(
+          _deepCopy(_communitiesCache) as Map);
+    }
+    final r = await getJson('/api/communities');
+    final map = Map<String,dynamic>.from(r as Map);
+    _communitiesCache = map;
+    _communitiesAt = DateTime.now();
+    return Map<String,dynamic>.from(_deepCopy(map) as Map);
+  }
+  /// One student's posts only (item 9), by convention with
+  /// the backend: GET /api/users/:id/posts answers
+  /// {posts: [...]} in the same post shape as /api/posts
+  /// (a bare list, or items/data, is also accepted). This
+  /// replaces filtering the whole home feed on the phone
+  /// just to show one profile. Graceful fallback: null
+  /// when the endpoint is not there yet (404), errors, or
+  /// answers an unknown shape, and the caller falls back
+  /// to posts embedded in /api/users/:id, then to the old
+  /// home-feed filter. An empty list is a real answer
+  /// (the student has no posts) and never falls back.
+  Future<List<dynamic>?> userPosts(String userId) async {
+    final id = userId.trim();
+    if (id.isEmpty) return null;
+    try {
+      final r = await getJson(
+          '/api/users/${Uri.encodeComponent(id)}/posts');
+      return parseUserPosts(r);
+    } catch (_) {
+      return null;
+    }
+  }
   Future<dynamic> postJson(String path, [Map<String,dynamic> body = const {}, Duration timeout = const Duration(seconds:25)]) async =>
-      _decode(await http.post(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(timeout));
+      _decode(await _client.post(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(timeout));
   Future<dynamic> patchJson(String path, Map<String,dynamic> body) async =>
-      _decode(await http.patch(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(const Duration(seconds:25)));
+      _decode(await _client.patch(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(const Duration(seconds:25)));
   Future<dynamic> deleteJson(String path) async =>
-      _decode(await http.delete(Uri.parse('$base$path'), headers:_headers).timeout(const Duration(seconds:25)));
+      _decode(await _client.delete(Uri.parse('$base$path'), headers:_headers).timeout(const Duration(seconds:25)));
 
   /// True only for accounts created after email confirmation
   /// launched that have not confirmed yet. Existing accounts are
@@ -110,6 +192,7 @@ class ApiClient {
   }
   Future<Map<String,dynamic>> signup(Map<String,dynamic> body) async {
     final r = await postJson('/api/auth/signup', body);
+    _clearEtagCache();
     user = Map<String,dynamic>.from((r as Map)['user'] as Map);
     await _persist(); return Map<String,dynamic>.from(r);
   }
@@ -165,16 +248,56 @@ class ApiClient {
     return until is num && until>DateTime.now().millisecondsSinceEpoch;
   }
   /// Multipart upload to R2 via backend /api/upload. Returns key/url.
-  Future<Map<String,dynamic>> uploadMedia(String filePath,String kind,String mime) async {
+  /// Lite companions (poster, still, low200/low rendition and
+  /// meta_* fields) ride in the SAME request, so a video post
+  /// is one upload, never an original plus separate companion
+  /// uploads burning student data and quota.
+  Future<Map<String,dynamic>> uploadMedia(String filePath,String kind,String mime,
+      {Map<String,String> fields = const {},
+       List<({String field,String path,String mime})> companions = const []}) async {
     final req=http.MultipartRequest('POST',Uri.parse('$base/api/upload'));
     if(signedIn) req.headers['Cookie']=cookie!;
     req.fields['kind']=kind; req.fields['mime']=mime;
+    req.fields.addAll(fields);
     req.files.add(await http.MultipartFile.fromPath('file',filePath,
       contentType:MediaType.parse(mime)));
-    final sentBytes = req.files.first.length;
-    final res=await http.Response.fromStream(await req.send().timeout(const Duration(seconds:60)));
+    for(final c in companions){
+      req.files.add(await http.MultipartFile.fromPath(c.field,c.path,
+        contentType:MediaType.parse(c.mime)));
+    }
+    final sentBytes = req.files.fold<int>(0,(a,f)=>a+f.length);
+    final res=await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds:120)));
     MsDataMeter.instance.record('upload', up: sentBytes);
     return Map<String,dynamic>.from(_decode(res) as Map);
+  }
+  /// Backfill Lite companions for an existing own/official
+  /// key (POST /api/upload/lite-companions). The original
+  /// object is never rewritten by the backend.
+  Future<Map<String,dynamic>> uploadLiteCompanions(String key,
+      {Map<String,String> fields = const {},
+       List<({String field,String path,String mime})> companions = const []}) async {
+    final req=http.MultipartRequest('POST',
+      Uri.parse('$base/api/upload/lite-companions'));
+    if(signedIn) req.headers['Cookie']=cookie!;
+    req.fields['key']=key;
+    req.fields.addAll(fields);
+    for(final c in companions){
+      req.files.add(await http.MultipartFile.fromPath(c.field,c.path,
+        contentType:MediaType.parse(c.mime)));
+    }
+    final sentBytes = req.files.fold<int>(0,(a,f)=>a+f.length);
+    final res=await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds:120)));
+    MsDataMeter.instance.record('upload', up: sentBytes);
+    return Map<String,dynamic>.from(_decode(res) as Map);
+  }
+  /// Which Lite companions exist for a key, and whether the
+  /// owner still needs to backfill (GET /api/media/meta).
+  Future<Map<String,dynamic>?> mediaMeta(String key) async {
+    try{
+      final r=await getJson(
+        '/api/media/meta?key=${Uri.encodeQueryComponent(key)}');
+      return r is Map ? Map<String,dynamic>.from(r) : null;
+    }catch(_){ return null; }
   }
   String mediaUrl(dynamic v) {
     var s = '${v ?? ''}'.trim();
@@ -231,4 +354,18 @@ class ApiClient {
     }
     return '';
   }
+}
+
+/// Parse a /api/users/:id/posts answer: {posts: [...]},
+/// {items: [...]}, {data: [...]} or a bare list. Null for
+/// anything else, so the caller falls back gracefully.
+List<dynamic>? parseUserPosts(dynamic r) {
+  if (r is List) return r;
+  if (r is Map) {
+    for (final key in const ['posts', 'items', 'data']) {
+      final v = r[key];
+      if (v is List) return v;
+    }
+  }
+  return null;
 }

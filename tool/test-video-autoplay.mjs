@@ -1,4 +1,4 @@
-// Video autoplay evidence (v0.3.33): source gates over the
+// Video autoplay evidence (v0.3.34): source gates over the
 // mobile lib plus executed worker /media checks (Range, HEAD,
 // content type, auth) against the sibling PWA worker with an
 // in-memory mock. No network, no live data, no quota.
@@ -28,17 +28,19 @@ function dartFiles(dir) {
 }
 const lib = dartFiles("lib").map(read).join("\n");
 
-// No tap gate anywhere.
-ok(!lib.includes("Tap to play"), "no Tap to play gate in lib");
+// Tap gate only under Data Saver (poster plus tap);
+// Data Saver OFF autoplays unmuted when visible.
+ok(lib.includes("Tap to play") && lib.includes("_awaitingTap"),
+  "tap to play is the Data Saver poster gate");
 ok(!lib.includes("_tapLoaded"), "no tap-loaded state in lib");
 ok(!lib.includes("posterUrl.isNotEmpty && !dataSaver"),
   "legacy poster/data-saver gate removed");
 ok(read("lib/host/video_playback.dart").includes(
   "bool videoAutoplayAllowed({required String posterUrl,"),
   "autoplay rule named in host");
-ok(/videoAutoplayAllowed[\s\S]{0,200}=>\s*\n?\s*true;/.test(
+ok(/videoAutoplayAllowed[\s\S]{0,200}=>\s*\n?\s*!dataSaver;/.test(
   read("lib/host/video_playback.dart")),
-  "autoplay allowed regardless of poster/data saver");
+  "autoplay only with Data Saver off");
 
 // Every audible surface: visibility mixin + arbiter + unmuted.
 for (const path of [
@@ -78,13 +80,13 @@ const cache = read("lib/host/media_cache.dart");
 ok(!cache.includes(".drain"), "oversize aborted, never drained");
 ok(cache.includes("looksLikeVideoBytes"), "container magic validated");
 ok(cache.includes("kMediaDownloadConcurrency"), "download concurrency cap");
-ok(cache.includes("cachedOnly"), "data saver cached-only stream path");
+ok(cache.includes("cachedOnly") && cache.includes("downloadUrl"), "check disk first, saver tap saves compressed clip");
 ok(cache.includes("timeout(const Duration(seconds: 25))"),
   "stalled download times out");
 
 // Version.
-ok(read("pubspec.yaml").includes("version: 0.3.33+36"), "pubspec v0.3.33+36");
-ok(read("lib/host/app.dart").includes("v0.3.33"), "drawer v0.3.33");
+ok(read("pubspec.yaml").includes("version: 0.3.34+37"), "pubspec v0.3.34+37");
+ok(read("lib/host/app.dart").includes("v0.3.34"), "drawer v0.3.34");
 
 // Worker /media: Range, suffix, 416, HEAD, content type, auth.
 const db = new DatabaseSync(":memory:");

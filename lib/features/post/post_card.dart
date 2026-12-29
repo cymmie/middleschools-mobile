@@ -9,6 +9,7 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../../host/media_cache.dart';
+import '../../host/lite_media.dart';
 import '../../host/video_playback.dart';
 import '../../host/stickers.dart';
 export '../../host/video_playback.dart' show visibleFractionOf,
@@ -207,7 +208,17 @@ class PostCard extends StatefulWidget {
 class _PostCardState extends State<PostCard> {
   late Map<String,dynamic> p;
   bool busy=false; bool saved=false;
-  @override void initState(){super.initState();p=Map.of(widget.post);saved=p['saved']==true;}
+  @override void initState(){super.initState();p=Map.of(widget.post);saved=p['saved']==true;
+    // Owner backfill, opportunistic and local-only: an own
+    // or official post whose media is already cached on this
+    // phone gets its low200/poster/still companions generated
+    // here. No cached file means no download and no request.
+    if(own || const {'Zenas Ayansipe','MiddleSchools'}
+        .contains('${author['name'] ?? ''}')){
+      final img=ApiClient.instance.mediaUrl(p['image'] ??
+        (p['image_key']!=null?'/media/${p['image_key']}':null));
+      if(img.isNotEmpty) MsLiteBackfill.maybeBackfillUrl(img);
+    }}
   @override void didUpdateWidget(covariant PostCard old){
     super.didUpdateWidget(old);
     // Silent background merge: adopt fresher server counts in
@@ -499,14 +510,15 @@ class _PostCardState extends State<PostCard> {
                       ? PostVideo(url:image,posterUrl:'${p['poster'] ?? ''}')
                       : InkWell(
                           onTap:()=>showMsImageViewer(c,image,title:'Post picture'),
-                          child:Image.network(msImageVariantUrl(image,width:720,dataSaver:AppSettings.instance.dataSaver),
-                            headers:ApiClient.instance.mediaHeadersFor(image),
-                            fit:BoxFit.contain,width:double.infinity,cacheWidth:720,
-                            loadingBuilder:(_,child,progress)=>progress==null
-                              ?child:const SizedBox(height:220,child:Center(
-                                  child:CircularProgressIndicator(
-                                    color:MsColors.black))),
-                            errorBuilder:(_,__,___)=>const SizedBox(height:160,
+                          // One canonical URL, disk-cache
+                          // once, decode capped at 720.
+                          child:MsCachedImage(url:image,
+                            fit:BoxFit.contain,width:double.infinity,
+                            decodeWidth:720,
+                            loadingBuilder:()=>const SizedBox(height:220,
+                              child:Center(child:CircularProgressIndicator(
+                                color:MsColors.black))),
+                            errorBuilder:()=>const SizedBox(height:160,
                               child:Center(child:Icon(
                                 ExpoIcons.broken_image_outlined,size:34,
                                 color:MsColors.muted))))),
@@ -1055,23 +1067,27 @@ class _PollVoteState extends State<PollVote> {
   }
 }
 
-/// Post video inline. EVERY video autoplays UNMUTED with no tap
-/// while at least 60 percent of it is visible in the scroll
-/// viewport (or it covers half the viewport), legacy no-poster
-/// and Data Saver included: there is no tap-to-play gate. Lite
-/// comes from loading only when properly in view, one audible
-/// video at a time app-wide (MsAudibleArbiter), disposing the
-/// controller when fully offscreen, on a hidden shell tab,
-/// covered by a pushed screen, or when the app is minimised,
-/// locked or backgrounded, and downloading the clip once into
-/// the disk cache so re-scrolls cost zero data. A manual pause
-/// is respected until the video leaves and re-enters at 60
-/// percent; a manual mute is respected across autoplay. No
-/// crop: aspect ratio comes from the video itself. /media needs
-/// the session cookie header or it 401s black.
+/// Post video inline (item 11). Data Saver OFF: autoplays
+/// UNMUTED with no tap while at least 60 percent visible
+/// (or covering half the viewport), legacy no-poster
+/// included, Range-streaming the compressed clip at once
+/// and playing from disk when a saved copy exists. Data
+/// Saver ON: poster plus tap-to-play, load nothing until
+/// the tap; that tap saves the compressed 360p-class
+/// clip to the disk cache and plays from file, so a
+/// rewatch costs zero data. One audible video at a time
+/// app-wide (MsAudibleArbiter), controller disposed when
+/// fully offscreen, on a hidden tab, covered, or when the
+/// app backgrounds. A manual pause is respected until
+/// the video leaves and re-enters; a manual mute is
+/// respected across autoplay. No crop: aspect ratio
+/// comes from the video itself. An advert video
+/// ([advert]) always uses the shrunk 360p-class
+/// rendition, Data Saver or not (item 10).
 class PostVideo extends StatefulWidget {
-  final String url; final String posterUrl;
-  const PostVideo({super.key, required this.url, this.posterUrl=''});
+  final String url; final String posterUrl; final bool advert;
+  const PostVideo({super.key, required this.url,
+    this.posterUrl='', this.advert=false});
   @override State<PostVideo> createState()=>_PostVideoState();
 }
 class _PostVideoState extends State<PostVideo>
@@ -1080,6 +1096,9 @@ class _PostVideoState extends State<PostVideo>
   bool muted=false; bool userPaused=false; bool _wasEligible=false;
   bool _loading=false; bool _streamRetried=false; int _loadGen=0;
   bool _playRequested=false; double? scrubbing;
+  bool _tapStarted=false;
+  bool get _saver=>AppSettings.instance.dataSaver;
+  bool get _awaitingTap=>_saver && !_tapStarted;
 
   @override void initState(){ super.initState(); vpInit(); }
   @override void didChangeDependencies(){
@@ -1089,7 +1108,7 @@ class _PostVideoState extends State<PostVideo>
     super.didUpdateWidget(old);
     if(old.url!=widget.url){
       _loadGen++; _streamRetried=false; failed=false;
-      userPaused=false; _wasEligible=false;
+      userPaused=false; _wasEligible=false; _tapStarted=false;
       _disposeController(); vpSchedule();
     }
   }
@@ -1107,7 +1126,7 @@ class _PostVideoState extends State<PostVideo>
     if(c!=null && c.value.hasError && !failed && mounted){
       // Prepared then errored: one automatic retry the other
       // way (cached file -> evict + Range stream) before any
-      // failed state is shown. No tap is ever needed to start.
+      // failed state is shown.
       if(!_streamRetried){
         _streamRetried=true; _disposeController();
         MsMediaCache.evict(widget.url);
@@ -1146,6 +1165,8 @@ class _PostVideoState extends State<PostVideo>
       return;
     }
     if(failed) return;
+    // Data Saver ON: poster plus tap, load nothing yet.
+    if(_awaitingTap) return;
     if(ctl==null && !_loading) _load();
     else if(ready && ctl!=null && !ctl!.value.isPlaying &&
         !userPaused && !_playRequested) {
@@ -1157,20 +1178,26 @@ class _PostVideoState extends State<PostVideo>
     _loading=true;
     final gen=++_loadGen;
     final url=widget.url;
-    // Lite stream-first: play the compressed clip by Range at
-    // once (autoplay unmuted, no tap, no whole-file download
-    // before first frame - that full pre-download was the data
-    // burn). Only an already-cached clip plays from file.
+    final saver=_saver;
+    // Check the disk before any download. The Data Saver
+    // tap saves the compressed clip to disk first, then
+    // plays from file (rewatch zero data). Data Saver
+    // OFF autoplay Range-streams at once, playing from
+    // disk only when a saved copy already exists, so the
+    // first frame is never held behind a whole download.
     final file=_streamRetried
         ? null
-        : await MsMediaCache.videoFile(url,cachedOnly:true);
+        : saver
+            ? await MsMediaCache.videoFile(url,
+                downloadUrl:msVideoVariantUrl(url,dataSaver:true))
+            : await MsMediaCache.videoFile(url,cachedOnly:true);
     if(!mounted || gen!=_loadGen || url!=widget.url){
       _loading=false; return;
     }
     if(!_eligible){ _loading=false; return; }
     final c=file!=null
         ? VideoPlayerController.file(file)
-        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:saver||widget.advert)),
             httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
     ctl=c;
     c.addListener(_tick);
@@ -1216,10 +1243,17 @@ class _PostVideoState extends State<PostVideo>
     if(mounted && ready) setState((){});
   }
   Future<void> togglePlay() async {
+    if(_awaitingTap){
+      // The Data Saver tap: save the compressed clip to
+      // disk and play it; the rewatch costs zero data.
+      _tapStarted=true; userPaused=false; _wasEligible=false;
+      if(mounted) setState((){});
+      vpSchedule();
+      return;
+    }
     if(failed){
-      // Tap on the failed state retries from scratch. This is
-      // error recovery after automatic retries, never a gate:
-      // a healthy video always starts by itself.
+      // Tap on the failed state retries from scratch, after
+      // the automatic retry already ran.
       _streamRetried=false; failed=false; userPaused=false;
       _disposeController();
       if(mounted) setState((){});
@@ -1247,7 +1281,7 @@ class _PostVideoState extends State<PostVideo>
     // this controller is disposed; on return it reloads from
     // cache and autoplays again if still in view.
     await Navigator.push(context,MaterialPageRoute(
-      builder:(_)=>MsFullscreenVideo(url:widget.url)));
+      builder:(_)=>MsFullscreenVideo(url:widget.url,posterUrl:widget.posterUrl)));
     _wasEligible=false;
     if(mounted) vpSchedule();
   }
@@ -1272,17 +1306,35 @@ class _PostVideoState extends State<PostVideo>
             SizedBox(height:6),
             Text('Tap to retry',style:TextStyle(color:Colors.white70,
               fontSize:12,fontWeight:FontWeight.w700))])))));
-    // Loading: poster (or black for legacy) plus spinner. It is
-    // already loading by itself and will play unmuted; there is
-    // no play button to tap and no saves-data gate.
+    // Data Saver ON: poster plus tap-to-play. The poster
+    // itself is disk-cache-once at the canonical URL.
+    if(_awaitingTap) return AspectRatio(aspectRatio:16/9,
+      child:Stack(fit:StackFit.expand,children:[
+        if(widget.posterUrl.isNotEmpty)
+          MsCachedImage(url:widget.posterUrl,fit:BoxFit.cover,
+            decodeWidth:720,
+            errorBuilder:()=>const ColoredBox(color:Colors.black))
+        else const ColoredBox(color:Colors.black),
+        GestureDetector(onTap:togglePlay,
+          behavior:HitTestBehavior.opaque,
+          child:const Center(child:Column(
+            mainAxisSize:MainAxisSize.min,children:[
+              CircleAvatar(radius:26,
+                backgroundColor:Color(0x99000000),
+                child:Icon(ExpoIcons.play_arrow,
+                  color:Colors.white,size:30)),
+              SizedBox(height:6),
+              Text('Tap to play',style:TextStyle(
+                color:Colors.white,fontSize:12,
+                fontWeight:FontWeight.w700))]))),
+      ]));
+    // Loading: poster (or black for legacy) plus spinner.
     if(!ready || ctl==null) return AspectRatio(aspectRatio:16/9,
       child:Stack(fit:StackFit.expand,children:[
         if(widget.posterUrl.isNotEmpty)
-          Image.network(msImageVariantUrl(ApiClient.instance.mediaUrl(widget.posterUrl),width:540,dataSaver:AppSettings.instance.dataSaver),
-            headers:ApiClient.instance.mediaHeadersFor(
-              ApiClient.instance.mediaUrl(widget.posterUrl)),
-            fit:BoxFit.cover,cacheWidth:720,
-            errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
+          MsCachedImage(url:widget.posterUrl,fit:BoxFit.cover,
+            decodeWidth:720,
+            errorBuilder:()=>const ColoredBox(color:Colors.black))
         else const ColoredBox(color:Colors.black),
         const Center(child:CircularProgressIndicator(
           color:MsColors.yellow)),

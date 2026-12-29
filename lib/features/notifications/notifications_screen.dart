@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../host/push_calls.dart';
 import '../../host/expo_icons.dart';
@@ -14,6 +15,12 @@ import '../profile/profile_screen.dart';
 /// requests open the student's profile, calls open that chat
 /// conversation, likes/comments/mentions open the post, badge
 /// opens Premium, giveaway/event/club open their sections.
+/// Mark-read is only sent when something is actually unread:
+/// opening Notifications with an empty or all-read list must
+/// not write to the server.
+bool hasUnreadNotifications(List<dynamic> items)=>
+  items.any((e)=>e is Map && e['read']!=true);
+
 String notificationDestination(String kind,{String? postId,
     String? actorId}) {
   final k=kind.toLowerCase();
@@ -100,14 +107,34 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   List<dynamic> items=[]; bool loading=true; String? error;
   String filter='All'; String query=''; bool searching=false;
+  StreamSubscription<Map<String,dynamic>>? _pushSub;
+  bool _syncing=false;
   static const filters=['All','Likes','Comments','Friends','School'];
-  @override void initState(){super.initState();load();}
-  Future<void> load() async {
-    setState((){loading=true;error=null;});
+  @override void initState(){super.initState();load();
+    // Realtime/FCM: a notifications or friends flip refreshes
+    // the open list silently. No polling, no spinner blink.
+    _pushSub=PushCalls.events.stream.listen((d){
+      final domain=d['domain'];
+      if(domain is String){
+        if(domain=='notifications'||domain=='friends') load(silent:true);
+        return;
+      }
+      final kind='${d['kind'] ?? ''}';
+      if(kind!='message'&&kind!='group_message'&&kind!='call') {
+        load(silent:true);
+      }
+    });}
+  @override void dispose(){_pushSub?.cancel();super.dispose();}
+  Future<void> load({bool silent=false}) async {
+    if(_syncing) return; _syncing=true;
+    if(!silent) setState((){loading=true;error=null;});
     try{ final r=await ApiClient.instance.getJson('/api/notifications');
       items=((r as Map)['notifications'] as List?) ?? (r['items'] as List?) ?? [];
-      try{ await ApiClient.instance.postJson('/api/notifications/read'); }catch(_){}
-    }catch(e){error='$e';}
+      if(hasUnreadNotifications(items)){
+        try{ await ApiClient.instance.postJson('/api/notifications/read'); }catch(_){}
+      }
+    }catch(e){if(!silent) error='$e';}
+    _syncing=false;
     if(mounted) setState(()=>loading=false);
   }
   bool matches(Map<String,dynamic> n){
@@ -302,9 +329,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                   url:ApiClient.instance.mediaUrl(thumb),
                                   fallback:const ColoredBox(
                                     color:MsColors.black)))
-                            : Image.network(msImageVariantUrl(ApiClient.instance.mediaUrl(thumb),width:192,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(ApiClient.instance.mediaUrl(thumb)),
-                              width:46,height:46,fit:BoxFit.cover,cacheWidth:138,
-                              errorBuilder:(_,__,___)=>const SizedBox(width:46,height:46))),
+                            : MsCachedImage(url:ApiClient.instance.mediaUrl(thumb),
+                              width:46,height:46,fit:BoxFit.cover,
+                              decodeWidth:138,animatedDecodeWidth:138,
+                              shrinkAnimated:true,stillWhenDataSaver:true,
+                              errorBuilder:()=>const SizedBox(width:46,height:46))),
                       ],
                       const SizedBox(width:6),
                       Column(children:[

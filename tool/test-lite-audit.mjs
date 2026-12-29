@@ -18,8 +18,10 @@ function files(dir, ext) {
 }
 const lib = files("lib", ".dart").map(read).join("\n");
 
-// Every audible surface stream-first: no whole-file download
-// before first frame on post, story, chat or fullscreen.
+// Every audible surface: Data Saver OFF stream-first with
+// no whole-file download before first frame; Data Saver ON
+// poster plus tap, and the tap saves the compressed clip
+// to disk for a zero-data rewatch.
 for (const path of [
   "lib/features/post/post_card.dart",
   "lib/features/stories/stories_screen.dart",
@@ -27,11 +29,12 @@ for (const path of [
   "lib/host/widgets.dart",
 ]) {
   const src = read(path);
-  ok(src.includes("cachedOnly:true"), path + " stream-first Range");
-  ok(!src.includes("cachedOnly:AppSettings.instance.dataSaver"),
-    path + " no data-saver pre-download branch");
+  ok(src.includes("cachedOnly:true"), path + " saver-off stream-first Range");
+  ok(src.includes("downloadUrl:msVideoVariantUrl"),
+    path + " saver tap saves compressed clip to disk");
+  ok(src.includes("_awaitingTap"), path + " saver poster plus tap");
 }
-ok(!lib.includes("Tap to play"), "no tap gate anywhere");
+ok(lib.includes("Tap to play"), "tap gate is the saver poster gate");
 ok(read("lib/features/stories/stories_screen.dart")
   .includes("if(vpSurfaceVisible) _armTimer();"),
   "story timer never advances while covered");
@@ -72,9 +75,10 @@ ok(read("lib/features/stories/create_story_screen.dart")
   .includes("uploadLiteMedia("),
   "story video compressed before upload");
 
-// Image caps: every network/memory image carries a decode cap,
-// except animated stickers/GIF/WebP where a resize decode can
-// freeze the animation. Those files are small and server-capped.
+// Image caps: no network image anywhere (one canonical URL
+// through the disk cache); every memory image carries a
+// decode cap. Animated stickers keep animating from the
+// cached file with no resize still-frame.
 for (const path of files("lib", ".dart")) {
   const src = read(path);
   for (const m of src.matchAll(/Image\.(network|memory)\(/g)) {

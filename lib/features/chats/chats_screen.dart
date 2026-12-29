@@ -31,7 +31,6 @@ import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:video_player/video_player.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:http/http.dart' as http;
 
 
 /// Chat payloads match the PWA exactly (app.js/app2.js sendPayload,
@@ -142,6 +141,75 @@ String? plainFromServer(Map<String,dynamic> m){
 bool isOldEncrypted(Map<String,dynamic> m)=>
   plainFromServer(m)==null&&'${m['ciphertext'] ?? ''}'.isNotEmpty&&
   '${m['iv'] ?? ''}'.isNotEmpty;
+
+/// Delta chat sync: after the first full history load, every
+/// silent sync asks only for rows newer than the newest server
+/// message already on screen (?since=), driven by FCM push.
+/// The cursor steps back 1ms so a message sharing the newest
+/// timestamp is never skipped; the merge dedupes by id. If a
+/// server ignores since and returns full history, the same
+/// merge still lands correctly.
+int chatSinceCursor(List<Map<String,dynamic>> messages){
+  var cursor=0;
+  for(final m in messages){
+    if('${m['id']}'.startsWith('tmp-')) continue;
+    final t=(m['createdAt'] as num?)?.toInt() ??
+      int.tryParse('${m['createdAt'] ?? m['created_at'] ?? ''}') ?? 0;
+    if(t>cursor) cursor=t;
+  }
+  return cursor<=0?0:cursor-1;
+}
+/// Merge delta rows into the visible history: known ids update
+/// in place (status, tombstone, edited plain), new ids append
+/// in server order, deletedIds drop out. Visible order of
+/// existing bubbles never changes.
+List<Map<String,dynamic>> mergeChatDelta(
+    List<Map<String,dynamic>> visible,
+    List<Map<String,dynamic>> delta,
+    {List<dynamic> deletedIds=const[]}){
+  final deleted={for(final id in deletedIds) '$id'};
+  final out=[for(final m in visible)
+    if(!deleted.contains('${m['id']}')) m];
+  final index={for(var i=0;i<out.length;i++) '${out[i]['id']}':i};
+  for(final m in delta){
+    final id='${m['id']}';
+    if(deleted.contains(id)) continue;
+    final at=index[id];
+    if(at!=null){
+      // Update in place so a decrypt finishing on the delta row
+      // lands on the visible bubble. Keep locally decrypted
+      // plain if the delta row carries none (old encrypted
+      // rows re-sent by the cursor step).
+      final oldPlain=out[at]['plain'];
+      out[at].addAll(m);
+      if(m['plain']==null&&oldPlain!=null) out[at]['plain']=oldPlain;
+    } else {
+      index[id]=out.length;
+      out.add(m);
+    }
+  }
+  return out;
+}
+/// A read receipt is sent only when there is something new to
+/// mark read: first open, or a delta carrying an incoming
+/// message newer than the last receipt. Never per sync tick.
+bool chatReadReceiptNeeded({required bool firstLoad,
+    required int lastReceiptCursor,
+    required List<Map<String,dynamic>> deltaRows}){
+  if(firstLoad) return true;
+  for(final m in deltaRows){
+    if(m['fromMe']==true) continue;
+    final t=(m['createdAt'] as num?)?.toInt() ??
+      int.tryParse('${m['createdAt'] ?? m['created_at'] ?? ''}') ?? 0;
+    if(t>lastReceiptCursor) return true;
+  }
+  return false;
+}
+/// Push kinds that can change a chat surface. Empty kind is
+/// treated as chat-relevant (legacy payloads), likes/comments/
+/// friend pushes never reload chats.
+bool isChatPushKind(String kind)=>
+  kind.isEmpty||kind=='message'||kind=='group_message';
 /// WhatsApp-style forwarded label for a bubble.
 String forwardedLabel(int count)=>count<=0?''
   :count>=5?'Forwarded many times':'Forwarded';
@@ -404,16 +472,28 @@ Future<List<int>?> fetchEncryptedMedia(
   final future=() async {
     try{
       final url=ApiClient.instance.mediaUrl(p.mediaKey);
-      final res=await http.get(Uri.parse(url),
-        headers:ApiClient.instance.mediaHeadersFor(url))
-        .timeout(const Duration(seconds:30));
-      if(res.statusCode!=200) return null;
+      // Ciphertext disk-cache-once (item 8): check the
+      // disk before any download, save the encrypted
+      // bytes exactly as served, decrypt from the
+      // archived keys on every open. Plaintext is never
+      // written to the disk cache. An oversize legacy
+      // object falls back to the old direct fetch.
+      List<int>? cipher;
+      final cached=await MsMediaCache.encryptedFile(url);
+      if(cached!=null) cipher=await cached.readAsBytes();
+      if(cipher==null){
+        final res=await ApiClient.instance.sharedClient.get(Uri.parse(url),
+          headers:ApiClient.instance.mediaHeadersFor(url))
+          .timeout(const Duration(seconds:30));
+        if(res.statusCode!=200) return null;
+        cipher=res.bodyBytes;
+      }
       final seen=<String>{};
       for(final secret in secretCandidates){
         if(secret.isEmpty||!seen.add(base64Encode(secret))) continue;
         try{
           return await KeyService.instance
-            .decryptMediaBytes(SecretKey(secret),res.bodyBytes,p.iv);
+            .decryptMediaBytes(SecretKey(secret),cipher,p.iv);
         }catch(_){}
       }
       return null;
@@ -448,6 +528,19 @@ Future<File> _writeTempMedia(ChatPayload p,List<int> bytes,String fallback) asyn
   if(!await f.exists()||await f.length()!=bytes.length)
     await f.writeAsBytes(bytes,flush:true);
   return f;
+}
+
+/// Open a plain/legacy chat file from the disk cache:
+/// check the disk before any download, download once,
+/// then copy to a temp file the external viewer can
+/// read. Re-opening the same file costs zero data.
+Future<bool> openCachedChatFile(ChatPayload p,String url) async {
+  final cached=await MsMediaCache.chatFile(url);
+  if(cached==null) return false;
+  final bytes=await cached.readAsBytes();
+  final f=await _writeTempMedia(p,bytes,'bin');
+  return launchUrl(Uri.file(f.path),
+    mode:LaunchMode.externalApplication);
 }
 
 Widget mediaBubble(BuildContext c,String plain,bool own,
@@ -492,13 +585,9 @@ Widget mediaBubble(BuildContext c,String plain,bool own,
           if(p.isPlainMedia){
             final url=ApiClient.instance.mediaUrl(p.mediaUrl);
             try{
-              final res=await http.get(Uri.parse(url),
-                headers:ApiClient.instance.mediaHeadersFor(url))
-                .timeout(const Duration(seconds:30));
-              if(res.statusCode!=200) throw Exception('file');
-              final f=await _writeTempMedia(p,res.bodyBytes,'bin');
-              await launchUrl(Uri.file(f.path),
-                mode:LaunchMode.externalApplication);
+              if(!await openCachedChatFile(p,url)) {
+                throw Exception('file');
+              }
             }catch(_){
               if(c.mounted) snack(c,'File could not be opened on this device.');
             }
@@ -607,10 +696,9 @@ Widget _postPreviewCard(BuildContext c,ChatPayload p,bool own){
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,
         mainAxisSize:MainAxisSize.min,children:[
         if(thumbUrl.isNotEmpty)
-          Image.network(msImageVariantUrl(thumbUrl,width:540,dataSaver:AppSettings.instance.dataSaver),
-            headers:ApiClient.instance.mediaHeadersFor(thumbUrl),
-            width:232,height:140,fit:BoxFit.cover,cacheWidth:696,
-            errorBuilder:(_,__,___)=>const SizedBox(width:232,height:140,
+          MsCachedImage(url:thumbUrl,
+            width:232,height:140,fit:BoxFit.cover,decodeWidth:696,
+            errorBuilder:()=>const SizedBox(width:232,height:140,
               child:Icon(ExpoIcons.broken_image_outlined,size:34)))
         else if(isVideo)
           SizedBox(width:232,height:120,child:Center(child:Icon(
@@ -650,8 +738,9 @@ Widget _legacyMediaBubble(BuildContext c,ChatPayload p,bool own){
       InkWell(onTap:()=>showMsImageViewer(c,url),
         borderRadius:BorderRadius.circular(12),
         child:ClipRRect(borderRadius:BorderRadius.circular(12),
-          child:Image.network(msImageVariantUrl(url,width:540,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(url),width:232,height:190,fit:BoxFit.cover,cacheWidth:696,
-            errorBuilder:(_,__,___)=>const SizedBox(width:232,height:190,
+          child:MsCachedImage(url:url,width:232,height:190,
+            fit:BoxFit.cover,decodeWidth:696,
+            errorBuilder:()=>const SizedBox(width:232,height:190,
               child:Icon(ExpoIcons.broken_image_outlined,size:34))))),
       if(p.caption.isNotEmpty) Padding(
         padding:const EdgeInsets.fromLTRB(5,7,5,2),
@@ -675,7 +764,13 @@ Widget _legacyMediaBubble(BuildContext c,ChatPayload p,bool own){
     title:Text('File',style:TextStyle(color:fg)),
     subtitle:Text('File - tap to open',
       style:TextStyle(color:own?Colors.white60:MsColors.muted)),
-    onTap:()=>launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication));
+    onTap:() async {
+      // Legacy file: disk-cache once, never a fresh
+      // browser download on every tap.
+      if(!await openCachedChatFile(p,url) && c.mounted) {
+        snack(c,'File could not be opened on this device.');
+      }
+    });
 }
 Widget _plainImage(BuildContext c,ChatPayload p,bool own){
   final url=ApiClient.instance.mediaUrl(p.mediaUrl);
@@ -683,22 +778,24 @@ Widget _plainImage(BuildContext c,ChatPayload p,bool own){
     onTap:()=>showMsImageViewer(c,url),
     borderRadius:BorderRadius.circular(12),
     child:ClipRRect(borderRadius:BorderRadius.circular(12),
-      child:Image.network(msImageVariantUrl(url,width:540,dataSaver:AppSettings.instance.dataSaver),
-        headers:ApiClient.instance.mediaHeadersFor(url),
-        width:232,height:190,fit:BoxFit.cover,cacheWidth:696,
-        errorBuilder:(_,__,___)=>SizedBox(width:232,height:190,
+      child:MsCachedImage(url:url,
+        width:232,height:190,fit:BoxFit.cover,decodeWidth:696,
+        errorBuilder:()=>SizedBox(width:232,height:190,
           child:Icon(ExpoIcons.broken_image_outlined,size:34,
             color:own?Colors.white60:MsColors.muted)))));
 }
-/// Chat video bubble (plain, legacy and old encrypted alike):
-/// autoplays UNMUTED with no tap while properly in view, one
-/// audible video at a time app-wide, pauses when partly
-/// scrolled away and disposes its controller when fully
-/// offscreen, covered or backgrounded. Plain/legacy clips
-/// download once into the disk cache; encrypted clips decrypt
-/// from the archived keys exactly as before. It never leaves
-/// the app to a browser and never downloads while offscreen
-/// in the chat history.
+/// Chat video bubble (plain, legacy and old encrypted
+/// alike, item 11). Data Saver OFF autoplays UNMUTED
+/// with no tap while properly in view. Data Saver ON
+/// shows a play surface and loads nothing until the tap;
+/// that tap saves the compressed clip to the disk cache
+/// (plain/legacy) so a rewatch costs zero data, while an
+/// encrypted clip decrypts from the archived keys after
+/// the tap exactly as before. One audible video at a
+/// time app-wide, pauses when partly scrolled away and
+/// disposes its controller when fully offscreen,
+/// covered or backgrounded. It never leaves the app to
+/// a browser and never downloads while offscreen.
 class _ChatVideo extends StatefulWidget {
   final ChatPayload payload; final bool own;
   final ChatMediaDecryptor? decryptor;
@@ -711,7 +808,9 @@ class _ChatVideoState extends State<_ChatVideo>
   VideoPlayerController? controller; bool ready=false;
   bool failed=false; bool userPaused=false; bool _wasEligible=false;
   bool _loading=false; bool _streamRetried=false; int _loadGen=0;
-  bool _playRequested=false;
+  bool _playRequested=false; bool _tapStarted=false;
+  bool get _saver=>AppSettings.instance.dataSaver;
+  bool get _awaitingTap=>_saver && !_tapStarted;
   bool get _encrypted => widget.decryptor!=null;
   String get _url => ApiClient.instance.mediaUrl(
       widget.payload.legacyUrl.isNotEmpty
@@ -766,6 +865,7 @@ class _ChatVideoState extends State<_ChatVideo>
       return;
     }
     if(failed) return;
+    if(_awaitingTap) return;
     if(controller==null && !_loading) _load();
     else if(ready && controller!=null &&
         !controller!.value.isPlaying && !userPaused &&
@@ -804,17 +904,22 @@ class _ChatVideoState extends State<_ChatVideo>
       c=VideoPlayerController.file(f);
     } else {
       final url=_url;
-      // Lite stream-first like PostVideo: Range-play at once,
-      // never download the whole clip before the first frame.
-      // Only an already-cached clip plays from file.
+      final saver=_saver;
+      // Check the disk before any download. The Data
+      // Saver tap saves the compressed clip to disk,
+      // then plays from file. Data Saver OFF autoplay
+      // Range-streams at once, from disk when saved.
       final file=_streamRetried
           ? null
-          : await MsMediaCache.videoFile(url,cachedOnly:true);
+          : saver
+              ? await MsMediaCache.videoFile(url,
+                  downloadUrl:msVideoVariantUrl(url,dataSaver:true))
+              : await MsMediaCache.videoFile(url,cachedOnly:true);
       if(!mounted || gen!=_loadGen){ _loading=false; return; }
       if(!_eligible){ _loading=false; return; }
       c=file!=null
           ? VideoPlayerController.file(file)
-          : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+          : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:_saver)),
               httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
     }
     controller=c;
@@ -845,6 +950,12 @@ class _ChatVideoState extends State<_ChatVideo>
     vpSchedule();
   }
   Future<void> _toggle() async {
+    if(_awaitingTap){
+      _tapStarted=true; userPaused=false; _wasEligible=false;
+      if(mounted) setState((){});
+      vpSchedule();
+      return;
+    }
     if(failed){
       _streamRetried=false; failed=false; userPaused=false;
       _disposeController();
@@ -866,6 +977,20 @@ class _ChatVideoState extends State<_ChatVideo>
   @override Widget build(BuildContext c){
     vpSchedule();
     final ctl=controller;
+    if(_awaitingTap)
+      return SizedBox(width:232,height:160,child:InkWell(
+        onTap:_toggle,borderRadius:BorderRadius.circular(12),
+        child:Container(color:Colors.black,alignment:Alignment.center,
+          child:const Column(mainAxisSize:MainAxisSize.min,
+            children:[
+              CircleAvatar(radius:26,
+                backgroundColor:Color(0x99000000),
+                child:Icon(ExpoIcons.play_arrow,
+                  color:Colors.white,size:30)),
+              SizedBox(height:6),
+              Text('Tap to play',style:TextStyle(
+                color:Colors.white,fontSize:12,
+                fontWeight:FontWeight.w700))]))));
     if(!ready || ctl==null)
       return SizedBox(width:232,height:160,child:Center(child:
         failed
@@ -1059,8 +1184,13 @@ class _ChatComposerState extends State<_ChatComposer> {
       }
       final dir=await getTemporaryDirectory();
       final path='${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-      await recorder.start(const RecordConfig(encoder:AudioEncoder.aacLc,
-        bitRate:64000,sampleRate:44100),path:path);
+      // 24kbps mono voice notes (item 8): about 3KB a
+      // second to upload and to download once.
+      await recorder.start(const RecordConfig(
+        encoder:AudioEncoder.aacLc,
+        bitRate:kVoiceNoteBitRate,
+        sampleRate:kVoiceNoteSampleRate,
+        numChannels:kVoiceNoteChannels),path:path);
       recordPath=path; startedAt=DateTime.now();
       if(!_pressing){ // released before recording actually started
         await recorder.stop();
@@ -1213,8 +1343,10 @@ class _ChatComposerState extends State<_ChatComposer> {
   }
 }
 
-/// In-app voice-note player inside the encrypted bubble. Plays a
-/// decrypted temp file, or a legacy media URL with cookie headers.
+/// In-app voice-note player. Plays a decrypted temp file,
+/// or a plain/legacy voice URL checked against the disk
+/// cache before any download and saved there once, so
+/// replaying a voice note costs zero data (item 8).
 class VoiceBubble extends StatefulWidget {
   final String url; final bool own; final String? filePath;
   final double? duration; final List<double> peaks; final bool unavailable;
@@ -1233,16 +1365,15 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         await player.play(DeviceFileSource(widget.filePath!));
         started=true;
       } else if(widget.url.isNotEmpty){
-        final headers=ApiClient.instance.mediaHeadersFor(widget.url);
-        if(headers==null){ await player.play(UrlSource(widget.url)); }
-        else {
-          final res=await http.get(Uri.parse(widget.url),headers:headers)
-            .timeout(const Duration(seconds:30));
-          if(res.statusCode!=200) throw Exception('voice ${res.statusCode}');
-          final dir=await getTemporaryDirectory();
-          final f=File('${dir.path}/voice_${widget.url.hashCode}.m4a');
-          await f.writeAsBytes(res.bodyBytes);
-          await player.play(DeviceFileSource(f.path));
+        final cached=await MsMediaCache.cachedFile(widget.url,
+            kind:MsCacheKind.voice);
+        final file=cached ?? await MsMediaCache.voiceFile(widget.url);
+        if(file!=null){
+          await player.play(DeviceFileSource(file.path));
+        } else {
+          // Oversize or failed download: stream once as
+          // the graceful fallback, never a dead bubble.
+          await player.play(UrlSource(widget.url));
         }
         started=true;
       } else {
@@ -1679,10 +1810,21 @@ Future<int> forwardPayloadToFriends(ChatPayload p,
       name=p.name.isNotEmpty?p.name:'forwarded.${_mediaExt(mime,'bin')}';
       try{
         final url=ApiClient.instance.mediaUrl(p.legacyUrl);
-        final res=await http.get(Uri.parse(url),
-          headers:ApiClient.instance.mediaHeadersFor(url))
-          .timeout(const Duration(seconds:30));
-        if(res.statusCode==200) bytes=res.bodyBytes;
+        // Check the disk cache before any download: a
+        // forwarded photo, video, voice note or file
+        // already on this phone forwards at zero data.
+        final cacheKind=kind=='image'?MsCacheKind.photo
+          :kind=='video'?MsCacheKind.video
+          :kind=='audio'?MsCacheKind.voice:MsCacheKind.file;
+        final cached=await MsMediaCache.fileFor(url,kind:cacheKind);
+        if(cached!=null){
+          bytes=await cached.readAsBytes();
+        } else {
+          final res=await ApiClient.instance.sharedClient.get(Uri.parse(url),
+            headers:ApiClient.instance.mediaHeadersFor(url))
+            .timeout(const Duration(seconds:30));
+          if(res.statusCode==200) bytes=res.bodyBytes;
+        }
       }catch(_){}
     }
     if(bytes==null||bytes.isEmpty) return 0;
@@ -1730,7 +1872,7 @@ class _ChatsScreenState extends State<ChatsScreen>
   List<dynamic> dm=[]; List<dynamic> groups=[];
   bool loading=false; String? error; String query='';
   StreamSubscription<Map<String,dynamic>>? _pushSub;
-  Timer? _syncTimer; bool _syncing=false;
+  bool _syncing=false;
   @override void initState(){
     super.initState();
     WidgetsBinding.instance.addObserver(this);
@@ -1740,14 +1882,12 @@ class _ChatsScreenState extends State<ChatsScreen>
   @override void dispose(){
     WidgetsBinding.instance.removeObserver(this);
     shellTab.removeListener(_onShellTab);
-    _syncTimer?.cancel(); _pushSub?.cancel(); super.dispose();
+    _pushSub?.cancel(); super.dispose();
   }
   // Realtime without manual refresh (Zenas 2026-12-27): a text
   // push syncs the list at once; opening the Chats tab or coming
-  // back to the app syncs silently; while the app is in front a
-  // light silent sync keeps the list and the bottom unread
-  // number current even if a push was missed. Nothing polls in
-  // the background (Lite rule): the timer only runs resumed.
+  // back to the app syncs silently. No 12s polling timer: push,
+  // tab open and resume are the sync triggers (Lite rule).
   void _onShellTab(){ if(shellTab.value==3) load(silent:true); }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     if(state==AppLifecycleState.resumed) load(silent:true);
@@ -1758,12 +1898,8 @@ class _ChatsScreenState extends State<ChatsScreen>
     if(cached is Map && mounted) setState((){
       dm=(cached['dm'] as List?)??[]; groups=(cached['groups'] as List?)??[];
       _publishUnread();});
-    _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
-    _syncTimer=Timer.periodic(const Duration(seconds:12),(_){
-      if(mounted &&
-          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
-        load(silent:true);
-      }
+    _pushSub=PushCalls.events.stream.listen((d){
+      if(isChatPushKind('${d['kind'] ?? ''}')) load(silent:true);
     });
     await load(silent:true);
   }
@@ -1978,6 +2114,7 @@ class _DmScreenState extends State<DmScreen> {
   final ctl=TextEditingController(); bool sending=false; String? peerPub; bool peerTyping=false; bool peerOnline=false;
   StreamSubscription<Map<String,dynamic>>? _pushSub; Timer? _syncTimer;
   int _lastTypingPing=0; bool _syncing=false;
+  int _lastReceiptCursor=0; bool _loadedOnce=false;
   final Map<String,List<int>> _msgSecrets={};
   List<int>? _peerSecret;
   int _lastRecoveryAt=0; String _lastRecoverySet=''; int _lastPendingHelpAt=0;
@@ -2000,10 +2137,14 @@ class _DmScreenState extends State<DmScreen> {
         cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
       scroll.jumpToBottom();
     }
-    _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
-    // Foreground-only silent sync so typing/replies enter without
-    // refresh; FCM wakes it instantly, nothing polls in background.
-    _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
+    // Push-driven delta sync: a message push syncs at once.
+    // No 4s polling and no full-history refetch; a slow 60s
+    // delta reconcile while open and resumed only covers a
+    // missed push. Nothing runs in the background.
+    _pushSub=PushCalls.events.stream.listen((d){
+      if(isChatPushKind('${d['kind'] ?? ''}')) load(silent:true);
+    });
+    _syncTimer=Timer.periodic(const Duration(seconds:60),(_) {
       if(mounted &&
           WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
         load(silent:true);
@@ -2023,7 +2164,12 @@ class _DmScreenState extends State<DmScreen> {
     if(!silent) setState((){error=null;});
     try{
       await KeyService.instance.ensureLocal();
-      final r=await ApiClient.instance.getJson('/api/messages/${widget.userId}') as Map;
+      // First load (and explicit pull-refresh) fetches history;
+      // every silent sync after that is ?since= delta only.
+      final cursor=silent?chatSinceCursor(messages):0;
+      final useDelta=cursor>0;
+      final r=await ApiClient.instance.getJson(
+        '/api/messages/${widget.userId}${useDelta?'?since=$cursor':''}') as Map;
       final typing=r['typing'];
       peerTyping=typing is List ? typing.isNotEmpty
         : typing==true||r['peerTyping']==true||r['isTyping']==true;
@@ -2072,12 +2218,19 @@ class _DmScreenState extends State<DmScreen> {
         out.add(m);
         if(m['plain']==null&&isOldEncrypted(m)) todo.add(m);
       }
-      _pendingTemps.removeWhere((t)=>out.any((m)=>
+      final merged=useDelta
+        ? mergeChatDelta(
+            [for(final m in messages)
+              if(!'${m['id']}'.startsWith('tmp-')) m],
+            out,
+            deletedIds:(r['deletedIds'] as List?)??const[])
+        : out;
+      _pendingTemps.removeWhere((t)=>merged.any((m)=>
         (t['clientId']!=null&&m['clientId']==t['clientId'])||
         (m['fromMe']==true&&m['plain']==t['plain'])));
-      out.addAll(_pendingTemps);
-      final grew=out.length>messages.length;
-      messages=out;
+      merged.addAll(_pendingTemps);
+      final grew=merged.length>messages.length;
+      messages=merged;
       if(mounted) setState(()=>loading=false);
       scroll.maybeFollow(grew:grew);
       final needRecovery=<String>[];
@@ -2096,7 +2249,7 @@ class _DmScreenState extends State<DmScreen> {
         await Future<void>.delayed(Duration.zero);
       }
       await PlainCache.flush();
-      await LocalCache.put(_cacheKey,out);
+      await LocalCache.put(_cacheKey,merged);
       final nowMs=DateTime.now().millisecondsSinceEpoch;
       if(needRecovery.isNotEmpty){
         final setKey=(needRecovery.toList()..sort()).join(',');
@@ -2107,7 +2260,7 @@ class _DmScreenState extends State<DmScreen> {
         }
       }
       // Help peers recover: re-encrypt copies we can read. At most
-      // once a minute per open chat, not on every 4s sync.
+      // once a minute per open chat, not on every sync.
       if(nowMs-_lastPendingHelpAt>60000){
         _lastPendingHelpAt=nowMs;
         try{
@@ -2126,8 +2279,13 @@ class _DmScreenState extends State<DmScreen> {
           }
         }catch(_){}
       }
-      try{ await ApiClient.instance.postJson('/api/read',
-        {'context':'dm:${ApiClient.instance.myId}:${widget.userId}'}); }catch(_){}
+      if(chatReadReceiptNeeded(firstLoad:!_loadedOnce,
+          lastReceiptCursor:_lastReceiptCursor,deltaRows:out)){
+        _lastReceiptCursor=chatSinceCursor(messages)+1;
+        try{ await ApiClient.instance.postJson('/api/read',
+          {'context':'dm:${ApiClient.instance.myId}:${widget.userId}'}); }catch(_){}
+      }
+      _loadedOnce=true;
     }catch(e){ if(messages.isEmpty) error='$e'; }
     _syncing=false;
     if(mounted) setState(()=>loading=false);
@@ -2470,6 +2628,7 @@ class _GroupScreenState extends State<GroupScreen> {
   List<List<int>> _groupSecrets=[]; // every key generation we hold
   StreamSubscription<Map<String,dynamic>>? _pushSub; Timer? _syncTimer;
   int _lastTypingPing=0; bool _syncing=false; List<String> typingNames=[];
+  int _lastReceiptCursor=0; bool _loadedOnce=false;
   final scroll=ChatScroll(); final captionCtl=TextEditingController();
   PickedMedia? pendingMedia; ReplyQuote? replyTo; bool sending=false;
   final _hiddenIds=<String>{};
@@ -2484,8 +2643,13 @@ class _GroupScreenState extends State<GroupScreen> {
         cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
       scroll.jumpToBottom();
     }
-    _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));
-    _syncTimer=Timer.periodic(const Duration(seconds:4),(_) {
+    // Push-driven ?since= delta sync, no 4s polling or
+    // full-history refetch; slow 60s delta reconcile while
+    // open and resumed only covers a missed push.
+    _pushSub=PushCalls.events.stream.listen((d){
+      if(isChatPushKind('${d['kind'] ?? ''}')) load(silent:true);
+    });
+    _syncTimer=Timer.periodic(const Duration(seconds:60),(_) {
       if(mounted &&
           WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
         load(silent:true);
@@ -2558,7 +2722,10 @@ class _GroupScreenState extends State<GroupScreen> {
     if(!silent) setState((){error=null;note=null;});
     try{
       await KeyService.instance.ensureLocal();
-      final r=await ApiClient.instance.getJson('/api/groups/${widget.groupId}/messages') as Map;
+      final cursor=silent?chatSinceCursor(messages):0;
+      final useDelta=cursor>0;
+      final r=await ApiClient.instance.getJson(
+        '/api/groups/${widget.groupId}/messages${useDelta?'?since=$cursor':''}') as Map;
       // Archived group keys are resolved only when OLD encrypted
       // rows are present; an all-plain group never waits for a key
       // and skips the groups fetch entirely.
@@ -2591,12 +2758,19 @@ class _GroupScreenState extends State<GroupScreen> {
         if(m['plain']==null&&isOldEncrypted(m)&&
             _groupSecrets.isNotEmpty) todo.add(m);
       }
-      _pendingTemps.removeWhere((t)=>out.any((m)=>
+      final merged=useDelta
+        ? mergeChatDelta(
+            [for(final m in messages)
+              if(!'${m['id']}'.startsWith('tmp-')) m],
+            out,
+            deletedIds:(r['deletedIds'] as List?)??const[])
+        : out;
+      _pendingTemps.removeWhere((t)=>merged.any((m)=>
         (t['clientId']!=null&&m['clientId']==t['clientId'])||
         (m['fromMe']==true&&m['plain']==t['plain'])));
-      out.addAll(_pendingTemps);
-      final grew=out.length>messages.length;
-      messages=out;
+      merged.addAll(_pendingTemps);
+      final grew=merged.length>messages.length;
+      messages=merged;
       if(mounted) setState(()=>loading=false);
       scroll.maybeFollow(grew:grew);
       for(var i=0;i<todo.length;i+=24){
@@ -2618,8 +2792,13 @@ class _GroupScreenState extends State<GroupScreen> {
       await PlainCache.flush();
       final typing=r['typing'];
       typingNames=typing is List?typing.map((e)=>'$e').toList():[];
-      await LocalCache.put(_cacheKey,out);
-      try{ await ApiClient.instance.postJson('/api/read',{'context':'group:${widget.groupId}'}); }catch(_){}
+      await LocalCache.put(_cacheKey,merged);
+      if(chatReadReceiptNeeded(firstLoad:!_loadedOnce,
+          lastReceiptCursor:_lastReceiptCursor,deltaRows:out)){
+        _lastReceiptCursor=chatSinceCursor(messages)+1;
+        try{ await ApiClient.instance.postJson('/api/read',{'context':'group:${widget.groupId}'}); }catch(_){}
+      }
+      _loadedOnce=true;
     }catch(e){ if(messages.isEmpty) error='$e'; }
     _syncing=false;
     if(mounted) setState(()=>loading=false);

@@ -27,6 +27,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   VideoPlayerController? video; bool videoReady=false;
   bool videoFailed=false; bool _streamRetried=false;
   bool _userPaused=false; int _loadGen=0;
+  bool _awaitingTap=false;
   int? ownerViewCount; List<dynamic> ownerViewers=[];
   final replyCtl=TextEditingController();
   Map<String,dynamic> get story=>widget.stories[index];
@@ -86,11 +87,19 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   void start(){
     timer?.cancel(); liked=story['liked']==true; ownerViewCount=null; ownerViewers=[];
     _loadGen++; _streamRetried=false; _userPaused=false;
+    _awaitingTap=false;
     MsAudibleArbiter.release(this);
     video?.dispose(); video=null; videoReady=false; videoFailed=false;
     final url=ApiClient.instance.mediaUrl(story['image']);
     final isVideo=isVideoMediaUrl(url);
-    if(isVideo && url.isNotEmpty){
+    if(isVideo && url.isNotEmpty &&
+        AppSettings.instance.dataSaver){
+      // Data Saver ON: poster plus tap-to-play, load
+      // nothing yet and arm no advance timer, so the
+      // story never skips itself unseen. The tap saves
+      // the compressed clip to disk (rewatch zero data).
+      _awaitingTap=true;
+    } else if(isVideo && url.isNotEmpty){
       _loadVideo(url);
       // No advance timer yet: a slow video must not be skipped
       // before it ever plays. The timer arms when it is ready
@@ -102,19 +111,28 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
       ApiClient.instance.postJson('/api/stories/${story['id']}/view').catchError((_)=>null);
     } else { loadOwnerViewers(); }
   }
+  void _tapPlay(){
+    if(!_awaitingTap) return;
+    setState(()=>_awaitingTap=false);
+    _loadVideo(ApiClient.instance.mediaUrl(story['image']));
+  }
   Future<void> _loadVideo(String url) async {
     final gen=_loadGen;
-    // Lite stream-first like PostVideo: Range-play at once,
-    // never download the whole clip before the first frame.
-    // Only an already-cached clip plays from file. Autoplay
-    // unmuted, no tap.
+    final saver=AppSettings.instance.dataSaver;
+    // Check the disk before any download. The Data Saver
+    // tap saves the compressed clip to disk, then plays
+    // from file. Data Saver OFF autoplays unmuted at
+    // once by Range, from disk when a saved copy exists.
     final file=_streamRetried
         ? null
-        : await MsMediaCache.videoFile(url,cachedOnly:true);
+        : saver
+            ? await MsMediaCache.videoFile(url,
+                downloadUrl:msVideoVariantUrl(url,dataSaver:true))
+            : await MsMediaCache.videoFile(url,cachedOnly:true);
     if(!mounted || gen!=_loadGen) return;
     final ctl=file!=null
         ? VideoPlayerController.file(file)
-        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:saver)),
             httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
     video=ctl;
     ctl.addListener(_videoTick);
@@ -246,8 +264,17 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
       if(ago.isNotEmpty) ago].join(' - ');
     return Scaffold(backgroundColor:Colors.black,body:Stack(
       fit:StackFit.expand,children:[
-      if(image.isNotEmpty&&!isVideo) Image.network(msImageVariantUrl(image,width:720,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(image),fit:BoxFit.cover,cacheWidth:720,
-        errorBuilder:(_,__,___)=>const ColoredBox(color:Colors.black))
+      if(image.isNotEmpty&&!isVideo) MsCachedImage(url:image,
+        fit:BoxFit.cover,decodeWidth:720,
+        errorBuilder:()=>const ColoredBox(color:Colors.black))
+      else if(isVideo && _awaitingTap) Stack(
+        fit:StackFit.expand,children:[
+          if('${story['poster'] ?? ''}'.isNotEmpty)
+            MsCachedImage(url:'${story['poster']}',
+              fit:BoxFit.cover,decodeWidth:720,
+              errorBuilder:()=>const ColoredBox(color:Colors.black))
+          else const ColoredBox(color:Colors.black),
+        ])
       else if(isVideo && videoReady && video!=null)
         GestureDetector(onTap:(){
             if(video!.value.isPlaying){
@@ -280,6 +307,18 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
         Expanded(child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>nav(-1))),
         Expanded(child:GestureDetector(behavior:HitTestBehavior.translucent,onTap:()=>nav(1))),
       ])),
+      if(_awaitingTap) Center(child:GestureDetector(
+        onTap:_tapPlay,behavior:HitTestBehavior.opaque,
+        child:const Column(mainAxisSize:MainAxisSize.min,
+          children:[
+            CircleAvatar(radius:30,
+              backgroundColor:Color(0x99000000),
+              child:Icon(ExpoIcons.play_arrow,
+                color:Colors.white,size:34)),
+            SizedBox(height:8),
+            Text('Tap to play',style:TextStyle(
+              color:Colors.white,fontSize:13,
+              fontWeight:FontWeight.w700))]))) ,
       SafeArea(child:Padding(padding:const EdgeInsets.fromLTRB(16,10,16,16),
         child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
           progressBar(),

@@ -664,8 +664,22 @@ class _InviteScreenState extends State<InviteScreen> {
     ])));
 }
 
-class MyClassesScreen extends StatelessWidget {
+class MyClassesScreen extends StatefulWidget {
   const MyClassesScreen({super.key});
+  @override State<MyClassesScreen> createState()=>_MyClassesScreenState();
+}
+class _MyClassesScreenState extends State<MyClassesScreen> {
+  // The communities future is created once, never in build:
+  // a future created in build refetched /api/communities on
+  // every rebuild. ApiClient also caches it for five minutes,
+  // shared with the School and Class headers.
+  late Future<Map<String,dynamic>> _future;
+  @override void initState(){
+    super.initState();
+    _future=ApiClient.instance.communities();
+  }
+  void _retry()=>setState(
+    ()=>_future=ApiClient.instance.communities(force:true));
   Widget _row(BuildContext c,IconData icon,Color color,String name,String sub)=>
     MsCard(padding:const EdgeInsets.all(12),radius:16,child:Row(children:[
       _artTile(icon,color,w:56,h:50,iconSize:28),
@@ -690,12 +704,12 @@ class MyClassesScreen extends StatelessWidget {
         Expanded(child:_sectionTitle('My Classes')),
         _confetti(),
       ])),
-      Expanded(child:FutureBuilder<dynamic>(
-        future:ApiClient.instance.getJson('/api/communities'),
+      Expanded(child:FutureBuilder<Map<String,dynamic>>(
+        future:_future,
         builder:(c,snap){
           if(snap.connectionState!=ConnectionState.done) return const Center(
             child:CircularProgressIndicator(color:MsColors.black));
-          if(snap.hasError) return LoadState(loading:false,error:'${snap.error}',onRetry:(){});
+          if(snap.hasError) return LoadState(loading:false,error:'${snap.error}',onRetry:_retry);
           final data=Map<String,dynamic>.from(snap.data as Map);
           final school=Map<String,dynamic>.from((data['school'] as Map?)??{});
           final klass=Map<String,dynamic>.from((data['class'] as Map?)??{});
@@ -978,9 +992,14 @@ class _PromoteScreenState extends State<PromoteScreen> {
   Future<void> loadOwnPosts() async {
     setState((){loadingPosts=true;postsError=null;});
     try{
-      final r=await ApiClient.instance
-        .getJson('/api/users/${ApiClient.instance.myId}') as Map;
-      ownPosts=(r['posts'] as List?)??[];
+      // One-user posts endpoint first (item 9), posts
+      // embedded in /api/users/:id as the fallback.
+      ownPosts=await ApiClient.instance
+              .userPosts(ApiClient.instance.myId) ??
+          (((await ApiClient.instance
+                      .getJson('/api/users/${ApiClient.instance.myId}'))
+                  as Map)['posts'] as List?) ??
+          [];
       if(ownPosts.isNotEmpty)
         selectedPostId='${(ownPosts.first as Map)['id']}';
     }catch(e){ postsError='$e'; }
@@ -1033,10 +1052,11 @@ class _PromoteScreenState extends State<PromoteScreen> {
                           child:MsLoopingVideo(url:image,
                             fallback:const ColoredBox(
                               color:MsColors.black)))
-                      : Image.network(msImageVariantUrl(image,width:192,dataSaver:AppSettings.instance.dataSaver),width:40,height:40,cacheWidth:120,
-                        fit:BoxFit.cover,
-                        headers:ApiClient.instance.mediaHeadersFor(image),
-                        errorBuilder:(_,__,___)=>const SizedBox(
+                      : MsCachedImage(url:image,width:40,height:40,
+                        fit:BoxFit.cover,decodeWidth:120,
+                        animatedDecodeWidth:120,
+                        shrinkAnimated:true,stillWhenDataSaver:true,
+                        errorBuilder:()=>const SizedBox(
                           width:40,height:40,
                           child:Icon(ExpoIcons.broken_image_outlined)))),
                   const SizedBox(width:10),

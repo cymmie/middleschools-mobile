@@ -9,6 +9,8 @@ import 'theme.dart';
 import 'video_playback.dart';
 import 'lite_data.dart';
 export 'lite_data.dart';
+import 'cached_image.dart';
+export 'cached_image.dart';
 import 'package:video_player/video_player.dart';
 
 /// Official accounts and their one profile action, exactly like
@@ -29,31 +31,20 @@ String msProfileUsername(String name)=>name.toLowerCase()
 String msProfileLink(String name)=>
   'https://middleschools.pages.dev/u/@${msProfileUsername(name)}';
 
-/// Cache-bust our own media by its URL: a replaced avatar/cover
-/// arrives under a new R2 key/URL, and the version derived from
-/// that URL makes the image cache treat it as a new picture, so
-/// no stale picture (or stale initials under it) survives anywhere
-/// MsAvatar is used. External or already-versioned/signed URLs are
-/// left untouched so their signatures stay valid.
-String msCacheBustedMediaUrl(String url){
-  if(url.isEmpty || !url.startsWith(ApiClient.base)) return url;
-  final uri=Uri.tryParse(url);
-  if(uri==null || uri.queryParameters.containsKey('v') ||
-     uri.queryParameters.keys.any((k)=>k.toLowerCase().contains('sign')||
-       k.toLowerCase().contains('token')||k.toLowerCase().contains('expires'))) {
-    return url;
-  }
-  var hash=0;
-  for(final unit in url.codeUnits) { hash=(hash*31+unit)&0x7fffffff; }
-  return uri.replace(queryParameters:{...uri.queryParameters,
-    'v':hash.toRadixString(36)}).toString();
-}
+/// One media URL everywhere (item 12): the canonical URL
+/// with no variant or cache-bust parameter, so the same
+/// picture shares one disk-cache entry at every surface.
+/// A replaced avatar/cover arrives under a new storage
+/// key, so no cache-bust parameter is needed to see it,
+/// and external or signed URLs stay untouched.
+String msCacheBustedMediaUrl(String url) =>
+    msCanonicalPhotoUrl(url);
 
 class MsAvatar extends StatelessWidget {
   final String name; final String? imageUrl; final double radius; final bool online;
   const MsAvatar({super.key, required this.name, this.imageUrl, this.radius=22, this.online=false});
   @override Widget build(BuildContext c) {
-    final url = msImageVariantUrl(msCacheBustedMediaUrl(ApiClient.instance.mediaUrl(imageUrl)),width:(radius*6).round(),dataSaver:AppSettings.instance.dataSaver);
+    final url = msCanonicalPhotoUrl(ApiClient.instance.mediaUrl(imageUrl));
     final parts=name.trim().split(RegExp(r'\s+')).where((e)=>e.isNotEmpty).toList();
     final initials=parts.isEmpty?'M':parts.take(2).map((e)=>e[0].toUpperCase()).join();
     const tints=[Color(0xFFFFF0C2),Color(0xFFFFE3E3),Color(0xFFDFF5E6),Color(0xFFFFEAD1)];
@@ -77,13 +68,17 @@ class MsAvatar extends StatelessWidget {
         // showed the loading tint forever, a blank mint circle.
         child:MsLoopingVideo(key:ValueKey(url),url:url,
           fallback:loading(),failedFallback:fallback())))
-      else ClipOval(child:Image.network(url,key:ValueKey(url),
-        headers:ApiClient.instance.mediaHeadersFor(url),width:radius*2,height:radius*2,
-        fit:BoxFit.cover,cacheWidth:isAnimatedImageMediaUrl(url)?null:(radius*6).round(),
-        frameBuilder:(_,child,frame,wasSync)=>
-          (wasSync||frame!=null)?child:loading(),
-        loadingBuilder:(_,child,progress)=>progress==null?child:loading(),
-        errorBuilder:(_,__,___)=>fallback())),
+      // Disk-cache-once picture. An animated profile
+      // picture shrinks way down when Data Saver is OFF
+      // and shows a still first frame when it is ON
+      // (item 10); a still picture keeps its decode cap.
+      else ClipOval(child:MsCachedImage(url:url,key:ValueKey(url),
+        width:radius*2,height:radius*2,fit:BoxFit.cover,
+        decodeWidth:(radius*6).round(),
+        animatedDecodeWidth:(radius*4).round()
+            .clamp(96,kAnimatedAvatarDecodeWidth),
+        shrinkAnimated:true,stillWhenDataSaver:true,
+        loadingBuilder:loading,errorBuilder:fallback)),
       if (online) Positioned(right:0,bottom:0,child:Container(width:11,height:11,
         decoration:BoxDecoration(color:MsColors.green,shape:BoxShape.circle,
           border:Border.all(color:Colors.white,width:2)))),
@@ -103,13 +98,17 @@ class MsImageViewer extends StatelessWidget {
         tooltip:'Back',onPressed:()=>Navigator.maybePop(c))),
     body:isVideoMediaUrl(url)
       ? Center(child:Padding(padding:const EdgeInsets.all(12),
-          child:MsVideoPlayer(url:url,fullscreen:true)))
+          child:MsVideoPlayer(url:url,fullscreen:true,explicitIntent:true)))
       : Center(child:InteractiveViewer(minScale:0.8,maxScale:5,
-      child:Image.network(msImageVariantUrl(url,width:1080,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(url),fit:BoxFit.contain,cacheWidth:isAnimatedImageMediaUrl(url)?null:1080,
-        loadingBuilder:(_,child,progress)=>progress==null?child:
-          const Padding(padding:EdgeInsets.all(28),
+      // Same canonical URL and disk-cache entry as the
+      // small surface it was tapped from: opening the
+      // viewer costs zero extra data. An animated picture
+      // the student explicitly opened keeps animating.
+      child:MsCachedImage(url:url,fit:BoxFit.contain,
+        decodeWidth:1080,
+        loadingBuilder:()=>const Padding(padding:EdgeInsets.all(28),
             child:CircularProgressIndicator(color:Colors.white)),
-        errorBuilder:(_,__,___)=>const Padding(padding:EdgeInsets.all(28),
+        errorBuilder:()=>const Padding(padding:EdgeInsets.all(28),
           child:Text('This picture could not load. Check your connection and try again.',
             textAlign:TextAlign.center,style:TextStyle(color:Colors.white)))))));
 }
@@ -357,17 +356,26 @@ MsMediaKind msMediaKind(String? url) {
 }
 bool isVideoMediaUrl(String? url)=>msMediaKind(url)==MsMediaKind.video;
 /// Animated GIF/WebP profile picture or banner. These decode
-/// without a cacheWidth resize so the animation itself shows,
-/// never a resized still frame. Files are capped at 5MB
-/// server-side, so Lite data stays bounded.
+/// shrink way down on profile/banner/advert surfaces and
+/// show a still first frame under Data Saver (item 10),
+/// while Premium stickers keep animating untouched.
+/// Files are capped at 5MB server-side, so Lite data
+/// stays bounded.
 bool isAnimatedImageMediaUrl(String? url){
   final u=(url ?? '').trim().split('?').first.split('#').first;
   return RegExp(r'\.(gif|webp)$',caseSensitive:false).hasMatch(u);
 }
 
-/// Muted looping video for avatars and covers, autoplay with no
-/// tap exactly like the PWA (muted loop playsinline): a profile
-/// picture must not talk over the one audible post video.
+/// Muted looping video for avatars, covers and advert
+/// thumbs, autoplay with no tap exactly like the PWA
+/// (muted loop playsinline) when Data Saver is OFF: a
+/// profile picture must not talk over the one audible
+/// post video. The compressed 360p-class rendition is
+/// what downloads and caches (shrink way down, item 10).
+/// With Data Saver ON it shows a still picture instead:
+/// the paused first frame when the clip is already on
+/// disk at zero data, otherwise the plain fallback and
+/// nothing is downloaded for the animation.
 /// Visible-only: it loads and plays only while at least half of
 /// it is on screen on the selected tab and uncovered route,
 /// pauses when partly scrolled away, and disposes its controller
@@ -391,6 +399,8 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     with WidgetsBindingObserver, MsVideoVisibility {
   VideoPlayerController? ctl; bool ready=false; bool failed=false;
   bool _loading=false; bool _streamRetried=false; int _loadGen=0;
+  bool _stillMode=false; bool _stillChecked=false;
+  bool get _saver=>AppSettings.instance.dataSaver;
   @override void initState(){ super.initState(); vpInit(); }
   @override void didChangeDependencies(){
     super.didChangeDependencies(); vpDeps();
@@ -401,6 +411,7 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     // clip just because this widget stayed in the tree.
     if(old.url!=widget.url){
       _loadGen++; _streamRetried=false; failed=false;
+      _stillChecked=false;
       _disposeController(); vpSchedule();
     }
   }
@@ -409,7 +420,7 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
   }
   void _disposeController(){
     ctl?.removeListener(_onCtlTick); ctl?.dispose(); ctl=null;
-    ready=false;
+    ready=false; _stillMode=false;
   }
   void _onCtlTick(){
     final c=ctl;
@@ -429,6 +440,13 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
   }
   @override void vpEvaluate(){
     if(!mounted) return;
+    // Data Saver toggled in Settings: still picture and
+    // animation swap on return, never a stale mode.
+    if(_saver!=_stillMode && (ctl!=null || _stillChecked)){
+      _loadGen++; _streamRetried=false; failed=false;
+      _stillChecked=false; _disposeController();
+      if(mounted) setState((){});
+    }
     final fraction=vpFraction;
     final eligible=vpSurfaceVisible &&
         shouldPlayLoopingVideo(fraction,vpViewportFraction);
@@ -443,8 +461,10 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
       return;
     }
     if(failed) return;
+    if(_saver && _stillChecked && ctl==null) return;
     if(ctl==null && !_loading) _load();
-    else if(ready && ctl!=null && !ctl!.value.isPlaying) ctl!.play();
+    else if(ready && ctl!=null && !ctl!.value.isPlaying &&
+        !_stillMode) ctl!.play();
   }
   Future<void> _load() async {
     _loading=true;
@@ -453,9 +473,21 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     // Download-once file cache first; stream only when the clip
     // is too large to cache or the download failed, and stream
     // straight away on the one automatic retry.
+    final saver=_saver;
+    // Data Saver ON: check the disk only. A cached clip
+    // shows its still first frame at zero data; an
+    // uncached loop downloads nothing and the fallback
+    // (initials, cover art) is the still picture.
     final file=_streamRetried
         ? null
-        : await MsMediaCache.loopingVideoFile(url);
+        : saver
+            ? await MsMediaCache.videoFile(url,cachedOnly:true)
+            : await MsMediaCache.loopingVideoFile(url);
+    if(saver && file==null){
+      _loading=false; _stillChecked=true; _stillMode=true;
+      if(mounted) setState((){});
+      return;
+    }
     if(!mounted || gen!=_loadGen || url!=widget.url){
       _loading=false; return;
     }
@@ -467,9 +499,9 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     }
     final c=file!=null
         ? VideoPlayerController.file(file)
-        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:true)),
             httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
-    ctl=c;
+    ctl=c; _stillMode=saver; _stillChecked=true;
     c.addListener(_onCtlTick);
     try {
       await c.initialize().timeout(const Duration(seconds:45));
@@ -492,7 +524,11 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     try {
       await c.setLooping(true);
       await c.setVolume(0);
-      if(vpSurfaceVisible &&
+      if(saver){
+        // Still picture: hold the first frame, never play.
+        await c.seekTo(Duration.zero);
+        await c.pause();
+      } else if(vpSurfaceVisible &&
           shouldPlayLoopingVideo(vpFraction,vpViewportFraction)) {
         await c.play();
       }
@@ -506,7 +542,12 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
         const ColoredBox(color:MsColors.black);
     }
     if(!ready || ctl==null) {
-      return widget.fallback ?? const ColoredBox(color:MsColors.black);
+      // Under Data Saver with nothing cached the fallback
+      // is the still picture; initials, never a download.
+      return (_saver && _stillChecked)
+          ? (widget.failedFallback ?? widget.fallback ??
+              const ColoredBox(color:MsColors.black))
+          : (widget.fallback ?? const ColoredBox(color:MsColors.black));
     }
     final size=ctl!.value.size;
     return FittedBox(fit:BoxFit.cover,clipBehavior:Clip.hardEdge,
@@ -543,10 +584,15 @@ String _msClock(Duration d){
   return '$m:$s';
 }
 
-/// Real media player: autoplay WITH sound from the start, no crop
-/// (aspect ratio comes from the video itself), seek slider,
-/// pause/play, mute/unmute and a fullscreen button opening the
-/// fullscreen player with the same controls.
+/// Real media player: no crop (aspect ratio comes from the
+/// video itself), seek slider, pause/play, mute/unmute and
+/// a fullscreen button opening the fullscreen player with
+/// the same controls. Data Saver OFF autoplays WITH sound
+/// when visible. Data Saver ON shows the poster and waits
+/// for the tap, unless the student already tapped into
+/// this surface ([explicitIntent]: fullscreen or viewer);
+/// either tap saves the compressed clip to the disk cache
+/// so a rewatch costs zero data (item 11).
 class MsVideoPlayer extends StatefulWidget {
   final String url;
   final bool autoplay;
@@ -554,8 +600,11 @@ class MsVideoPlayer extends StatefulWidget {
   /// True when already on the fullscreen/viewer surface, so the
   /// fullscreen button is hidden.
   final bool fullscreen;
+  final String posterUrl;
+  final bool explicitIntent;
   const MsVideoPlayer({super.key,required this.url,this.autoplay=true,
-    this.initialVolume=1,this.fullscreen=false});
+    this.initialVolume=1,this.fullscreen=false,this.posterUrl='',
+    this.explicitIntent=false});
   @override State<MsVideoPlayer> createState()=>_MsVideoPlayerState();
 }
 class _MsVideoPlayerState extends State<MsVideoPlayer>
@@ -564,6 +613,10 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
   bool muted=false; double? scrubbing;
   bool _loading=false; bool _streamRetried=false;
   bool _userPaused=false; int _loadGen=0; bool _playRequested=false;
+  bool _tapStarted=false;
+  bool get _saver=>AppSettings.instance.dataSaver;
+  bool get _awaitingTap=>_saver && !widget.explicitIntent &&
+      !_tapStarted;
   @override void initState(){
     super.initState();
     muted=widget.initialVolume==0;
@@ -577,6 +630,7 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     super.didUpdateWidget(old);
     if(old.url!=widget.url){
       _loadGen++; _streamRetried=false; failed=false;
+      _tapStarted=false;
       _disposeController(); vpSchedule();
     }
   }
@@ -594,6 +648,8 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
       return;
     }
     if(failed) return;
+    // Data Saver ON: poster plus tap, load nothing yet.
+    if(_awaitingTap) return;
     if(ctl==null && !_loading) _load();
     else if(ready && ctl!=null && !ctl!.value.isPlaying &&
         !_userPaused && !_playRequested) {
@@ -619,19 +675,27 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     _loading=true;
     final gen=++_loadGen;
     final url=widget.url;
-    // Lite stream-first like PostVideo: Range-play compressed
-    // video immediately, never download the whole clip first.
-    // Only an already-cached clip plays from file.
+    final saver=_saver;
+    // Check the disk before any download. A tap under
+    // Data Saver (or an explicit fullscreen/viewer tap)
+    // saves the compressed 360p-class clip to disk first,
+    // then plays from file; a rewatch is zero data. With
+    // Data Saver OFF, autoplay Range-streams at once and
+    // only an already-saved clip plays from file, so the
+    // first frame is never held behind a whole download.
     final file=_streamRetried
         ? null
-        : await MsMediaCache.videoFile(url,cachedOnly:true);
+        : saver
+            ? await MsMediaCache.videoFile(url,
+                downloadUrl:msVideoVariantUrl(url,dataSaver:true))
+            : await MsMediaCache.videoFile(url,cachedOnly:true);
     if(!mounted || gen!=_loadGen || url!=widget.url){
       _loading=false; return;
     }
     if(!vpSurfaceVisible){ _loading=false; return; }
     final c=file!=null
         ? VideoPlayerController.file(file)
-        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)),
+        : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:saver,fullscreen:widget.fullscreen)),
             httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
     ctl=c;
     c.addListener(_tick);
@@ -681,6 +745,14 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     super.dispose();
   }
   Future<void> togglePlay() async {
+    if(_awaitingTap){
+      // The Data Saver tap: save the compressed clip to
+      // disk and play it; the rewatch costs zero data.
+      _tapStarted=true; _userPaused=false;
+      if(mounted) setState((){});
+      vpSchedule();
+      return;
+    }
     if(failed){ // tap on the failed state retries from scratch
       _streamRetried=false; failed=false; _userPaused=false;
       _disposeController();
@@ -712,7 +784,7 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     // on return it reloads from cache and resumes if it was
     // playing. No second audible copy ever runs.
     await Navigator.push(context,MaterialPageRoute(
-      builder:(_)=>MsFullscreenVideo(url:widget.url)));
+      builder:(_)=>MsFullscreenVideo(url:widget.url,posterUrl:widget.posterUrl)));
     if(mounted) vpSchedule();
   }
   Widget ctlButton(Widget icon,String tip,VoidCallback onTap)=>IconButton(
@@ -722,6 +794,26 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     padding:EdgeInsets.zero);
   @override Widget build(BuildContext c){
     vpSchedule();
+    if(_awaitingTap) return AspectRatio(aspectRatio:16/9,
+      child:Stack(fit:StackFit.expand,children:[
+        if(widget.posterUrl.isNotEmpty)
+          MsCachedImage(url:widget.posterUrl,fit:BoxFit.cover,
+            decodeWidth:720,
+            errorBuilder:()=>const ColoredBox(color:Colors.black))
+        else const ColoredBox(color:Colors.black),
+        GestureDetector(onTap:togglePlay,
+          behavior:HitTestBehavior.opaque,
+          child:const Center(child:Column(
+            mainAxisSize:MainAxisSize.min,children:[
+              CircleAvatar(radius:26,
+                backgroundColor:Color(0x99000000),
+                child:Icon(ExpoIcons.play_arrow,
+                  color:Colors.white,size:30)),
+              SizedBox(height:6),
+              Text('Tap to play',style:TextStyle(
+                color:Colors.white,fontSize:12,
+                fontWeight:FontWeight.w700))]))),
+      ]));
     if(failed) return AspectRatio(aspectRatio:16/9,
       child:ColoredBox(color:Colors.black,child:GestureDetector(
         onTap:togglePlay,behavior:HitTestBehavior.opaque,
@@ -787,12 +879,13 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
 
 /// Fullscreen video surface with the same player controls.
 class MsFullscreenVideo extends StatelessWidget {
-  final String url;
-  const MsFullscreenVideo({super.key,required this.url});
+  final String url; final String posterUrl;
+  const MsFullscreenVideo({super.key,required this.url,
+    this.posterUrl=''});
   @override Widget build(BuildContext c)=>Scaffold(
     backgroundColor:Colors.black,
     body:SafeArea(child:Stack(children:[
-      Center(child:MsVideoPlayer(url:url,fullscreen:true)),
+      Center(child:MsVideoPlayer(url:url,fullscreen:true,explicitIntent:true,posterUrl:posterUrl)),
       Positioned(left:6,top:6,child:Material(
         color:const Color(0x66000000),shape:const CircleBorder(),
         child:IconButton(icon:const Icon(ExpoIcons.arrow_back,

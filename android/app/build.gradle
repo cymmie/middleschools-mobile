@@ -20,3 +20,11 @@ android { namespace 'com.middleschools.app'; compileSdk 36
   buildTypes { release { signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug } }
 }
 flutter { source '../..' }
+
+dependencies {
+    // Same transcoder the video_compress plugin already ships,
+    // declared directly so MainActivity can encode the exact
+    // 168kbps video + 32kbps audio low200 rendition. No new
+    // native library enters the APK beyond what was already in it.
+    implementation 'com.otaliastudios:transcoder:0.10.5'
+}

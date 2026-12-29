@@ -2,15 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'theme.dart';
 
-/// Video playback rules (Zenas, strict): every video autoplays
-/// UNMUTED with no tap when it is properly in view, on mobile
-/// data too. A missing poster (legacy uncompressed upload) and
-/// the Data Saver switch NEVER gate autoplay behind a tap; Lite
-/// is served by visible-only loading, one audible video at a
-/// time, disposing offscreen controllers and downloading each
-/// clip once into the disk cache. Avatar/cover loops are the one
-/// muted exception, exactly like the PWA (muted loop autoplay),
-/// because a profile picture must not talk over the post video.
+/// Video playback rules (item 11): with Data Saver OFF every
+/// video autoplays UNMUTED with no tap when it is properly in
+/// view, on mobile data too, legacy no-poster included. With
+/// Data Saver ON an audible video shows its poster (or a plain
+/// play surface when a legacy upload has none) and waits for
+/// the student's tap; that tap saves the compressed clip to
+/// the disk cache, so a rewatch costs zero data. Lite is also
+/// served by visible-only loading, one audible video at a
+/// time and disposing offscreen controllers. Avatar/cover
+/// loops are the muted exception, exactly like the PWA,
+/// because a profile picture must not talk over the post
+/// video; under Data Saver they show a still picture instead
+/// of animating (item 10).
 
 /// Fraction of [rect] (global coordinates) inside [viewport].
 double visibleFractionOf(Rect rect, Rect viewport) {
@@ -46,11 +50,19 @@ bool shouldPlayLoopingVideo(double fraction,
         [double viewportFraction = 0]) =>
     fraction >= 0.5 || viewportFraction >= kVideoAutoplayViewportShare;
 
-/// No tap gate, ever: poster presence and Data Saver do not
-/// decide autoplay. Kept as a named rule so tests pin it down.
+/// Autoplay rule: Data Saver OFF autoplays unmuted when
+/// visible, poster or no poster. Data Saver ON never
+/// autoplays an audible video: poster plus tap, then the
+/// compressed clip is saved to disk for a zero-data
+/// rewatch. Kept as named rules so tests pin them down.
 bool videoAutoplayAllowed({required String posterUrl,
         required bool dataSaver}) =>
-    true;
+    !dataSaver;
+
+/// True when an audible surface must wait for the tap
+/// under Data Saver instead of loading anything.
+bool videoTapToPlayRequired({required bool dataSaver}) =>
+    dataSaver;
 
 /// One audible video at a time across the whole app (feed post,
 /// story, chat bubble, fullscreen). Claiming pauses the previous

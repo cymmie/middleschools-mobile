@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'host/app.dart';
+import 'host/lite_data.dart';
 import 'host/push_calls.dart';
 
 Future<void> main() async {
@@ -9,7 +10,10 @@ Future<void> main() async {
   // FCM background/killed-app handler must be registered before
   // runApp so incoming Premium calls ring with the app closed.
   // Failure (missing Firebase config) must never block startup;
-  // PushCalls.init retries and the in-app poll still rings.
+  // PushCalls.init retries; the fallback ring watch still rings.
   try { await initFirebaseForPush(); } catch (_) {}
+  // TrafficStats baseline before any traffic, so the session
+  // data meter counts from app start. Never blocks startup.
+  MsDataMeter.instance.sampleNativeTraffic();
   runApp(const MiddleSchoolsApp());
 }

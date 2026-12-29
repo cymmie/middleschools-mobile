@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/host/theme.dart';
 import 'package:middleschools/host/widgets.dart';
+import 'package:middleschools/host/cached_image.dart';
 import 'package:middleschools/features/chats/chats_screen.dart';
 import 'package:middleschools/features/post/post_card.dart';
 import 'package:middleschools/features/giveaway/giveaway_screen.dart';
@@ -34,8 +35,11 @@ void main(){
         '"name":"scaled_1000008709.png","caption":"What do you know by this?"}',true)))));
     expect(find.text('What do you know by this?'), findsOneWidget);
     expect(find.textContaining('scaled_'), findsNothing);
-    await tester.tap(find.byType(Image));
-    await tester.pumpAndSettle();
+    await tester.tap(find.ancestor(of: find.byType(MsCachedImage), matching: find.byType(InkWell)).first);
+    // Not pumpAndSettle: the viewer loading tint animates
+    // while the disk-cache lookup resolves.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(MsImageViewer), findsOneWidget);
     expect(find.byType(InteractiveViewer), findsOneWidget);
   });
@@ -45,7 +49,9 @@ void main(){
       MsVerifiedBadge(size:24),
       MsAvatar(name:'Nathan Adeyemi',imageUrl:'/media/missing.png',radius:24),
     ]))));
-    await tester.pump(const Duration(milliseconds:100));
+    await tester.runAsync(() =>
+        Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
     expect(find.byType(MsVerifiedBadge), findsOneWidget);
     expect(find.text('NA'), findsOneWidget);
   });

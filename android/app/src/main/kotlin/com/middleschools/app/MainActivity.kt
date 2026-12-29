@@ -8,9 +8,21 @@ import android.content.pm.PackageManager
 import android.media.Ringtone
 import android.media.AudioManager
 import android.media.RingtoneManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import com.otaliastudios.transcoder.Transcoder
+import com.otaliastudios.transcoder.TranscoderListener
+import com.otaliastudios.transcoder.strategy.DefaultAudioStrategy
+import com.otaliastudios.transcoder.strategy.DefaultVideoStrategy
+import com.otaliastudios.transcoder.validator.WriteAlwaysValidator
+import java.io.File
+import java.io.FileOutputStream
 import android.media.ToneGenerator
+import android.net.TrafficStats
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -59,6 +71,64 @@ class MainActivity : FlutterActivity() {
                     "canUseFullScreenIntent" -> result.success(canUseFullScreenIntent())
                     "openFullScreenIntentSettings" -> {
                         openFullScreenIntentSettings(); result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        // Lite media companions generated on the phone:
+        // encodeLow200 makes the exact 200kbps rendition
+        // (168kbps video + 32kbps mono audio, 360p class,
+        // 24fps) the backend stores as low200, and stillFrame
+        // makes the Data Saver still for an animated GIF/WebP.
+        // The video_compress plugin cannot set a bitrate, so
+        // this uses the same transcoder library it ships.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "middleschools/lite_media")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "encodeLow200" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrEmpty()) {
+                            result.error("bad_path", "No video path", null)
+                        } else {
+                            encodeLow200(path, result)
+                        }
+                    }
+                    "stillFrame" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrEmpty()) {
+                            result.error("bad_path", "No image path", null)
+                        } else {
+                            Thread {
+                                try {
+                                    val out = stillFrame(path)
+                                    runOnUiThread { result.success(out) }
+                                } catch (e: Exception) {
+                                    runOnUiThread {
+                                        result.error("still_failed", e.message, null)
+                                    }
+                                }
+                            }.start()
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        // Real per-app data meter: TrafficStats UID rx/tx counts
+        // every byte this app moves (photos, streamed video,
+        // calls, raw chat), not only what Dart code can see.
+        // Dart captures a baseline at startup and shows the delta.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "middleschools/data")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "uidTraffic" -> {
+                        val uid = Process.myUid()
+                        result.success(
+                            mapOf(
+                                "uid" to uid,
+                                "rx" to TrafficStats.getUidRxBytes(uid),
+                                "tx" to TrafficStats.getUidTxBytes(uid)
+                            )
+                        )
                     }
                     else -> result.notImplemented()
                 }
@@ -228,6 +298,138 @@ class MainActivity : FlutterActivity() {
                 )
             )
         } catch (_: Exception) { }
+    }
+
+
+    private fun mediaInfoMap(path: String): Map<String, Any?> {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(path)
+            fun meta(key: Int): Long =
+                retriever.extractMetadata(key)?.toLongOrNull() ?: 0L
+            val rotation = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+            var width = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            var height = meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            if (rotation == 90L || rotation == 270L) {
+                val tmp = width; width = height; height = tmp
+            }
+            mapOf(
+                "path" to path,
+                "durationMs" to meta(MediaMetadataRetriever.METADATA_KEY_DURATION),
+                "width" to width,
+                "height" to height,
+                "bytes" to File(path).length()
+            )
+        } finally {
+            try { retriever.release() } catch (_: Exception) { }
+        }
+    }
+
+    // Exact low200 encode: 168kbps AVC video (360p class,
+    // 24fps) + 32kbps mono AAC audio = 200kbps total, the
+    // rendition every student downloads under Data Saver.
+    // WriteAlwaysValidator forces a real encode even when the
+    // source is already small, so the output is always a
+    // genuine 200kbps file, never a passthrough original
+    // mislabelled as low200. Dart measures the finished file
+    // and only declares low200 when the rate proves out.
+    private fun encodeLow200(path: String, result: MethodChannel.Result) {
+        try {
+            val dir = File(cacheDir, "ms-lite").apply { mkdirs() }
+            val out = File(
+                dir,
+                "low200-" + System.currentTimeMillis() + "-" +
+                    (path.hashCode() and 0x7fffffff) + ".mp4"
+            )
+            Transcoder.into(out.absolutePath)
+                .addDataSource(path)
+                .setVideoTrackStrategy(
+                    DefaultVideoStrategy.atMost(360, 640)
+                        .bitRate(168_000L)
+                        .frameRate(24)
+                        .keyFrameInterval(3f)
+                        .build()
+                )
+                .setAudioTrackStrategy(
+                    DefaultAudioStrategy.builder()
+                        .channels(1)
+                        .sampleRate(32_000)
+                        .bitRate(32_000L)
+                        .build()
+                )
+                .setValidator(WriteAlwaysValidator())
+                .setListener(object : TranscoderListener {
+                    override fun onTranscodeProgress(progress: Double) { }
+                    override fun onTranscodeCompleted(successCode: Int) {
+                        if (out.exists() && out.length() > 0) {
+                            result.success(mediaInfoMap(out.absolutePath))
+                        } else {
+                            result.error("encode_empty", "Low200 encode produced no file", null)
+                        }
+                    }
+                    override fun onTranscodeCanceled() {
+                        result.error("encode_canceled", "Low200 encode canceled", null)
+                    }
+                    override fun onTranscodeFailed(exception: Throwable) {
+                        result.error("encode_failed", exception.message, null)
+                    }
+                })
+                .transcode()
+        } catch (e: Exception) {
+            result.error("encode_failed", e.message, null)
+        }
+    }
+
+    // Data Saver still for an animated picture: first frame,
+    // longest side at most 540px, JPEG stepped down until it
+    // fits the backend still cap (192KB). BitmapFactory
+    // decodes the first frame of a GIF and of an animated
+    // WebP, which is exactly the still a saver student sees.
+    private fun stillFrame(path: String): Map<String, Any?> {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalArgumentException("Could not read that picture")
+        }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 540) {
+            sample *= 2
+        }
+        val decoded = BitmapFactory.decodeFile(
+            path,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: throw IllegalArgumentException("Could not read that picture")
+        var bitmap = decoded
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest > 540) {
+            val scale = 540f / longest
+            bitmap = Bitmap.createScaledBitmap(
+                bitmap,
+                maxOf(1, (bitmap.width * scale).toInt()),
+                maxOf(1, (bitmap.height * scale).toInt()),
+                true
+            )
+        }
+        val dir = File(cacheDir, "ms-lite").apply { mkdirs() }
+        val out = File(
+            dir,
+            "still-" + System.currentTimeMillis() + "-" +
+                (path.hashCode() and 0x7fffffff) + ".jpg"
+        )
+        var quality = 68
+        while (true) {
+            FileOutputStream(out).use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+            }
+            if (out.length() <= 192 * 1024 || quality <= 30) break
+            quality -= 12
+        }
+        return mapOf(
+            "path" to out.absolutePath,
+            "width" to bitmap.width,
+            "height" to bitmap.height,
+            "bytes" to out.length()
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

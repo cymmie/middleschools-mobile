@@ -6,6 +6,7 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../../host/lite_media.dart';
+import '../../host/media_cache.dart';
 import '../post/post_card.dart';
 import '../menu/menu_screens.dart';
 import '../friends/friends_screen.dart';
@@ -116,8 +117,9 @@ Future<void> msPickUploadProfileMedia(BuildContext context,String kind,Map<Strin
     // shows everywhere at once, never the stale one.
     final old=ApiClient.instance.userMedia(current ?? ApiClient.instance.user,kind);
     if(old.isNotEmpty) {
-      await NetworkImage(msCacheBustedMediaUrl(old),
-        headers:ApiClient.instance.mediaHeadersFor(old)).evict();
+      // Drop the old picture from the disk cache too, so
+      // no surface can serve the stale file again.
+      await MsMediaCache.evict(msCanonicalPhotoUrl(old));
     }
     if(context.mounted) snack(context,
       kind=='avatar'?'Profile picture updated':'Cover updated');
@@ -147,7 +149,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       try{ final d=await ApiClient.instance.getJson('/api/discover');
         discover=((d as Map)['users'] as List?) ?? (d['students'] as List?) ?? (d['results'] as List?) ?? [];
       }catch(_){}
-      try{ final p=await ApiClient.instance.getJson('/api/posts?scope=home');
+      // One-user posts endpoint first (item 9); the old
+      // whole-home-feed filter is only the fallback while
+      // the backend endpoint is not there yet.
+      final mine=await ApiClient.instance
+          .userPosts(ApiClient.instance.myId);
+      if(mine!=null){ myPosts=mine; }
+      else try{ final p=await ApiClient.instance.getJson('/api/posts?scope=home');
         myPosts=(((p as Map)['posts'] as List?)??[]).where((e){
           final m=e as Map;
           final authorId=m['author'] is Map
@@ -155,6 +163,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           return authorId==ApiClient.instance.myId;
         }).toList();
       }catch(_){}
+      // Own avatar/cover backfill from the on-device cache
+      // only (animated still, video low200/poster). Nothing
+      // is downloaded just to backfill old media.
+      final u=me ?? ApiClient.instance.user;
+      for(final field in ['avatar','cover']){
+        final url=ApiClient.instance.userMedia(u,field);
+        if(url.isNotEmpty) MsLiteBackfill.maybeBackfillUrl(url);
+      }
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
@@ -208,8 +224,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             :isVideoMediaUrl(cover)
               ? MsLoopingVideo(key:ValueKey(cover),url:msCacheBustedMediaUrl(cover),
                   fallback:CustomPaint(painter:_CoverPainter()))
-              : Image.network(msImageVariantUrl(msCacheBustedMediaUrl(cover),width:720,dataSaver:AppSettings.instance.dataSaver),key:ValueKey(cover),headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,cacheWidth:isAnimatedImageMediaUrl(cover)?null:720,
-                  errorBuilder:(_,__,___)=>CustomPaint(painter:_CoverPainter())))),
+              // Animated banner shrinks way down with Data
+              // Saver OFF, still picture with it ON.
+              : MsCachedImage(url:cover,key:ValueKey(cover),
+                  fit:BoxFit.cover,decodeWidth:720,
+                  animatedDecodeWidth:kAnimatedBannerDecodeWidth,
+                  shrinkAnimated:true,stillWhenDataSaver:true,
+                  errorBuilder:()=>CustomPaint(painter:_CoverPainter())))),
         if('${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty)
           Positioned(top:14,right:16,child:Container(
             padding:const EdgeInsets.symmetric(horizontal:11,vertical:6),
@@ -527,7 +548,10 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     setState((){loading=true;error=null;});
     try{
       // PWA viewProfile: /api/users/:id carries friendStatus,
-      // following, blockedByMe, friendCount/friends and posts.
+      // following, blockedByMe and friendCount/friends. Posts
+      // come from the one-user endpoint (item 9) when the
+      // backend has it, else posts embedded here, else the
+      // old home-feed filter below.
       if(uid.isNotEmpty){
         try{
           final r=await ApiClient.instance.getJson('/api/users/$uid') as Map;
@@ -557,7 +581,10 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
           }
         }catch(_){}
       }
-      if(posts.isEmpty) try{
+      final theirs=uid.isEmpty
+          ? null : await ApiClient.instance.userPosts(uid);
+      if(theirs!=null) posts=theirs;
+      if(posts.isEmpty && theirs==null) try{
         final p=await ApiClient.instance.getJson('/api/posts?scope=home') as Map;
         posts=(((p)['posts'] as List?) ?? []).where((e){
           final m=e as Map;
@@ -686,11 +713,11 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   : isVideoMediaUrl(cover)
                     ? MsLoopingVideo(key:ValueKey(cover),url:msCacheBustedMediaUrl(cover),
                         fallback:CustomPaint(painter:_CoverPainter()))
-                    : Image.network(msImageVariantUrl(msCacheBustedMediaUrl(cover),width:720,dataSaver:AppSettings.instance.dataSaver),
-                        key:ValueKey(cover),
-                        headers:ApiClient.instance.mediaHeadersFor(cover),
-                        fit:BoxFit.cover,cacheWidth:isAnimatedImageMediaUrl(cover)?null:720,
-                        errorBuilder:(_,__,___)=>
+                    : MsCachedImage(url:cover,key:ValueKey(cover),
+                        fit:BoxFit.cover,decodeWidth:720,
+                        animatedDecodeWidth:kAnimatedBannerDecodeWidth,
+                        shrinkAnimated:true,stillWhenDataSaver:true,
+                        errorBuilder:()=>
                           CustomPaint(painter:_CoverPainter())))),
             Positioned(left:8,top:8,child:Material(
               color:const Color(0x66000000),shape:const CircleBorder(),

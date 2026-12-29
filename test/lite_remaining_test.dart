@@ -4,31 +4,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/host/lite_data.dart';
 
 void main() {
-  group('exact image variant URLs', () {
-    test('static own media gets bucketed width and quality', () {
-      final url = msImageVariantUrl(
-          'https://middleschools.pages.dev/media/uploads/a/photo.jpg',
-          width: 500);
-      expect(url, contains('msw=540'));
-      expect(url, contains('msq=72'));
-      expect(url, contains('msf=webp'));
+  group('one canonical photo URL everywhere', () {
+    test('variant and cache-bust parameters are stripped', () {
+      const base =
+          'https://middleschools.pages.dev/media/uploads/a/photo.jpg';
+      expect(msCanonicalPhotoUrl('$base?v=avatar&w=96&msw=96&msq=55&msf=webp'),
+          base);
+      expect(msCanonicalPhotoUrl('$base?v=feed&msw=720&msq=72'), base);
+      expect(msCanonicalPhotoUrl('$base?v=abc123'), base);
+      expect(msCanonicalPhotoUrl(base), base);
     });
 
-    test('Data Saver lowers quality, avatar width buckets small', () {
-      final url = msImageVariantUrl(
-          'https://middleschools.pages.dev/media/uploads/a/photo.png',
-          width: 132, dataSaver: true);
-      expect(url, contains('msw=192'));
-      expect(url, contains('msq=55'));
-    });
-
-    test('animated and external media are never resized', () {
+    test('animated, external and signed URLs stay valid', () {
       const gif = 'https://middleschools.pages.dev/media/a/loop.gif';
-      const webp = 'https://middleschools.pages.dev/media/a/loop.webp';
-      const ext = 'https://example.com/photo.jpg';
-      expect(msImageVariantUrl(gif, width: 96), gif);
-      expect(msImageVariantUrl(webp, width: 96), webp);
-      expect(msImageVariantUrl(ext, width: 96), ext);
+      const ext = 'https://example.com/photo.jpg?v=1';
+      const signed =
+          'https://middleschools.pages.dev/media/a/photo.jpg?token=x&v=1';
+      expect(msCanonicalPhotoUrl(gif), gif);
+      expect(msCanonicalPhotoUrl(ext), ext);
+      expect(msCanonicalPhotoUrl(signed), signed);
+    });
+
+    test('animated shrink caps and voice bitrate are Lite', () {
+      expect(kAnimatedAvatarDecodeWidth, lessThanOrEqualTo(192));
+      expect(kAnimatedBannerDecodeWidth, lessThanOrEqualTo(360));
+      expect(kAnimatedAdvertDecodeWidth, lessThanOrEqualTo(360));
+      expect(kVoiceNoteBitRate, 24000);
+      expect(kVoiceNoteChannels, 1);
     });
   });
 
@@ -75,6 +77,6 @@ void main() {
     expect(read('lib/host/api_client.dart'),
         contains("'Accept-Encoding':'gzip'"));
     expect(read('lib/host/api_client.dart'), contains('If-None-Match'));
-    expect(read('pubspec.yaml'), contains('version: 0.3.33+36'));
+    expect(read('pubspec.yaml'), contains('version: 0.3.34+37'));
   });
 }

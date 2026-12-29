@@ -254,6 +254,15 @@ Future<void> initFirebaseForPush() async {
   registerPushBackgroundHandler();
 }
 
+/// Incoming-call watch decision: FCM push is the ring path.
+/// The slow foreground fallback poll runs only for Premium
+/// students whose push token never registered on this phone,
+/// so a broken push setup can never silently stop ringing,
+/// and a healthy phone never polls at all.
+bool incomingFallbackPollNeeded(
+        {required bool premium, required bool pushHealthy}) =>
+    premium && !pushHealthy;
+
 class PushCalls {
   /// Foreground realtime bus: FCM arrival wakes open chats to sync
   /// silently, no manual refresh and no spinner.
@@ -261,6 +270,7 @@ class PushCalls {
   static final _local = FlutterLocalNotificationsPlugin();
   static const _native = MethodChannel('middleschools/calls');
   static Timer? _poll;
+  static bool _pollInFlight = false;
   static String? _ringingId;
   static BuildContext? _context;
   static Map<String, dynamic>? _pendingCall;
@@ -304,6 +314,9 @@ class PushCalls {
           'prefs': _prefsPayload(),
         });
         _tokenRegistered = true;
+        // Push is healthy now: the fallback ring poll stands down.
+        _poll?.cancel();
+        _poll = null;
         return;
       } catch (_) {}
     }
@@ -358,7 +371,7 @@ class PushCalls {
       await android?.requestNotificationsPermission();
       // App opened by tapping/accepting the ringing notification
       // while killed: route to the call screen once the shell (and
-      // its context) is up; startIncomingPoll consumes the pending.
+      // its context) is up; the incoming watch consumes the pending.
       final launch = await _local.getNotificationAppLaunchDetails();
       final resp = launch?.notificationResponse;
       if (launch?.didNotificationLaunchApp == true && resp != null) {
@@ -522,13 +535,19 @@ class PushCalls {
     } catch (_) {}
   }
 
-  /// Premium-only incoming ring poll while app is open (2s, leader
-  /// shell only). Non-premium never polls, protecting quota. This
-  /// is the in-app ring path; off-app ringing is the FCM
-  /// full-screen notification above.
+  /// Premium incoming-call watch while the app is open.
+  /// FCM foreground push opens the ringing screen at once (see
+  /// init); there is no 2s poll on a healthy phone. One single
+  /// check on shell open catches a call that started ringing
+  /// while the app was opening. Only when the FCM token never
+  /// registered does a slow 5s foreground fallback poll run,
+  /// so ringing is preserved even with broken push. Off-app
+  /// ringing is the FCM full-screen notification above.
+  /// Non-premium never checks or polls, protecting quota.
   static void startIncomingPoll(BuildContext context) {
     _context = context;
     _poll?.cancel();
+    _poll = null;
     if (_pendingCall != null) {
       final pending = _pendingCall!;
       final auto = _pendingAutoAccept;
@@ -538,9 +557,12 @@ class PushCalls {
           (_) => _openCall(pending, autoAccept: auto));
     }
     if (!ApiClient.instance.isPremium) return;
-    // Zero background polling: FCM rings off-app; this in-app
-    // poll only ticks while the app is in front.
-    _poll = Timer.periodic(const Duration(seconds: 2), (_) async {
+    _checkIncomingOnce();
+    if (!incomingFallbackPollNeeded(
+        premium: true, pushHealthy: _tokenRegistered)) {
+      return;
+    }
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
       if (WidgetsBinding.instance.lifecycleState !=
           AppLifecycleState.resumed) {
         return;
@@ -553,25 +575,34 @@ class PushCalls {
         _openCall(pending, autoAccept: auto);
         return;
       }
-      try {
-        final r =
-            await ApiClient.instance.getJson('/api/call/incoming') as Map;
-        final call = r['call'];
-        if (call is Map && '${call['meetingId']}' != _ringingId) {
-          final data = _callData({
-            'meetingId': call['meetingId'],
-            'callKind': call['kind'],
-            'callerName': call['callerName'],
-            'createdAt': call['createdAt'],
-            'ringUntil': (int.tryParse('${call['createdAt']}') ??
-                    DateTime.now().millisecondsSinceEpoch) +
-                45000,
-          });
-          await _showCallNotification(_local, data);
-          _openCall(data);
-        }
-      } catch (_) {}
+      _checkIncomingOnce();
     });
+  }
+
+  static Future<void> _checkIncomingOnce() async {
+    if (_pollInFlight || _ringingId != null) return;
+    _pollInFlight = true;
+    try {
+      final r =
+          await ApiClient.instance.getJson('/api/call/incoming') as Map;
+      final call = r['call'];
+      if (call is Map && '${call['meetingId']}' != _ringingId) {
+        final data = _callData({
+          'meetingId': call['meetingId'],
+          'callKind': call['kind'],
+          'callerName': call['callerName'],
+          'createdAt': call['createdAt'],
+          'ringUntil': (int.tryParse('${call['createdAt']}') ??
+                  DateTime.now().millisecondsSinceEpoch) +
+              45000,
+        });
+        await _showCallNotification(_local, data);
+        _openCall(data);
+      }
+    } catch (_) {
+    } finally {
+      _pollInFlight = false;
+    }
   }
 
   static void stop() {

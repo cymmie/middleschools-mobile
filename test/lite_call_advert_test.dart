@@ -10,8 +10,9 @@ void main() {
     expect(outgoingCallStatus('ringing', 'voice'), 'Ringing...');
     expect(outgoingCallStatus('answered', 'voice'), 'Voice calling...');
   });
-  test('autoplay unmuted no tap, visible only', () {
-    expect(videoAutoplayAllowed(posterUrl: '', dataSaver: true), isTrue);
+  test('autoplay unmuted visible only, saver poster plus tap', () {
+    expect(videoAutoplayAllowed(posterUrl: '', dataSaver: true), isFalse);
+    expect(videoAutoplayAllowed(posterUrl: '', dataSaver: false), isTrue);
     expect(shouldAutoplayVideo(0.6), isTrue);
     expect(shouldAutoplayVideo(0.2), isFalse);
   });

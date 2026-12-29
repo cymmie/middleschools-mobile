@@ -3,17 +3,38 @@
 // Block (Block / Block and Report), three-dots Copy profile link,
 // current avatar everywhere via MsAvatar (video support, no stale
 // initials while a real avatar loads, cache-bust by avatar URL).
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/features/profile/profile_screen.dart';
 import 'package:middleschools/host/expo_icons.dart';
 import 'package:middleschools/host/api_client.dart';
 import 'package:middleschools/host/widgets.dart';
+import 'package:middleschools/host/cached_image.dart';
+
+// FilledButton.icon is a FilledButton subclass, so byType
+// exact-type matching misses it; match by predicate.
+Finder filledWithText(String text) => find.ancestor(
+    of: find.text(text),
+    matching: find.byWidgetPredicate((w) => w is FilledButton));
+Finder outlinedWithText(String text) => find.ancestor(
+    of: find.text(text),
+    matching: find.byWidgetPredicate((w) => w is OutlinedButton));
 
 Widget profile(Map<String, dynamic> u) => MaterialApp(
     home: UserProfileScreen(user: u, userId: '${u['id']}', name: '${u['name']}'));
 
 void main() {
+  // Profile load chains several API calls; answer them all
+  // instantly with 404 so the screen settles on its known
+  // user data instead of waiting on the test HttpClient.
+  void mockApi() {
+    ApiClient.instance.debugSetClient(MockClient((req) async =>
+        http.Response(jsonEncode({'error': 'not found'}), 404,
+            headers: {'content-type': 'application/json'})));
+  }
   group('official actions', () {
     test('labels exactly like PWA, students have none', () {
       expect(msOfficialActionLabel('MiddleSchools'), 'Follow');
@@ -31,28 +52,26 @@ void main() {
     });
   });
 
-  group('avatar cache-bust by URL', () {
-    test('own media gets a version derived from its URL', () {
-      final a = msCacheBustedMediaUrl(
+  group('avatar canonical URL (item 12)', () {
+    test('one canonical URL everywhere, no variant parameters', () {
+      // A replaced avatar arrives under a new storage key, so
+      // no cache-bust parameter is needed; variant wishes only
+      // made the same photo download again per surface.
+      expect(
+          msCacheBustedMediaUrl(
+              'https://middleschools.pages.dev/media/avatar/u1-a.jpg?msw=96&msq=55&v=avatar'),
           'https://middleschools.pages.dev/media/avatar/u1-a.jpg');
-      final b = msCacheBustedMediaUrl(
-          'https://middleschools.pages.dev/media/avatar/u1-b.jpg');
-      expect(a, contains('?v='));
-      expect(a, isNot(b));
-      // Same URL, same version: cache still hits.
       expect(
           msCacheBustedMediaUrl(
               'https://middleschools.pages.dev/media/avatar/u1-a.jpg'),
-          a);
+          'https://middleschools.pages.dev/media/avatar/u1-a.jpg');
     });
-    test('external, signed and already-versioned URLs untouched', () {
+    test('external and signed URLs untouched', () {
       expect(msCacheBustedMediaUrl('https://cdn.example.com/x.jpg'),
           'https://cdn.example.com/x.jpg');
       const signed =
           'https://middleschools.pages.dev/media/a.jpg?signature=abc';
       expect(msCacheBustedMediaUrl(signed), signed);
-      const versioned = 'https://middleschools.pages.dev/media/a.jpg?v=9';
-      expect(msCacheBustedMediaUrl(versioned), versioned);
       expect(msCacheBustedMediaUrl(''), '');
     });
     test('video avatar URLs stay video after cache-bust', () {
@@ -69,7 +88,7 @@ void main() {
           imageUrl: '/media/avatar/u1.jpg', radius: 24))));
     // First frame: picture not decoded yet, initials must not show.
     expect(find.text('NA'), findsNothing);
-    expect(find.byType(Image), findsOneWidget);
+    expect(find.byType(MsCachedImage), findsOneWidget);
   });
 
   testWidgets('MsAvatar without avatar shows initials', (tester) async {
@@ -80,49 +99,54 @@ void main() {
 
   testWidgets('official MiddleSchools profile: Follow, never Add Friend',
       (tester) async {
+    mockApi();
     await tester.pumpWidget(profile(
         {'id': 'off1', 'name': 'MiddleSchools', 'avatar': '', 'cover': ''}));
-    await tester.pump();
-    expect(find.widgetWithText(FilledButton, 'Follow'), findsOneWidget);
+    for (var i = 0; i < 20; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    expect(filledWithText('Follow'), findsOneWidget);
     expect(find.text('Add Friend'), findsNothing);
   });
 
   testWidgets('official Premium profile: Get Verified, never Add Friend',
       (tester) async {
+    mockApi();
     await tester.pumpWidget(profile({'id': 'off2',
       'name': 'MiddleSchools Premium', 'avatar': '', 'cover': ''}));
-    await tester.pump();
-    expect(find.widgetWithText(FilledButton, 'Get Verified'), findsOneWidget);
+    for (var i = 0; i < 20; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    expect(filledWithText('Get Verified'), findsOneWidget);
     expect(find.text('Add Friend'), findsNothing);
   });
 
   testWidgets('official Promote profile: Promote, never Add Friend',
       (tester) async {
+    mockApi();
     await tester.pumpWidget(profile(
         {'id': 'off3', 'name': 'Promote', 'avatar': '', 'cover': ''}));
-    await tester.pump();
-    expect(find.widgetWithText(FilledButton, 'Promote'), findsOneWidget);
+    for (var i = 0; i < 20; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    expect(filledWithText('Promote'), findsOneWidget);
     expect(find.text('Add Friend'), findsNothing);
   });
 
   testWidgets('student nonfriend profile: Add Friend', (tester) async {
+    mockApi();
     await tester.pumpWidget(profile({'id': 'u7', 'name': 'Nathan Adeyemi',
       'avatar': '', 'cover': '', 'friendStatus': 'none'}));
-    await tester.pump();
-    expect(find.widgetWithText(FilledButton, 'Add Friend'), findsOneWidget);
+    for (var i = 0; i < 20; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    expect(filledWithText('Add Friend'), findsOneWidget);
   });
 
   testWidgets('friend profile: Message + Block, Block opens '
       'Block / Block and Report, three dots Copy profile link',
       (tester) async {
+    mockApi();
     await tester.pumpWidget(profile({'id': 'u8', 'name': 'Mercy Ogunyinka',
       'avatar': '', 'cover': '', 'friendStatus': 'friends'}));
-    await tester.pump();
-    expect(find.widgetWithText(FilledButton, 'Message'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'Block'), findsOneWidget);
+    for (var i = 0; i < 20; i++) { await tester.pump(const Duration(milliseconds: 10)); }
+    expect(filledWithText('Message'), findsOneWidget);
+    expect(outlinedWithText('Block'), findsOneWidget);
     expect(find.text('Add Friend'), findsNothing);
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Block'));
+    await tester.tap(outlinedWithText('Block'));
     await tester.pumpAndSettle();
     expect(find.text('Block and Report'), findsOneWidget);
     // Sheet Block row plus the profile Block button behind it.

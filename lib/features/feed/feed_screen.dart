@@ -12,6 +12,7 @@ import '../create_post/create_post_screen.dart';
 import '../profile/profile_screen.dart';
 import '../stories/create_story_screen.dart';
 import '../../host/push_calls.dart';
+import '../../host/realtime.dart';
 import '../../host/cache_sync.dart';
 
 /// Real feed for home, school and class scopes from /api/posts.
@@ -132,12 +133,35 @@ class _FeedScreenState extends State<FeedScreen> {
   String ttDay=timetableDays[
     (DateTime.now().weekday-1).clamp(0,4)];
   StreamSubscription<Map<String,dynamic>>? _pushSub;
+  bool _stale=false;
+  int get _tabIndex=>widget.scope=='school'?1:widget.scope=='class'?2:0;
   @override void initState(){super.initState();load();
-    // Correction 7 realtime: Firebase push syncs the feed silently
-    // in the background. No refresh, no blink, no scroll jump -
-    // the student keeps reading while new posts/likes merge in.
-    _pushSub=PushCalls.events.stream.listen((_)=>load(silent:true));}
-  @override void dispose(){_pushSub?.cancel();super.dispose();}
+    // Correction 7 realtime: Firebase push syncs the visible
+    // feed silently. No refresh, no blink, no scroll jump.
+    // A hidden visited tab never refetches on push (three feeds
+    // reloading per event burned quota); it marks itself stale
+    // and delta-syncs once when the student returns to it.
+    // Chat/call pushes never reload a feed.
+    _pushSub=PushCalls.events.stream.listen((d){
+      final kind='${d['kind'] ?? ''}';
+      if(kind=='message'||kind=='group_message'||kind=='call') return;
+      // Realtime domain signals: only feed domains delta-sync
+      // a feed. A chats/notifications/friends flip must not
+      // refetch posts.
+      final domain=d['domain'];
+      if(domain is String && !realtimeDomainRefreshesFeed(domain)) return;
+      if(shellTab.value!=_tabIndex){ _stale=true; return; }
+      load(silent:true);
+    });
+    shellTab.addListener(_onShellTab);}
+  void _onShellTab(){
+    if(shellTab.value==_tabIndex && _stale){
+      _stale=false; load(silent:true);
+    }
+  }
+  @override void dispose(){
+    shellTab.removeListener(_onShellTab);
+    _pushSub?.cancel();super.dispose();}
   Future<void> load({bool silent=false}) async {
     if(!silent && posts.isEmpty) setState((){loading=true;error=null;});
     try {
@@ -184,8 +208,10 @@ class _FeedScreenState extends State<FeedScreen> {
           stories=((s as Map)['stories'] as List?) ?? []; } catch(_){}
       }
       if (widget.scope!='home' && !silent) {
-        try { final cm=await ApiClient.instance.getJson('/api/communities');
-          community=Map<String,dynamic>.from(cm as Map); } catch(_){}
+        // Shared five-minute cache: School, Class, My Classes
+        // and pull-refresh never refetch communities in a loop.
+        try { community=await ApiClient.instance.communities(); }
+        catch(_){}
       }
       if (widget.scope=='class' && !silent) {
         try { final t=await ApiClient.instance.getJson('/api/class/timetable');
@@ -330,8 +356,9 @@ class _FeedScreenState extends State<FeedScreen> {
               child:cover.isEmpty
                 ? const Center(child:Icon(ExpoIcons.school_outlined,
                     color:MsColors.yellow,size:56))
-                : Image.network(msImageVariantUrl(cover,width:720,dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(cover),fit:BoxFit.cover,cacheWidth:720,
-                    errorBuilder:(_,__,___)=>const Center(child:Icon(
+                : MsCachedImage(url:cover,fit:BoxFit.cover,
+                    decodeWidth:720,
+                    errorBuilder:()=>const Center(child:Icon(
                       ExpoIcons.school_outlined,color:MsColors.yellow,size:56)))),
             const Positioned.fill(child:DecoratedBox(
               decoration:BoxDecoration(gradient:LinearGradient(
@@ -649,14 +676,28 @@ class _FeedScreenState extends State<FeedScreen> {
       :parts.take(2).map((e)=>e[0].toUpperCase()).join();
     const tints=[Color(0xFFFFF0C2),Color(0xFFFFE3E3),
       Color(0xFFDFF5E6),Color(0xFFFFEAD1)];
+    // Disk-cache-once face at the one canonical URL: an
+    // animated profile picture shrinks way down with Data
+    // Saver OFF and is a still picture with it ON, and a
+    // video picture loops muted or holds its still frame.
     final face=Container(width:size,height:size,alignment:Alignment.center,
       decoration:BoxDecoration(shape:BoxShape.circle,
-        color:tints[name.length%tints.length],
-        image:url.isEmpty?null:DecorationImage(
-          image:NetworkImage(msImageVariantUrl(url,width:(size*3).round(),dataSaver:AppSettings.instance.dataSaver),headers:ApiClient.instance.mediaHeadersFor(url)),fit:BoxFit.cover)),
+        color:tints[name.length%tints.length]),
       child:url.isEmpty?Text(initials,style:TextStyle(
         color:MsColors.black,fontSize:size*0.30,
-        fontWeight:FontWeight.w800,letterSpacing:-0.3)):null);
+        fontWeight:FontWeight.w800,letterSpacing:-0.3))
+        : ClipOval(child:isVideoMediaUrl(url)
+          ? SizedBox(width:size,height:size,
+              child:MsLoopingVideo(key:ValueKey(url),url:url))
+          : MsCachedImage(url:url,width:size,height:size,
+              fit:BoxFit.cover,decodeWidth:(size*3).round(),
+              animatedDecodeWidth:(size*2).round()
+                  .clamp(96,kAnimatedAvatarDecodeWidth),
+              shrinkAnimated:true,stillWhenDataSaver:true,
+              errorBuilder:()=>Center(child:Text(initials,
+                style:TextStyle(color:MsColors.black,
+                  fontSize:size*0.30,fontWeight:FontWeight.w800,
+                  letterSpacing:-0.3))))));
     if(ring==null) return face;
     return Container(padding:const EdgeInsets.all(2),
       decoration:BoxDecoration(shape:BoxShape.circle,
@@ -1263,14 +1304,21 @@ class _PromotedCardState extends State<PromotedCard> {
         ],
         if(media.isNotEmpty) ...[const SizedBox(height:9),
           ClipRRect(borderRadius:BorderRadius.circular(14),
+            // Advert media shrinks way down (item 10): an
+            // animated advert decodes at 360 wide with Data
+            // Saver OFF and is a still picture with it ON;
+            // an advert video uses the 360p-class rendition
+            // and poster plus tap under Data Saver.
             child:isVideoMediaUrl(media)
-              ? PostVideo(url:media)
-              : Image.network(msImageVariantUrl(media,width:720,dataSaver:AppSettings.instance.dataSaver),
-                  headers:ApiClient.instance.mediaHeadersFor(media),
-                  fit:BoxFit.contain,width:double.infinity,cacheWidth:720,
+              ? PostVideo(url:media,advert:true)
+              : MsCachedImage(url:media,
+                  fit:BoxFit.contain,width:double.infinity,
+                  decodeWidth:720,
+                  animatedDecodeWidth:kAnimatedAdvertDecodeWidth,
+                  shrinkAnimated:true,stillWhenDataSaver:true,
                   // Advert banner must display: bundled artwork
                   // fallback, never a blank gap, zero extra data.
-                  errorBuilder:(_,__,___)=>Image.asset(
+                  errorBuilder:()=>Image.asset(
                     'assets/art/promote-visibility.png',
                     fit:BoxFit.contain,width:double.infinity,
                     cacheWidth:720)))],

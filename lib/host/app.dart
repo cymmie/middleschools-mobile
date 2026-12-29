@@ -1,10 +1,13 @@
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'expo_icons.dart';
 import 'api_client.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'push_calls.dart';
+import 'realtime.dart';
+import 'cache_sync.dart';
 import 'offline.dart';
 import 'crypto_keys.dart';
 import '../features/auth/confirm_email_screen.dart';
@@ -36,6 +39,8 @@ class _MiddleSchoolsAppState extends State<MiddleSchoolsApp> {
   }
   void _rebuild(){ if(mounted) setState((){}); }
   Future<void> _boot() async {
+    // TrafficStats baseline if the pre-runApp sample missed.
+    MsDataMeter.instance.sampleNativeTraffic();
     await AppSettings.instance.restore();
     await ApiClient.instance.restore();
     if(ApiClient.instance.signedIn){
@@ -63,17 +68,24 @@ class HostShell extends StatefulWidget {
   const HostShell({super.key,required this.onSignedOut});
   @override State<HostShell> createState()=>_HostShellState();
 }
-class _HostShellState extends State<HostShell> {
+class _HostShellState extends State<HostShell>
+    with WidgetsBindingObserver {
   int index=0; DateTime? lastRootBack;
   final scaffoldKey=GlobalKey<ScaffoldState>();
   final pages=const [HomeScreen(),SchoolScreen(),ClassScreen(),ChatsScreen(),ProfileScreen()];
+  // Lazy tabs: a tab is built (and only then loads its data)
+  // after the student first taps it. Startup builds Home alone,
+  // never all five tabs and never Home twice. Visited tabs stay
+  // alive in the IndexedStack, so state and scroll survive.
+  final _visited=<int>{0};
   bool get onProfile=>index==4;
+  void _select(int i){ _visited.add(i); index=i; }
 
   void go(Widget screen){
     Navigator.of(context).pop();
     Navigator.of(context).push(MaterialPageRoute(builder:(_)=>screen));
   }
-  void goTab(int i){ Navigator.of(context).pop(); setState(()=>index=i); }
+  void goTab(int i){ Navigator.of(context).pop(); shellTab.value=i; setState(()=>_select(i)); }
   Widget heading(String t)=>Padding(padding:const EdgeInsets.fromLTRB(20,18,20,6),
     child:Text(t,style:const TextStyle(color:MsColors.muted,fontSize:12,fontWeight:FontWeight.w800,letterSpacing:1.2)));
   Widget item(IconData icon,String label,VoidCallback onTap,{Color? color,bool isNew=false})=>ListTile(
@@ -137,7 +149,7 @@ class _HostShellState extends State<HostShell> {
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.33',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.34',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -151,7 +163,7 @@ class _HostShellState extends State<HostShell> {
     if(scaffoldKey.currentState?.isDrawerOpen ?? false){
       Navigator.of(context).pop(); return;
     }
-    if(index!=0){ setState(()=>index=0); return; }
+    if(index!=0){ shellTab.value=0; setState(()=>_select(0)); return; }
     final now=DateTime.now();
     if(lastRootBack!=null && now.difference(lastRootBack!)<const Duration(seconds:2)){
       Navigator.of(context).pop(); return;
@@ -159,19 +171,60 @@ class _HostShellState extends State<HostShell> {
     lastRootBack=now;
     snack(context,'Press back again to exit');
   }
-  void _onShellTab(){ if(mounted) setState(()=>index=shellTab.value); }
+  void _onShellTab(){ if(mounted) setState(()=>_select(shellTab.value)); }
   void _onOpenNotifications(){ if(mounted) Navigator.push(context,MaterialPageRoute(builder:(_)=>const NotificationsScreen())); }
+  StreamSubscription<Map<String,dynamic>>? _badgeSub;
+  bool _badgeSyncing=false;
+  void _onPushForBadge(Map<String,dynamic> d){
+    // Once Chats has been visited it publishes the badge itself.
+    if(_visited.contains(3) || _badgeSyncing) return;
+    final kind='${d['kind'] ?? ''}';
+    if(kind.isNotEmpty && kind!='message' && kind!='group_message') return;
+    _badgeSyncing=true;
+    ApiClient.instance.getJson('/api/chats/list').then((r){
+      final dm=((r as Map)['dm'] as List?)??[];
+      final groups=(r['groups'] as List?)??[];
+      if(!_visited.contains(3)) {
+        chatsUnread.value=msChatsUnreadTotal(dm,groups);
+      }
+      LocalCache.put('chats_${ApiClient.instance.myId}',
+        {'dm':dm,'groups':groups});
+    }).catchError((_)=>null).whenComplete(()=>_badgeSyncing=false);
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    // One shared realtime socket while foreground only.
+    // Background/closed wake-up is FCM, never a held socket
+    // and never polling.
+    if(state==AppLifecycleState.resumed){ MsRealtime.instance.start(); }
+    else { MsRealtime.instance.stop(); }
+  }
   @override void initState(){ super.initState();
+    WidgetsBinding.instance.addObserver(this);
     shellTab.addListener(_onShellTab);
     PushCalls.openNotifications.addListener(_onOpenNotifications);
+    _badgeSub=PushCalls.events.stream.listen(_onPushForBadge);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Chats badge before the Chats tab is first tapped: last
+      // known unread from the on-device cache, zero network.
+      // A message push refreshes it below; opening Chats takes
+      // over publishing from then on.
+      try{
+        final cached=await LocalCache.get(
+          'chats_${ApiClient.instance.myId}');
+        if(cached is Map && !_visited.contains(3)){
+          chatsUnread.value=msChatsUnreadTotal(
+            (cached['dm'] as List?)??[],
+            (cached['groups'] as List?)??[]);
+        }
+      }catch(_){}
       try{ await KeyService.instance.loadLocal(); }catch(_){}
       try{ await Outbox.flush(); }catch(_){}
       try{ await PushCalls.init(); }catch(_){}
       if(mounted) PushCalls.startIncomingPoll(context);
+      MsRealtime.instance.start();
     });
   }
-  @override void dispose(){ shellTab.removeListener(_onShellTab); PushCalls.openNotifications.removeListener(_onOpenNotifications); PushCalls.stop(); super.dispose(); }
+  @override void dispose(){ WidgetsBinding.instance.removeObserver(this); MsRealtime.instance.stop(); shellTab.removeListener(_onShellTab); PushCalls.openNotifications.removeListener(_onOpenNotifications); _badgeSub?.cancel(); PushCalls.stop(); super.dispose(); }
   @override Widget build(BuildContext c)=>PopScope(
     canPop:false,onPopInvokedWithResult:(didPop,result)=>handleRootBack(didPop),
     child:Scaffold(
@@ -222,14 +275,18 @@ class _HostShellState extends State<HostShell> {
                 const Icon(ExpoIcons.chevron_right,size:18),
               ])))),
         Expanded(child:IndexedStack(index:index,children:[
-          // Hidden tabs keep their state but their tickers stop,
-          // so video surfaces there pause and dispose instead of
-          // buffering invisibly (visible-only playback).
+          // Unvisited tabs are empty placeholders: not built, no
+          // load, no polling. Hidden visited tabs keep their
+          // state but their tickers stop, so video surfaces
+          // there pause instead of buffering invisibly.
           for(var i=0;i<pages.length;i++)
-            TickerMode(enabled:index==i,child:pages[i]),
+            if(_visited.contains(i))
+              TickerMode(enabled:index==i,child:pages[i])
+            else
+              const SizedBox.shrink(),
         ])),
       ]),
-      bottomNavigationBar:MsBottomNav(selected:index,onTap:(v){shellTab.value=v;setState(()=>index=v);}),
+      bottomNavigationBar:MsBottomNav(selected:index,onTap:(v){shellTab.value=v;setState(()=>_select(v));}),
     ));
 }
 

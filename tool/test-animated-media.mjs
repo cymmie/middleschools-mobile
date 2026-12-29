@@ -25,14 +25,14 @@ ok(post.includes("commentStickerText(sticker)"),"comment sends real sticker id")
 ok(post.includes("commentStickerId('${m['text'] ?? ''}')"),"comment renders real sticker id");
 ok(post.includes("size:96"),"comment animated sticker size");
 ok(stickers.includes("gaplessPlayback:true"),"animated sticker gapless playback");
-ok(!stickers.includes("cacheWidth:"),"animated sticker no resize still frame");
+ok(!stickers.includes("cacheWidth:")&&stickers.includes("MsCacheKind.sticker"),"animated sticker cached once, no resize still frame");
 ok(post.includes("if(premium){ sendSticker(id); }"),"comment stickers premium gated");
 ok(chats.includes("MsAnimatedSticker(id:p.stickerId,size:132)"),"chat animated sticker renders");
 
 // Animated profile picture and banner: video loop, GIF/WebP.
 ok(widgets.includes("isAnimatedImageMediaUrl"),"animated gif webp detected");
-ok(widgets.includes("cacheWidth:isAnimatedImageMediaUrl(url)?null"),"avatar animated decode not resized");
-ok((profile.match(/isAnimatedImageMediaUrl\(cover\)\?null:720/g)||[]).length===2,"both profile banners animated decode not resized");
+ok(widgets.includes("shrinkAnimated:true")&&widgets.includes("stillWhenDataSaver:true"),"avatar animated shrinks off, still under saver");
+ok((profile.match(/kAnimatedBannerDecodeWidth/g)||[]).length===2,"both profile banners animated shrink cap");
 ok(profile.includes("picker.pickImage(source:ImageSource.gallery);"),"profile picker no flattening re-encode");
 ok(!profile.includes("imageQuality:72"),"profile picker no jpeg quality flatten");
 ok(profile.includes("ext=='gif'?'image/gif'")&&profile.includes("ext=='webp'?'image/webp'"),"gif webp mime preserved");
@@ -41,12 +41,12 @@ ok(widgets.includes("MsLoopingVideo")&&widgets.includes("await c.setLooping(true
 ok(profile.includes("uploadLiteMedia(f.path,kind,mime,poster:false)"),"video avatar banner compressed lite upload");
 
 // Lite video autoplay: unmuted, no tap, visible only, dispose.
-ok(!lib.includes("Tap to play"),"no tap to play gate anywhere");
-ok(read("lib/host/video_playback.dart").includes("videoAutoplayAllowed"),"autoplay rule no poster data saver gate");
+ok(lib.includes("Tap to play")&&lib.includes("_awaitingTap"),"tap to play only as saver poster gate");
+ok(read("lib/host/video_playback.dart").includes("videoTapToPlayRequired"),"saver poster plus tap rule");
 for(const path of ["lib/features/post/post_card.dart","lib/features/stories/stories_screen.dart","lib/features/chats/chats_screen.dart","lib/host/widgets.dart"]){
   const src=read(path);
   ok(src.includes("MsVideoVisibility")||src.includes("vpEvaluate"),path+" visibility gated");
-  ok(src.includes("cachedOnly:true")||src.includes("loopingVideoFile"),path+" lite stream or cache once");
+  ok(src.includes("cachedOnly:true")||src.includes("loopingVideoFile")||src.includes("downloadUrl:msVideoVariantUrl"),path+" lite stream or cache once");
 }
 ok(post.includes("await c.setVolume(muted?0:1);"),"post video unmuted autoplay");
 ok(chats.includes("await c.setVolume(1);"),"chat video unmuted autoplay");

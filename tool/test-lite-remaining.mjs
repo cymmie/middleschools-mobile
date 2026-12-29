@@ -1,4 +1,4 @@
-// Remaining-12 audit gates (v0.3.33): autoplay lowest/DataSaver,
+// Remaining-12 audit gates (v0.3.34): autoplay lowest/DataSaver,
 // animated profile/banner, premium animated comment stickers,
 // NovaBase calls ping both hear/see, FCM zero background
 // polling, advert, exact image variant URLs, delta compressed,
@@ -35,18 +35,19 @@ ok(lite.includes("dataSaver ? '360'") && lite.includes("'480'"),
    "lowest/DataSaver rendition selection");
 for (const [name, src] of [["post", post], ["chat", chats],
     ["story", stories], ["widgets", widgets]])
-  ok(src.includes("msVideoVariantUrl(url,dataSaver:AppSettings.instance.dataSaver)"),
-     name + " video uses variant URL");
-ok(read("lib/host/video_playback.dart").includes("videoAutoplayAllowed"),
-   "no tap gate rule kept");
+  ok(src.includes("msVideoVariantUrl(url,dataSaver:"),
+     name + " video uses rendition URL");
+ok(read("lib/host/video_playback.dart").includes("videoTapToPlayRequired"),
+   "saver poster plus tap rule kept");
 
 // 2. Animated profile/banner: original pick, no flatten, loop.
 ok(!profile.includes("imageQuality") || profile.includes("No imageQuality"),
    "profile pick does not re-encode animated media");
 ok(profile.includes("MsLoopingVideo") && widgets.includes("isAnimatedImageMediaUrl"),
    "animated banner/avatar render paths");
-ok(lite.includes("path.endsWith('.jpg')") && !lite.includes("'.gif') ||"),
-   "image variant only static jpg/png, animated untouched");
+ok(lite.includes("msCanonicalPhotoUrl") &&
+   !lite.includes("msImageVariantUrl"),
+   "one canonical photo URL, variant builder gone");
 
 // 3. Premium animated comment stickers: real catalog, gate.
 ok(post.includes("MsAnimatedSticker") && post.includes("commentStickerId"),
@@ -76,13 +77,21 @@ ok(feed.includes("openSmartLink") && feed.includes("assets/icon/icon-512.png"),
    "advert tap-only link + bundled logo");
 ok(api.includes("'advert'"), "advert bytes metered separately");
 
-// 7. Exact image variant URLs at surfaces, bucketed widths.
-ok(lite.includes("kImageVariantBuckets") && lite.includes("'msw'"),
-   "bucketed exact-size variant builder");
+// 7. One canonical photo URL everywhere, disk-cache-once
+// pictures, decode caps kept (items 8 and 12).
+ok(lite.includes("kPhotoVariantQueryKeys") &&
+   lite.includes("msCanonicalPhotoUrl"),
+   "canonical photo URL strips variant parameters");
+const cachedImage = read("lib/host/cached_image.dart");
+ok(cachedImage.includes("MsMediaCache.fileFor") &&
+   cachedImage.includes("decodeWidth"),
+   "cached image checks disk, keeps decode cap");
 for (const [name, src] of [["widgets", widgets], ["post", post],
     ["profile", profile], ["feed", feed], ["chats", chats],
     ["stories", stories]])
-  ok(src.includes("msImageVariantUrl("), name + " uses image variants");
+  ok(src.includes("MsCachedImage(") &&
+     !src.includes("msImageVariantUrl("),
+     name + " one photo URL via disk cache");
 
 // 8. Delta compressed: gzip only (never br), ETag conditional.
 ok(api.includes("'Accept-Encoding':'gzip'") && !api.includes("gzip, br"),
@@ -135,5 +144,5 @@ const s = summarise({ seconds: 600,
 ok(Math.abs(s.mbPer10Minutes - 4) < 1e-9 && Math.abs(s.byCategoryMB.media - 2) < 1e-9,
    "category summary math");
 
-ok(pubspec.includes("version: 0.3.33+36"), "version bumped 0.3.33+36");
+ok(pubspec.includes("version: 0.3.34+37"), "version bumped 0.3.34+37");
 console.log(`lite remaining-12 checks: ${checks}/${checks} PASS`);

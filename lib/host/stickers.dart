@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'api_client.dart';
+import 'cached_image.dart';
+import 'media_cache.dart';
 import 'expo_icons.dart';
 import 'theme.dart';
 
@@ -37,20 +39,22 @@ String? commentStickerId(String text){
   return isStickerId(id)?id:null;
 }
 
-/// Animated sticker image. No cacheWidth resize: the animated
-/// WebP must decode as animation, not a resized still frame.
-/// The files themselves are small; Lite is served by the small
-/// source file and the normal image cache, download once.
+/// Animated sticker image. Premium stickers always
+/// animate, Data Saver or not: no resize, no still frame.
+/// Lite comes from the small source file downloaded once
+/// into the disk cache (check before download), then
+/// served from file at zero data in picker, chat and
+/// comments alike.
 class MsAnimatedSticker extends StatelessWidget {
   final String id; final double size;
   const MsAnimatedSticker({super.key,required this.id,this.size=96});
   @override Widget build(BuildContext c){
     final url=stickerUrl(id);
-    return Image.network(url,
-      headers:ApiClient.instance.mediaHeadersFor(url),
+    return MsCachedImage(url:url,
+      cacheKind:MsCacheKind.sticker,
       width:size,height:size,fit:BoxFit.contain,
       gaplessPlayback:true,
-      errorBuilder:(_,__,___)=>SizedBox(width:size,height:size,
+      errorBuilder:()=>SizedBox(width:size,height:size,
         child:Icon(ExpoIcons.emoji_emotions_outlined,
           size:size*0.4,color:MsColors.muted)));
   }

@@ -257,7 +257,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('Logout',style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
           Spacer(),Icon(ExpoIcons.arrow_forward_rounded,size:19)]))),
       const SizedBox(height:12),
-      const Center(child:Text('MiddleSchools\nVersion 0.3.33',textAlign:TextAlign.center,
+      const Center(child:Text('MiddleSchools\nVersion 0.3.34',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:11))),
     ]));
   }
@@ -283,6 +283,9 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
     :b<1024*1024*1024?'${(b/1024/1024).toStringAsFixed(1)} MB'
     :'${(b/1024/1024/1024).toStringAsFixed(2)} GB';
   Future<void> scan() async {
+    // Refresh the real TrafficStats session total (all app
+    // traffic: photos, video, calls, chat) before painting it.
+    await MsDataMeter.instance.sampleNativeTraffic();
     final next={'Media':0,'Chats':0,'Documents':0,'Voice Notes':0,'Other':0};
     try{
       for(final dir in [await getApplicationDocumentsDirectory(),await getTemporaryDirectory(),await getApplicationSupportDirectory()]){
@@ -472,7 +475,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))))),
         ])),
         const SizedBox(height:11),
-        const Center(child:Text('MiddleSchools v0.3.33 - Storage & Data',
+        const Center(child:Text('MiddleSchools v0.3.34 - Storage & Data',
           style:TextStyle(color:MsColors.muted,fontSize:11))),
       ]));
   }
