@@ -25,3 +25,5 @@
 # Notification icon and launcher are referenced by name
 # from Dart/Firebase metadata, never shrink them away.
 -keep class **.R$* { *; }
+-dontwarn com.google.android.play.core.**
+-dontwarn java.lang.management.**

@@ -110,7 +110,9 @@ jobs:
                   '-dontwarn org.webrtc.**\n'
                   '-keep class com.otaliastudios.transcoder.** { *; }\n'
                   '-dontwarn com.otaliastudios.transcoder.**\n'
-                  '-keep class **.R$* { *; }\n')
+                  '-keep class **.R$* { *; }\n'
+                  '-dontwarn com.google.android.play.core.**\n'
+                  '-dontwarn java.lang.management.**\n')
               if 'checkReleaseBuilds' not in t:
                   t=t.replace('android {','android {\n    lint { checkReleaseBuilds = false; abortOnError = false }',1)
               # Permanent signing: regenerated build.gradle.kts ignores
