@@ -5,6 +5,7 @@ import 'expo_icons.dart';
 import 'package:flutter/services.dart';
 import 'api_client.dart';
 import 'media_cache.dart';
+import 'network.dart';
 import 'theme.dart';
 import 'video_playback.dart';
 import 'lite_data.dart';
@@ -408,8 +409,18 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
   VideoPlayerController? ctl; bool ready=false; bool failed=false;
   bool _loading=false; bool _streamRetried=false; int _loadGen=0;
   bool _stillMode=false; bool _stillChecked=false;
+  MsCacheCancelToken? _downloadToken;
   bool get _saver=>AppSettings.instance.dataSaver;
-  @override void initState(){ super.initState(); vpInit(); }
+  // Mobile data with autoplay switch OFF: still poster,
+  // no download, exactly like Data Saver (problem 12).
+  bool get _stillGate=>_saver ||
+      MsNetwork.instance.mobileAutoplayGateActive;
+  @override void initState(){ super.initState(); vpInit();
+    MsNetwork.instance.addListener(_onGate);
+    AppSettings.instance.addListener(_onGate);
+    MsNetwork.instance.refresh();
+  }
+  void _onGate(){ if(mounted){ setState((){}); vpSchedule(); } }
   @override void didChangeDependencies(){
     super.didChangeDependencies(); vpDeps();
   }
@@ -418,12 +429,16 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     // A replaced video avatar/cover must not keep playing the old
     // clip just because this widget stayed in the tree.
     if(old.url!=widget.url){
+      _downloadToken?.cancel(); _loading=false;
       _loadGen++; _streamRetried=false; failed=false;
       _stillChecked=false;
       _disposeController(); vpSchedule();
     }
   }
   @override void dispose(){
+    _downloadToken?.cancel();
+    MsNetwork.instance.removeListener(_onGate);
+    AppSettings.instance.removeListener(_onGate);
     _loadGen++; vpDispose(); _disposeController(); super.dispose();
   }
   void _disposeController(){
@@ -450,7 +465,7 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     if(!mounted) return;
     // Data Saver toggled in Settings: still picture and
     // animation swap on return, never a stale mode.
-    if(_saver!=_stillMode && (ctl!=null || _stillChecked)){
+    if(_stillGate!=_stillMode && (ctl!=null || _stillChecked)){
       _loadGen++; _streamRetried=false; failed=false;
       _stillChecked=false; _disposeController();
       if(mounted) setState((){});
@@ -461,7 +476,9 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     if(!eligible){
       if(fraction==0 || !vpSurfaceVisible){
         // Fully offscreen / hidden tab / covered / backgrounded:
-        // dispose so buffering and the decoder are released.
+        // dispose so buffering and the decoder are released,
+        // and abort any cache download (problem 9).
+        if(_loading){ _downloadToken?.cancel(); _loading=false; }
         if(ctl!=null){ _disposeController(); setState((){}); }
       } else if(ctl!=null && ctl!.value.isPlaying){
         ctl!.pause();
@@ -469,7 +486,7 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
       return;
     }
     if(failed) return;
-    if(_saver && _stillChecked && ctl==null) return;
+    if(_stillGate && _stillChecked && ctl==null) return;
     if(ctl==null && !_loading) _load();
     else if(ready && ctl!=null && !ctl!.value.isPlaying &&
         !_stillMode) ctl!.play();
@@ -481,7 +498,9 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
     // Download-once file cache first; stream only when the clip
     // is too large to cache or the download failed, and stream
     // straight away on the one automatic retry.
-    final saver=_saver;
+    final saver=_stillGate;
+    final token=MsCacheCancelToken();
+    _downloadToken=token;
     // Data Saver ON: check the disk only. A cached clip
     // shows its still first frame at zero data; an
     // uncached loop downloads nothing and the fallback
@@ -490,7 +509,9 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
         ? null
         : saver
             ? await MsMediaCache.videoFile(url,cachedOnly:true)
-            : await MsMediaCache.loopingVideoFile(url);
+            : await MsMediaCache.loopingVideoFile(url,
+                cancelToken:token);
+    if(token.isCancelled){ _loading=false; return; }
     if(saver && file==null){
       _loading=false; _stillChecked=true; _stillMode=true;
       if(mounted) setState((){});
@@ -554,7 +575,7 @@ class _MsLoopingVideoState extends State<MsLoopingVideo>
       // picture preview is the still picture (correction
       // 11); initials/fallback only when no poster exists.
       // The clip itself is never downloaded for the still.
-      if(_saver && _stillChecked) {
+      if(_stillGate && _stillChecked) {
         return MsVideoPoster(videoUrl:widget.url,
           fit:BoxFit.cover,decodeWidth:360,
           errorBuilder:()=>widget.failedFallback ??
@@ -628,21 +649,28 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
   bool _loading=false; bool _streamRetried=false;
   bool _userPaused=false; int _loadGen=0; bool _playRequested=false;
   bool _tapStarted=false;
+  MsCacheCancelToken? _downloadToken;
   bool get _saver=>AppSettings.instance.dataSaver;
-  bool get _awaitingTap=>_saver && !widget.explicitIntent &&
-      !_tapStarted;
+  bool get _awaitingTap=>(_saver ||
+      MsNetwork.instance.mobileAutoplayGateActive) &&
+      !widget.explicitIntent && !_tapStarted;
   @override void initState(){
     super.initState();
     muted=widget.initialVolume==0;
     _userPaused=!widget.autoplay;
     vpInit();
+    MsNetwork.instance.addListener(_onGate);
+    AppSettings.instance.addListener(_onGate);
+    MsNetwork.instance.refresh();
   }
+  void _onGate(){ if(mounted){ setState((){}); vpSchedule(); } }
   @override void didChangeDependencies(){
     super.didChangeDependencies(); vpDeps();
   }
   @override void didUpdateWidget(MsVideoPlayer old){
     super.didUpdateWidget(old);
     if(old.url!=widget.url){
+      _downloadToken?.cancel(); _loading=false;
       _loadGen++; _streamRetried=false; failed=false;
       _tapStarted=false;
       _disposeController(); vpSchedule();
@@ -658,6 +686,8 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     if(!vpSurfaceVisible){
       // Covered, hidden tab or backgrounded: pause and release
       // the decoder; the cached file makes return instant.
+      // Abort any cache download too (problem 9).
+      if(_loading){ _downloadToken?.cancel(); _loading=false; }
       if(ctl!=null){ _disposeController(); setState((){}); }
       return;
     }
@@ -689,7 +719,9 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     _loading=true;
     final gen=++_loadGen;
     final url=widget.url;
-    final saver=_saver;
+    final saver=_saver || _tapStarted;
+    final token=MsCacheCancelToken();
+    _downloadToken=token;
     // Check the disk before any download. A tap under
     // Data Saver (or an explicit fullscreen/viewer tap)
     // saves the compressed 360p-class clip to disk first,
@@ -701,8 +733,10 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
         ? null
         : saver
             ? await MsMediaCache.videoFile(url,
-                downloadUrl:msVideoVariantUrl(url,dataSaver:true))
+                downloadUrl:msVideoVariantUrl(url,dataSaver:true),
+                cancelToken:token)
             : await MsMediaCache.videoFile(url,cachedOnly:true);
+    if(token.isCancelled){ _loading=false; return; }
     if(!mounted || gen!=_loadGen || url!=widget.url){
       _loading=false; return;
     }
@@ -755,6 +789,9 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     if(mounted && ready) setState((){});
   }
   @override void dispose(){
+    _downloadToken?.cancel();
+    MsNetwork.instance.removeListener(_onGate);
+    AppSettings.instance.removeListener(_onGate);
     _loadGen++; vpDispose(); _disposeController();
     super.dispose();
   }

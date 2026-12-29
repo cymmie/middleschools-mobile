@@ -92,8 +92,14 @@ class _Encoded {
 /// Encode the low200 rendition. Native exact-bitrate encode
 /// first; the video_compress plugin (360p class, 24fps, no
 /// bitrate control) is only a fallback, and its output is
-/// measured before anyone calls it low200.
-Future<_Encoded?> _encodeLow200(String path) async {
+/// measured before anyone calls it low200. When the caller
+/// already ran VideoCompress for the main file it passes
+/// [allowPluginFallback] false, so a native failure never
+/// re-runs the exact same plugin encode a second time
+/// (problem 6); the caller reuses and measures the output
+/// it already has instead.
+Future<_Encoded?> _encodeLow200(String path,
+    {bool allowPluginFallback = true}) async {
   try {
     final r = await _liteChannel
         .invokeMapMethod<String, dynamic>('encodeLow200', {'path': path});
@@ -107,6 +113,7 @@ Future<_Encoded?> _encodeLow200(String path) async {
       );
     }
   } catch (_) {}
+  if (!allowPluginFallback) return null;
   try {
     final info = await VideoCompress.compressVideo(path,
         quality: VideoQuality.LowQuality,
@@ -143,7 +150,30 @@ Future<({String path, int width, int height})?> _stillFrame(
 }
 
 Future<LiteUpload> uploadLiteMedia(String path, String kind, String mime,
-    {bool poster = true}) async {
+    {bool poster = true, int? maxBytes}) async {
+  // Every temporary file created here (poster, compressed
+  // main, low200, still) is deleted in the finally below,
+  // success or failure; the student's picked original at
+  // [path] is never touched (problem 6).
+  final tempPaths = <String>{};
+  try {
+    return await _uploadLiteMedia(path, kind, mime,
+        poster: poster, maxBytes: maxBytes, tempPaths: tempPaths);
+  } finally {
+    for (final temp in tempPaths) {
+      if (temp == path) continue;
+      try {
+        final f = File(temp);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
+  }
+}
+
+Future<LiteUpload> _uploadLiteMedia(String path, String kind, String mime,
+    {required bool poster,
+    required int? maxBytes,
+    required Set<String> tempPaths}) async {
   var uploadPath = path;
   var uploadMime = mime;
   String? posterPath;
@@ -167,8 +197,11 @@ Future<LiteUpload> uploadLiteMedia(String path, String kind, String mime,
         final thumb = await VideoCompress.getFileThumbnail(path,
             quality: 45, position: 500);
         posterPath = thumb.path;
+        tempPaths.add(thumb.path);
       } catch (_) {}
     }
+    var pluginEncoded = false;
+    _Encoded? compressedMain;
     // Main file: LowQuality 24fps MP4 as before, so the
     // upload itself stays Lite. MP4 (H.264) plays on every
     // student phone; MOV/HEVC and WebM/VP9 originals error
@@ -180,8 +213,12 @@ Future<LiteUpload> uploadLiteMedia(String path, String kind, String mime,
           frameRate: 24,
           deleteOrigin: false,
           includeAudio: true);
+      pluginEncoded = true;
       final out = info?.path;
       if (out != null && out.isNotEmpty) {
+        tempPaths.add(out);
+        compressedMain = _Encoded(out, (info?.duration ?? 0) / 1000,
+            info?.width ?? 0, info?.height ?? 0);
         if (duration <= 0) duration = (info?.duration ?? 0) / 1000;
         final original = await File(path).length();
         final compressed = await File(out).length();
@@ -195,10 +232,16 @@ Future<LiteUpload> uploadLiteMedia(String path, String kind, String mime,
       }
     } catch (_) {}
     final uploadBytes = await File(uploadPath).length();
-    if (uploadBytes > kLiteVideoUploadCapBytes) {
-      throw Exception(
-          'That video is too big to upload (about 6MB max after '
-          'compression). Try a shorter video.');
+    // Caller cap (chat: 5.9MB) is enforced here, after
+    // compression and BEFORE any upload bytes move
+    // (problem 4), never after a successful upload.
+    final cap = maxBytes ?? kLiteVideoUploadCapBytes;
+    if (uploadBytes > cap) {
+      throw Exception(maxBytes != null
+          ? 'That video is too big to send in chat (about 6MB max). '
+              'Try a shorter video.'
+          : 'That video is too big to upload (about 6MB max after '
+              'compression). Try a shorter video.');
     }
     if (duration > 0) {
       fields['meta_duration'] = duration.toStringAsFixed(3);
@@ -209,7 +252,19 @@ Future<LiteUpload> uploadLiteMedia(String path, String kind, String mime,
     // main file, which is the backend rule; when the main
     // file already measures at the 200kbps rate there is
     // nothing smaller to add.
-    final low = await _encodeLow200(path);
+    var low = await _encodeLow200(path,
+        allowPluginFallback: !pluginEncoded);
+    if (low != null) tempPaths.add(low.path);
+    if (low == null && compressedMain != null) {
+      // Native encode failed and VideoCompress already ran
+      // for the main file: reuse and measure that output
+      // instead of encoding the same video twice. It is
+      // only sent as a companion when it is genuinely
+      // smaller than the main file (backend rule below);
+      // when the main file itself already measures at the
+      // 200kbps rate, no companion is needed at all.
+      low = compressedMain;
+    }
     if (low != null) {
       final lowBytes = await File(low.path).length();
       final lowDuration =
@@ -240,6 +295,7 @@ Future<LiteUpload> uploadLiteMedia(String path, String kind, String mime,
     // the main file, still companion for Data Saver.
     final still = await _stillFrame(path);
     if (still != null) {
+      tempPaths.add(still.path);
       companions.add(
           (field: 'still', path: still.path, mime: 'image/jpeg'));
       if (still.width > 0) fields['still_width'] = '${still.width}';
@@ -259,6 +315,12 @@ Future<LiteUpload> uploadLiteMedia(String path, String kind, String mime,
     throw Exception(
         'That picture is too big to upload (about 6MB max). '
         'Choose a smaller picture.');
+  }
+
+  if (!mime.startsWith('video') && maxBytes != null &&
+      await File(uploadPath).length() > maxBytes) {
+    throw Exception(
+        'That file is too big to send in chat (about 6MB max).');
   }
 
   final up = await ApiClient.instance.uploadMedia(
@@ -306,8 +368,10 @@ bool canBackfillKey(String key) {
   if (!key.startsWith('uploads/')) return false;
   final myId = ApiClient.instance.myId;
   if (myId.isNotEmpty && key.startsWith('uploads/$myId/')) return true;
-  const admins = {'Zenas Ayansipe', 'MiddleSchools'};
-  return admins.contains(ApiClient.instance.myName);
+  // Same admin/official truth as Premium (all six official
+  // names plus role flags), never a second shorter list
+  // that drifts from it (problem 8).
+  return msIsAdminOrOfficial(ApiClient.instance.user);
 }
 
 /// Which companions a meta answer says are still missing.
@@ -352,6 +416,7 @@ class MsLiteBackfill {
   static Future<bool> _run(String key, String? localPath) async {
     if (_running) return false;
     _running = true;
+    final tempPaths = <String>{};
     try {
       final prefs = await SharedPreferences.getInstance();
       final done = prefs.getStringList(_donePrefsKey) ?? const [];
@@ -359,15 +424,34 @@ class MsLiteBackfill {
 
       var filePath = localPath;
       if (filePath == null) {
-        // Already-on-device only: the canonical disk-cache
-        // entry for this media. Nothing cached, no download.
+        // Already-on-device only. Nothing cached, no
+        // download. MsCachedImage caches photos under the
+        // server variant keys (?v=full/feed/thumb/avatar,
+        // ?v=anim for animated), not only the bare
+        // canonical URL, so every matching cached key is
+        // checked, largest first (problem 8).
         final url = ApiClient.instance.mediaUrl('/media/$key');
         final isVideo = RegExp(r'\.(mp4|webm|mov)$',
                 caseSensitive: false)
             .hasMatch(key);
-        final cached = await MsMediaCache.cachedFile(
-            msCanonicalPhotoUrl(url),
-            kind: isVideo ? MsCacheKind.video : MsCacheKind.photo);
+        final canonical = msCanonicalPhotoUrl(url);
+        final candidates = <String>[
+          canonical,
+          if (!isVideo)
+            for (final variant in const [
+              'full', 'anim', 'feed', 'thumb', 'avatar',
+            ])
+              Uri.parse(canonical).replace(queryParameters: {
+                ...Uri.parse(canonical).queryParameters,
+                'v': variant,
+              }).toString(),
+        ];
+        File? cached;
+        for (final candidate in candidates) {
+          cached = await MsMediaCache.cachedFile(candidate,
+              kind: isVideo ? MsCacheKind.video : MsCacheKind.photo);
+          if (cached != null) break;
+        }
         if (cached == null) return false;
         filePath = cached.path;
       }
@@ -409,12 +493,14 @@ class MsLiteBackfill {
                 filePath,
                 quality: 45,
                 position: 500);
+            tempPaths.add(thumb.path);
             companions.add((field: 'poster',
                 path: thumb.path, mime: 'image/jpeg'));
           } catch (_) {}
         }
         if (missing.contains('low200')) {
           final low = await _encodeLow200(filePath);
+          if (low != null) tempPaths.add(low.path);
           if (low != null) {
             final lowBytes = await File(low.path).length();
             final lowDuration =
@@ -442,6 +528,7 @@ class MsLiteBackfill {
       } else if (missing.contains('still')) {
         final still = await _stillFrame(filePath);
         if (still != null) {
+          tempPaths.add(still.path);
           companions.add(
               (field: 'still', path: still.path, mime: 'image/jpeg'));
           if (still.width > 0) {
@@ -465,6 +552,14 @@ class MsLiteBackfill {
     } catch (_) {
       return false;
     } finally {
+      // Generated companions are temporary (problem 6);
+      // the cached source file is never in this set.
+      for (final temp in tempPaths) {
+        try {
+          final f = File(temp);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
       _running = false;
     }
   }

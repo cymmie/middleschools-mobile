@@ -9,6 +9,7 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../../host/media_cache.dart';
+import '../../host/network.dart';
 import '../../host/lite_media.dart';
 import '../../host/video_playback.dart';
 import '../../host/stickers.dart';
@@ -457,9 +458,11 @@ Future<String> uploadPlainChatMedia(PickedMedia m,
   final isVideo=m.mime.startsWith('video');
   if(!isVideo && await File(m.path).length()>5900000)
     throw Exception('That file is too big to send in chat (about 6MB max).');
-  final up=await uploadLiteMedia(m.path,'chat',m.mime);
-  if(up.sizeBytes>5900000)
-    throw Exception('That video is too big to send in chat (about 6MB max). Try a shorter video.');
+  // The 5.9MB chat cap is enforced inside uploadLiteMedia
+  // after compression and before any upload bytes move
+  // (problem 4), for video and every other kind alike.
+  final up=await uploadLiteMedia(m.path,'chat',m.mime,
+      maxBytes:5900000);
   final mediaKey=up.key;
   final url=up.url;
   if(url.isEmpty) throw Exception('Upload failed.');
@@ -747,6 +750,7 @@ Widget _legacyMediaBubble(BuildContext c,ChatPayload p,bool own){
         child:ClipRRect(borderRadius:BorderRadius.circular(12),
           child:MsCachedImage(url:url,width:232,height:190,
             fit:BoxFit.cover,decodeWidth:696,
+            autoDownloadGate:!own,
             errorBuilder:()=>const SizedBox(width:232,height:190,
               child:Icon(ExpoIcons.broken_image_outlined,size:34))))),
       if(p.caption.isNotEmpty) Padding(
@@ -787,6 +791,7 @@ Widget _plainImage(BuildContext c,ChatPayload p,bool own){
     child:ClipRRect(borderRadius:BorderRadius.circular(12),
       child:MsCachedImage(url:url,
         width:232,height:190,fit:BoxFit.cover,decodeWidth:696,
+        autoDownloadGate:!own,
         errorBuilder:()=>SizedBox(width:232,height:190,
           child:Icon(ExpoIcons.broken_image_outlined,size:34,
             color:own?Colors.white60:MsColors.muted)))));
@@ -816,18 +821,35 @@ class _ChatVideoState extends State<_ChatVideo>
   bool failed=false; bool userPaused=false; bool _wasEligible=false;
   bool _loading=false; bool _streamRetried=false; int _loadGen=0;
   bool _playRequested=false; bool _tapStarted=false;
+  MsCacheCancelToken? _downloadToken;
   bool get _saver=>AppSettings.instance.dataSaver;
-  bool get _awaitingTap=>_saver && !_tapStarted;
+  // Mobile-data autoplay switch OFF (problem 12) and the
+  // received-media auto-download choice both wait for the
+  // tap exactly like Data Saver; the tap downloads the
+  // compressed clip to disk and plays it.
+  bool get _autoDownloadGate=>!widget.own && !_tapStarted &&
+      !MsNetwork.instance.autoDownloadAllowed;
+  bool get _awaitingTap=>(_saver ||
+      MsNetwork.instance.mobileAutoplayGateActive ||
+      _autoDownloadGate) && !_tapStarted;
   bool get _encrypted => widget.decryptor!=null;
   String get _url => ApiClient.instance.mediaUrl(
       widget.payload.legacyUrl.isNotEmpty
           ? widget.payload.legacyUrl
           : widget.payload.mediaUrl);
-  @override void initState(){ super.initState(); vpInit(); }
+  @override void initState(){ super.initState(); vpInit();
+    MsNetwork.instance.addListener(_onGate);
+    AppSettings.instance.addListener(_onGate);
+    MsNetwork.instance.refresh();
+  }
+  void _onGate(){ if(mounted){ setState((){}); vpSchedule(); } }
   @override void didChangeDependencies(){
     super.didChangeDependencies(); vpDeps();
   }
   @override void dispose(){
+    _downloadToken?.cancel();
+    MsNetwork.instance.removeListener(_onGate);
+    AppSettings.instance.removeListener(_onGate);
     _loadGen++; vpDispose(); _disposeController(); super.dispose();
   }
   void _disposeController(){
@@ -857,6 +879,10 @@ class _ChatVideoState extends State<_ChatVideo>
     if(!mounted) return;
     if(vpFraction==0 || !vpSurfaceVisible){
       _wasEligible=false;
+      // Scrolled away: abort the cache download at once
+      // instead of finishing it in the background
+      // (problem 9). Returning re-taps/reloads cleanly.
+      if(_loading){ _downloadToken?.cancel(); _loading=false; }
       if(controller!=null){ _disposeController(); setState((){}); }
       return;
     }
@@ -911,22 +937,25 @@ class _ChatVideoState extends State<_ChatVideo>
       c=VideoPlayerController.file(f);
     } else {
       final url=_url;
-      final saver=_saver;
-      // Check the disk before any download. The Data
-      // Saver tap saves the compressed clip to disk,
-      // then plays from file. Data Saver OFF autoplay
-      // Range-streams at once, from disk when saved.
+      // A gate tap (Data Saver, mobile autoplay OFF, or
+      // auto-download) saves the compressed clip to disk;
+      // ungated autoplay Range-streams at once.
+      final saver=_saver || _tapStarted;
+      final token=MsCacheCancelToken();
+      _downloadToken=token;
       final file=_streamRetried
           ? null
           : saver
               ? await MsMediaCache.videoFile(url,
-                  downloadUrl:msVideoVariantUrl(url,dataSaver:true))
+                  downloadUrl:msVideoVariantUrl(url,dataSaver:true),
+                  cancelToken:token)
               : await MsMediaCache.videoFile(url,cachedOnly:true);
+      if(token.isCancelled){ _loading=false; return; }
       if(!mounted || gen!=_loadGen){ _loading=false; return; }
       if(!_eligible){ _loading=false; return; }
       c=file!=null
           ? VideoPlayerController.file(file)
-          : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:_saver)),
+          : VideoPlayerController.networkUrl(Uri.parse(msVideoVariantUrl(url,dataSaver:saver)),
               httpHeaders:ApiClient.instance.mediaHeadersFor(url) ?? {});
     }
     controller=c;
@@ -989,18 +1018,19 @@ class _ChatVideoState extends State<_ChatVideo>
         onTap:_toggle,borderRadius:BorderRadius.circular(12),
         child:ClipRRect(borderRadius:BorderRadius.circular(12),
           child:Stack(fit:StackFit.expand,children:[
-            if(!_encrypted)
+            if(!_encrypted && !_autoDownloadGate)
               MsVideoPoster(videoUrl:_url,fit:BoxFit.cover,
                 decodeWidth:464)
             else const ColoredBox(color:Colors.black),
-            const Center(child:Column(mainAxisSize:MainAxisSize.min,
+            Center(child:Column(mainAxisSize:MainAxisSize.min,
               children:[
                 CircleAvatar(radius:26,
                   backgroundColor:Color(0x99000000),
                   child:Icon(ExpoIcons.play_arrow,
                     color:Colors.white,size:30)),
                 SizedBox(height:6),
-                Text('Tap to play',style:TextStyle(
+                Text(_autoDownloadGate?'Tap to download':'Tap to play',
+                  style:TextStyle(
                   color:Colors.white,fontSize:12,
                   fontWeight:FontWeight.w700))])),
           ]))));
@@ -1041,11 +1071,42 @@ class _ChatVideoState extends State<_ChatVideo>
         ]))));
   }
 }
-class _EncryptedImage extends StatelessWidget {
+class _EncryptedImage extends StatefulWidget {
   final ChatPayload payload; final ChatMediaDecryptor? decryptor; final bool own;
   const _EncryptedImage({required this.payload,required this.decryptor,required this.own});
-  @override Widget build(BuildContext c)=>FutureBuilder<List<int>?>(
-    future:decryptor==null?Future.value(null):decryptor!(payload),
+  @override State<_EncryptedImage> createState()=>_EncryptedImageState();
+}
+class _EncryptedImageState extends State<_EncryptedImage> {
+  bool _tapDownload=false;
+  @override void initState(){ super.initState();
+    MsNetwork.instance.addListener(_onGate);
+    AppSettings.instance.addListener(_onGate);
+    if(!widget.own) MsNetwork.instance.refresh();
+  }
+  @override void dispose(){
+    MsNetwork.instance.removeListener(_onGate);
+    AppSettings.instance.removeListener(_onGate);
+    super.dispose();
+  }
+  void _onGate(){ if(mounted) setState((){}); }
+  @override Widget build(BuildContext c){
+    final own=widget.own;
+    // Auto-download gate (problem 12): a received encrypted
+    // picture does not fetch its ciphertext by itself when
+    // the student's choice forbids this network; the tap
+    // downloads and decrypts exactly as before.
+    if(!own && !_tapDownload &&
+        !MsNetwork.instance.autoDownloadAllowed){
+      return SizedBox(width:232,height:190,child:InkWell(
+        onTap:()=>setState(()=>_tapDownload=true),
+        child:const Center(child:Column(mainAxisSize:MainAxisSize.min,
+          children:[Icon(ExpoIcons.download_outlined,size:30),
+            SizedBox(height:6),
+            Text('Tap to download',style:TextStyle(fontSize:12,
+              fontWeight:FontWeight.w700))]))));
+    }
+    return FutureBuilder<List<int>?>(
+    future:widget.decryptor==null?Future.value(null):widget.decryptor!(widget.payload),
     builder:(c,snap){
       final data=snap.data;
       if(data==null)
@@ -1063,6 +1124,7 @@ class _EncryptedImage extends StatelessWidget {
             errorBuilder:(_,__,___)=>const SizedBox(width:232,height:190,
               child:Icon(ExpoIcons.broken_image_outlined,size:34)))));
     });
+  }
 }
 class _EncryptedVoice extends StatefulWidget {
   final ChatPayload payload; final ChatMediaDecryptor? decryptor; final bool own;
@@ -1393,9 +1455,25 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         if(file!=null){
           await player.play(DeviceFileSource(file.path));
         } else {
-          // Oversize or failed download: stream once as
-          // the graceful fallback, never a dead bubble.
-          await player.play(UrlSource(widget.url));
+          // Oversize or failed cache download: fetch once
+          // through the shared client WITH the session
+          // cookie header /media/ requires, into a temp
+          // file, and play that. UrlSource sent no cookie
+          // and every fallback died with HTTP 401
+          // (problem 5).
+          final res=await ApiClient.instance.sharedClient.get(
+            Uri.parse(widget.url),
+            headers:ApiClient.instance.mediaHeadersFor(widget.url))
+            .timeout(const Duration(seconds:30));
+          if(res.statusCode!=200 || res.bodyBytes.isEmpty){
+            throw Exception('voice download ${res.statusCode}');
+          }
+          final dir=await getTemporaryDirectory();
+          final ext=widget.url.split('?').first.split('.').last;
+          final tmp=File('${dir.path}/voice_${widget.url.hashCode}'
+              '.${ext.length<=4?ext:'m4a'}');
+          await tmp.writeAsBytes(res.bodyBytes,flush:true);
+          await player.play(DeviceFileSource(tmp.path));
         }
         started=true;
       } else {

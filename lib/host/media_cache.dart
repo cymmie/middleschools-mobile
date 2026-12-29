@@ -156,8 +156,24 @@ bool looksLikeImageBytes(List<int> head) {
       head[11] == 0x50) {
     return true; // WebP
   }
-  // HEIC/HEIF/AVIF carry an ftyp box like MP4.
-  return looksLikeVideoBytes(head);
+  // HEIC/HEIF/AVIF carry an ftyp box like MP4, but only
+  // image brands count: check the brand bytes (8-12)
+  // explicitly. Falling back to looksLikeVideoBytes here
+  // accepted a real MP4/WebM returned for ?v=poster or
+  // ?v=still and poisoned the photo cache permanently.
+  if (head.length >= 12 &&
+      head[4] == 0x66 && // f
+      head[5] == 0x74 && // t
+      head[6] == 0x79 && // y
+      head[7] == 0x70) {
+    // p
+    final brand = String.fromCharCodes(head.sublist(8, 12));
+    return const {
+      'heic', 'heix', 'hevc', 'hevx',
+      'mif1', 'msf1', 'avif', 'avis',
+    }.contains(brand);
+  }
+  return false;
 }
 
 /// Voice sniff: M4A/MP4 ftyp, MP3 (ID3 or frame sync),
@@ -208,27 +224,120 @@ bool msCacheContentTypeOk(MsCacheKind kind, String? contentType) {
   };
 }
 
-class MsMediaCache {
-  static final Map<String, Future<File?>> _inFlight = {};
-  static int _activeDownloads = 0;
-  static final List<Completer<void>> _downloadQueue = [];
+/// Cancellation for one cache download (problem 9): a
+/// video surface that scrolls away cancels its token and
+/// the HTTP stream is aborted at once instead of finishing
+/// a multi-MB download nobody is watching. Downloads are
+/// shared while in flight, so the stream is aborted only
+/// when every holder has cancelled; a holder without a
+/// token never cancels.
+class MsCacheCancelToken {
+  bool _cancelled = false;
+  final List<void Function()> _listeners = [];
+  bool get isCancelled => _cancelled;
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    for (final listener in List.of(_listeners)) {
+      try { listener(); } catch (_) {}
+    }
+    _listeners.clear();
+  }
+  void _onCancel(void Function() listener) {
+    if (_cancelled) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
+}
 
-  static Future<void> _acquireDownloadSlot() async {
-    if (_activeDownloads < kMediaDownloadConcurrency) {
-      _activeDownloads++;
+class _CacheDownload {
+  final Set<MsCacheCancelToken> tokens = {};
+  bool hasUncancellableHolder = false;
+  bool cancelled = false;
+  StreamSubscription<List<int>>? subscription;
+  Completer<bool>? queueWaiter;
+  void Function()? onCancelled;
+
+  void addHolder(MsCacheCancelToken? token) {
+    if (token == null) {
+      hasUncancellableHolder = true;
       return;
     }
-    final waiter = Completer<void>();
+    tokens.add(token);
+    token._onCancel(_maybeCancel);
+  }
+
+  void _maybeCancel() {
+    if (cancelled || hasUncancellableHolder) return;
+    if (tokens.isEmpty || !tokens.every((t) => t.isCancelled)) {
+      return;
+    }
+    cancelled = true;
+    try { onCancelled?.call(); } catch (_) {}
+    final waiter = queueWaiter;
+    if (waiter != null && !waiter.isCompleted) {
+      waiter.complete(false);
+    }
+    final sub = subscription;
+    if (sub != null) unawaited(sub.cancel().catchError((_) {}));
+  }
+}
+
+class MsMediaCache {
+  static final Map<String, Future<File?>> _inFlight = {};
+  static final Map<String, _CacheDownload> _downloads = {};
+  static int _activeDownloads = 0;
+  static final List<Completer<bool>> _downloadQueue = [];
+
+  /// URLs the server said are permanently gone this
+  /// session (401/403/404, problem 10): never re-requested
+  /// on every scroll. Scoped to the signed-in student so a
+  /// 401 from a dead session cannot poison the next login;
+  /// evict()/clearAll() forget entries.
+  static final Set<String> _permanentMissing = {};
+
+  static String _permanentKey(String key) =>
+      '${ApiClient.instance.myId}|$key';
+
+  static bool isPermanentlyMissing(String url,
+      {MsCacheKind kind = MsCacheKind.photo}) {
+    final key = mediaCacheKey(url, fallbackExt: _fallbackExt(kind));
+    return _permanentMissing.contains(_permanentKey(key));
+  }
+
+  /// Test seam.
+  static void debugResetPermanentMissing() =>
+      _permanentMissing.clear();
+
+  static Future<bool> _acquireDownloadSlot(
+      _CacheDownload download) async {
+    if (download.cancelled) return false;
+    if (_activeDownloads < kMediaDownloadConcurrency) {
+      _activeDownloads++;
+      return true;
+    }
+    final waiter = Completer<bool>();
+    download.queueWaiter = waiter;
     _downloadQueue.add(waiter);
-    await waiter.future;
+    final granted = await waiter.future;
+    _downloadQueue.remove(waiter);
+    download.queueWaiter = null;
+    if (!granted || download.cancelled) return false;
     _activeDownloads++;
+    return true;
   }
 
   static void _releaseDownloadSlot() {
     _activeDownloads--;
-    if (_downloadQueue.isNotEmpty &&
+    while (_downloadQueue.isNotEmpty &&
         _activeDownloads < kMediaDownloadConcurrency) {
-      _downloadQueue.removeAt(0).complete();
+      final waiter = _downloadQueue.removeAt(0);
+      if (!waiter.isCompleted) {
+        waiter.complete(true);
+        break;
+      }
     }
   }
 
@@ -240,11 +349,14 @@ class MsMediaCache {
   /// compressed 360p class under Data Saver); the cache
   /// key always comes from the canonical [url], so the
   /// saved clip is the same entry at every surface.
+  /// [cancelToken] aborts the download when its surface
+  /// goes away (see MsCacheCancelToken).
   static Future<File?> fileFor(String url,
       {MsCacheKind kind = MsCacheKind.file,
       int? capBytes,
       bool cachedOnly = false,
-      String? downloadUrl}) {
+      String? downloadUrl,
+      MsCacheCancelToken? cancelToken}) {
     final key = mediaCacheKey(url, fallbackExt: _fallbackExt(kind));
     final cap = capBytes ?? msCacheCapBytes(kind);
     if (cachedOnly) {
@@ -258,14 +370,21 @@ class MsMediaCache {
           .catchError((_) => null);
     }
     final existing = _inFlight[key];
-    if (existing != null) return existing;
+    if (existing != null) {
+      _downloads[key]?.addHolder(cancelToken);
+      return existing;
+    }
+    final download = _CacheDownload()..addHolder(cancelToken);
+    _downloads[key] = download;
     final future = () async {
       try {
-        return await _fetch(downloadUrl ?? url, key, cap, kind);
+        return await _fetch(downloadUrl ?? url, key, cap, kind,
+            download: download);
       } catch (_) {
         return null;
       } finally {
         _inFlight.remove(key);
+        _downloads.remove(key);
       }
     }();
     _inFlight[key] = future;
@@ -282,19 +401,24 @@ class MsMediaCache {
   static Future<File?> videoFile(String url,
           {int capBytes = kAudibleVideoCacheCapBytes,
           bool cachedOnly = false,
-          String? downloadUrl}) =>
+          String? downloadUrl,
+          MsCacheCancelToken? cancelToken}) =>
       fileFor(url,
           kind: MsCacheKind.video,
           capBytes: capBytes,
           cachedOnly: cachedOnly,
-          downloadUrl: downloadUrl);
+          downloadUrl: downloadUrl,
+          cancelToken: cancelToken);
 
   /// Looping avatar/banner/advert clip: the compressed
   /// 360p-class rendition is what gets saved (shrink way
   /// down), under the canonical cache key.
-  static Future<File?> loopingVideoFile(String url) => videoFile(url,
-      capBytes: kLoopingVideoCacheCapBytes,
-      downloadUrl: msVideoVariantUrl(url, dataSaver: true));
+  static Future<File?> loopingVideoFile(String url,
+          {MsCacheCancelToken? cancelToken}) =>
+      videoFile(url,
+          capBytes: kLoopingVideoCacheCapBytes,
+          downloadUrl: msVideoVariantUrl(url, dataSaver: true),
+          cancelToken: cancelToken);
 
   static Future<File?> photoFile(String url) =>
       fileFor(url, kind: MsCacheKind.photo);
@@ -337,7 +461,7 @@ class MsMediaCache {
 
   static Future<File?> _fetch(
       String url, String key, int capBytes, MsCacheKind kind,
-      {bool cachedOnly = false}) async {
+      {bool cachedOnly = false, _CacheDownload? download}) async {
     final cacheDir = await _cacheDir();
     final file = File('${cacheDir.path}/$key');
     // Check the disk before any download, every time.
@@ -356,15 +480,28 @@ class MsMediaCache {
     // decision (poster plus tap under Data Saver, Range
     // stream with Data Saver OFF).
     if (cachedOnly) return null;
-    await _acquireDownloadSlot();
+    // Permanently gone this session: no repeat request.
+    if (_permanentMissing.contains(_permanentKey(key))) {
+      return null;
+    }
+    final control = download ?? _CacheDownload();
+    if (control.cancelled) return null;
+    if (!await _acquireDownloadSlot(control)) return null;
     try {
+      if (control.cancelled) return null;
       final req = http.Request('GET', Uri.parse(url));
       final headers = ApiClient.instance.mediaHeadersFor(url);
       if (headers != null) req.headers.addAll(headers);
       final res = await ApiClient.instance.sharedClient.send(req).timeout(const Duration(seconds: 30));
-      if (res.statusCode != 200 ||
+      if (control.cancelled ||
+          res.statusCode != 200 ||
           !msCacheContentTypeOk(kind, res.headers['content-type']) ||
           !videoCacheableSize(res.contentLength, capBytes)) {
+        if (res.statusCode == 401 ||
+            res.statusCode == 403 ||
+            res.statusCode == 404) {
+          _permanentMissing.add(_permanentKey(key));
+        }
         // Abort without draining: never download a clip just to
         // discard it. Cancelling the subscription closes the
         // connection; the caller streams with Range instead.
@@ -376,27 +513,75 @@ class MsMediaCache {
       final sink = tmp.openWrite();
       var total = 0;
       final head = <int>[];
-      try {
-        await for (final chunk
-            in res.stream.timeout(const Duration(seconds: 25))) {
+      var oversize = false;
+      final done = Completer<void>();
+      Timer? idleTimer;
+      void armIdleTimer() {
+        idleTimer?.cancel();
+        idleTimer = Timer(const Duration(seconds: 25), () {
+          if (!done.isCompleted) {
+            done.completeError(TimeoutException('media download stalled'));
+          }
+          final sub = control.subscription;
+          if (sub != null) unawaited(sub.cancel().catchError((_) {}));
+        });
+      }
+
+      armIdleTimer();
+      // Cancelling the subscription alone never completes
+      // the stream future, so the cancel also completes
+      // done and the partial file is deleted below.
+      control.onCancelled = () {
+        if (!done.isCompleted) done.complete();
+      };
+      if (control.cancelled) control.onCancelled?.call();
+      control.subscription = res.stream.listen(
+        (chunk) {
+          if (control.cancelled) return;
+          armIdleTimer();
           total += chunk.length;
           if (total > capBytes) {
-            // Break cancels the subscription (abort), it does
-            // not drain the rest of the clip.
-            await sink.close();
-            await tmp.delete().catchError((_) => tmp);
-            return null;
+            // Abort, never drain the rest of the clip.
+            oversize = true;
+            final sub = control.subscription;
+            if (sub != null) {
+              unawaited(sub.cancel().catchError((_) {}));
+            }
+            if (!done.isCompleted) done.complete();
+            return;
           }
           if (head.length < 16) {
             head.addAll(chunk.take(16 - head.length));
           }
           sink.add(chunk);
-        }
-        await sink.close();
+        },
+        onError: (Object e) {
+          if (!done.isCompleted) done.completeError(e);
+        },
+        onDone: () {
+          if (!done.isCompleted) done.complete();
+        },
+        cancelOnError: true,
+      );
+      // A cancel that landed while send() was in flight
+      // aborts the body stream immediately.
+      if (control.cancelled) {
+        await control.subscription?.cancel().catchError((_) {});
+        if (!done.isCompleted) done.complete();
+      }
+      try {
+        await done.future;
       } catch (_) {
+        idleTimer?.cancel();
         await sink.close().catchError((_) {});
         await tmp.delete().catchError((_) => tmp);
         rethrow;
+      }
+      idleTimer?.cancel();
+      await sink.close();
+      if (control.cancelled || oversize) {
+        await tmp.delete().catchError((_) => tmp);
+        return null;
       }
       if (total == 0 || !msCacheBytesOk(kind, head)) {
         await tmp.delete().catchError((_) => tmp);
@@ -460,6 +645,7 @@ class MsMediaCache {
   }
 
   static Future<void> clearAll() async {
+    _permanentMissing.clear();
     try {
       final dir = await _cacheDir();
       if (await dir.exists()) await dir.delete(recursive: true);
@@ -467,6 +653,10 @@ class MsMediaCache {
   }
 
   static Future<void> evict(String url) async {
+    for (final ext in const ['mp4', 'jpg', 'webp', 'm4a', 'bin']) {
+      _permanentMissing.remove(
+          _permanentKey(mediaCacheKey(url, fallbackExt: ext)));
+    }
     try {
       final dir = await getApplicationSupportDirectory();
       for (final ext in const ['mp4', 'jpg', 'webp', 'm4a', 'bin']) {

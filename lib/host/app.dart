@@ -6,6 +6,7 @@ import 'api_client.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'push_calls.dart';
+import 'network.dart';
 import 'realtime.dart';
 import 'cache_sync.dart';
 import 'offline.dart';
@@ -42,6 +43,10 @@ class _MiddleSchoolsAppState extends State<MiddleSchoolsApp> {
     // TrafficStats baseline if the pre-runApp sample missed.
     MsDataMeter.instance.sampleNativeTraffic();
     await AppSettings.instance.restore();
+    MsNetwork.instance.refresh(force:true);
+    // Touch the realtime singleton before any login/logout
+    // so its account-change hook is registered in time.
+    MsRealtime.instance;
     await ApiClient.instance.restore();
     if(ApiClient.instance.signedIn){
       try{ await ApiClient.instance.refreshMe(); }catch(_){}
@@ -149,7 +154,7 @@ class _HostShellState extends State<HostShell>
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.37',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.38',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -179,8 +184,14 @@ class _HostShellState extends State<HostShell>
     final kind='${d['kind'] ?? ''}';
     // A real notification push raises the bell dot until
     // Notifications is opened and marks read (correction 2).
-    // Domain-only realtime signals never raise it.
-    if(kind.isNotEmpty && kind!='message' &&
+    // Domain-only realtime signals (likes, stories,
+    // timetable, profile, friends, groups) never raise it:
+    // only the realtime notifications domain itself, which
+    // the server flips when a real notification row lands,
+    // counts. FCM notification kinds count as before.
+    final isRealtime=d['source']=='realtime';
+    if((!isRealtime || kind=='notification') &&
+        kind.isNotEmpty && kind!='message' &&
         kind!='group_message' && kind!='call') {
       notificationsUnread.value++;
     }
@@ -202,7 +213,10 @@ class _HostShellState extends State<HostShell>
     // One shared realtime socket while foreground only.
     // Background/closed wake-up is FCM, never a held socket
     // and never polling.
-    if(state==AppLifecycleState.resumed){ MsRealtime.instance.start(); }
+    if(state==AppLifecycleState.resumed){
+      MsRealtime.instance.start();
+      MsNetwork.instance.refresh(force:true);
+    }
     else { MsRealtime.instance.stop(); }
   }
   @override void initState(){ super.initState();

@@ -209,7 +209,8 @@ class _FeedScreenState extends State<FeedScreen> {
     _scroll.removeListener(_onFeedScroll);
     _scroll.dispose();
     _pushSub?.cancel();super.dispose();}
-  Future<void> load({bool silent=false}) async {
+  Future<void> load({bool silent=false,
+      bool pullRefresh=false}) async {
     if(!silent && posts.isEmpty) setState((){loading=true;error=null;});
     try {
       if(posts.isEmpty){
@@ -220,15 +221,18 @@ class _FeedScreenState extends State<FeedScreen> {
       }
       // Strict refresh rule: every explicit pull-to-refresh sends
       // a fresh nonce, server returns a new sequence immediately
-      // with latest front. Silent sync is delta only: since +
-      // known ids, new/updates/deleted, no full feed, no reshuffle.
+      // with latest front. Initial load and every other
+      // non-silent load send no nonce, so HTTP/CDN caching
+      // and the etag cache can work (problem 15). Silent
+      // sync is delta only: since + known ids, new/updates/
+      // deleted, no full feed, no reshuffle.
       final since=posts.fold<int>(0,(m,e){
         final t=((e as Map)['createdAt'] as num?)?.toInt() ?? 0;
         return t>m?t:m;});
       final useDelta=silent && posts.isNotEmpty && since>0;
       final path=useDelta
         ? '/api/posts?scope=${widget.scope}&since=$since&known=${Uri.encodeQueryComponent(posts.map((e)=>'${(e as Map)['id']}').join(','))}'
-        : '/api/posts?scope=${widget.scope}${widget.scope=='home' ? '&refresh=${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}x${++_refreshCount}' : ''}';
+        : '/api/posts?scope=${widget.scope}${pullRefresh && widget.scope=='home' ? '&refresh=${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}x${++_refreshCount}' : ''}';
       final r=await ApiClient.instance.getJson(path) as Map;
       List<dynamic> nextPosts;
       if(useDelta && r['delta']==true){
@@ -1091,7 +1095,7 @@ class _FeedScreenState extends State<FeedScreen> {
     return Stack(children:[
       // Pull-to-refresh is explicit: adopt the server sequence
       // (current epoch draw), never merge over the old order.
-      RefreshIndicator(onRefresh:()=>load(),color:MsColors.black,
+      RefreshIndicator(onRefresh:()=>load(pullRefresh:true),color:MsColors.black,
       child:ListView(controller:_scroll,
         padding:const EdgeInsets.fromLTRB(12,6,12,96),children:[
         if(widget.scope=='school') ...[

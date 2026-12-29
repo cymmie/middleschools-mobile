@@ -9,6 +9,7 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../../host/media_cache.dart';
+import '../../host/network.dart';
 import '../../host/lite_media.dart';
 import '../../host/video_playback.dart';
 import '../../host/stickers.dart';
@@ -1224,22 +1225,36 @@ class _PostVideoState extends State<PostVideo>
   bool _loading=false; bool _streamRetried=false; int _loadGen=0;
   bool _playRequested=false; double? scrubbing;
   bool _tapStarted=false;
+  MsCacheCancelToken? _downloadToken;
   bool get _saver=>AppSettings.instance.dataSaver;
-  bool get _awaitingTap=>_saver && !_tapStarted;
+  // Data Saver ON, or mobile data with the autoplay
+  // switch OFF (problem 12): poster plus tap, load
+  // nothing until the tap.
+  bool get _awaitingTap=>(_saver ||
+      MsNetwork.instance.mobileAutoplayGateActive) && !_tapStarted;
 
-  @override void initState(){ super.initState(); vpInit(); }
+  @override void initState(){ super.initState(); vpInit();
+    MsNetwork.instance.addListener(_onGate);
+    AppSettings.instance.addListener(_onGate);
+    MsNetwork.instance.refresh();
+  }
+  void _onGate(){ if(mounted){ setState((){}); vpSchedule(); } }
   @override void didChangeDependencies(){
     super.didChangeDependencies(); vpDeps();
   }
   @override void didUpdateWidget(PostVideo old){
     super.didUpdateWidget(old);
     if(old.url!=widget.url){
+      _downloadToken?.cancel(); _loading=false;
       _loadGen++; _streamRetried=false; failed=false;
       userPaused=false; _wasEligible=false; _tapStarted=false;
       _disposeController(); vpSchedule();
     }
   }
   @override void dispose(){
+    _downloadToken?.cancel();
+    MsNetwork.instance.removeListener(_onGate);
+    AppSettings.instance.removeListener(_onGate);
     _loadGen++; vpDispose(); _disposeController(); super.dispose();
   }
   void _disposeController(){
@@ -1277,6 +1292,9 @@ class _PostVideoState extends State<PostVideo>
     final fraction=vpFraction;
     if(fraction==0 || !vpSurfaceVisible){
       _wasEligible=false;
+      // Scrolled away mid-download: abort the HTTP stream
+      // at once (problem 9), never finish it unseen.
+      if(_loading){ _downloadToken?.cancel(); _loading=false; }
       if(ctl!=null){ _disposeController(); setState((){}); }
       return;
     }
@@ -1305,7 +1323,9 @@ class _PostVideoState extends State<PostVideo>
     _loading=true;
     final gen=++_loadGen;
     final url=widget.url;
-    final saver=_saver;
+    final saver=_saver || _tapStarted;
+    final token=MsCacheCancelToken();
+    _downloadToken=token;
     // Check the disk before any download. The Data Saver
     // tap saves the compressed clip to disk first, then
     // plays from file (rewatch zero data). Data Saver
@@ -1316,8 +1336,10 @@ class _PostVideoState extends State<PostVideo>
         ? null
         : saver
             ? await MsMediaCache.videoFile(url,
-                downloadUrl:msVideoVariantUrl(url,dataSaver:true))
+                downloadUrl:msVideoVariantUrl(url,dataSaver:true),
+                cancelToken:token)
             : await MsMediaCache.videoFile(url,cachedOnly:true);
+    if(token.isCancelled){ _loading=false; return; }
     if(!mounted || gen!=_loadGen || url!=widget.url){
       _loading=false; return;
     }

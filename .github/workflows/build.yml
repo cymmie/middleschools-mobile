@@ -80,10 +80,37 @@ jobs:
                       t=t.replace('dependencies {',"dependencies {\n    implementation 'com.otaliastudios:transcoder:0.10.5'\n",1)
                       if 'dependencies {' not in t:
                           t+="\ndependencies { implementation 'com.otaliastudios:transcoder:0.10.5'\n }\n"
-              t=t.replace('isMinifyEnabled = true','isMinifyEnabled = false')
-              t=t.replace('isShrinkResources = true','isShrinkResources = false')
-              if 'isMinifyEnabled' not in t:
-                  t=t.replace('release {','release {\n            isMinifyEnabled = false\n            isShrinkResources = false',1)
+              # Problem 14: R8 minify + resource shrink ON
+              # for release, with keep rules for Firebase,
+              # RealtimeKit/WebRTC and the transcoder written
+              # below (flutter create regenerates android/,
+              # so the rules file is recreated every build).
+              # Verify push/calls/encode on a real phone
+              # before publishing a release.
+              t=t.replace('isMinifyEnabled = false','isMinifyEnabled = true')
+              t=t.replace('isShrinkResources = false','isShrinkResources = true')
+              t=t.replace('minifyEnabled false','minifyEnabled true')
+              t=t.replace('shrinkResources false','shrinkResources true')
+              if 'isMinifyEnabled' not in t and 'minifyEnabled' not in t:
+                  t=t.replace('release {','release {\n            isMinifyEnabled = true\n            isShrinkResources = true',1)
+              if 'proguardFiles' not in t:
+                  if name.endswith('.kts'):
+                      t=t.replace('isShrinkResources = true','isShrinkResources = true\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',1)
+                  else:
+                      t=t.replace('shrinkResources true',"shrinkResources true\n            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'",1)
+              pathlib.Path('android/app/proguard-rules.pro').write_text(
+                  '-keep class io.flutter.** { *; }\n'
+                  '-keep class com.middleschools.app.** { *; }\n'
+                  '-keep class com.google.firebase.** { *; }\n'
+                  '-keep class com.google.android.gms.** { *; }\n'
+                  '-dontwarn com.google.firebase.**\n'
+                  '-dontwarn com.google.android.gms.**\n'
+                  '-keep class com.cloudflare.realtimekit.** { *; }\n'
+                  '-keep class org.webrtc.** { *; }\n'
+                  '-dontwarn org.webrtc.**\n'
+                  '-keep class com.otaliastudios.transcoder.** { *; }\n'
+                  '-dontwarn com.otaliastudios.transcoder.**\n'
+                  '-keep class **.R$* { *; }\n')
               if 'checkReleaseBuilds' not in t:
                   t=t.replace('android {','android {\n    lint { checkReleaseBuilds = false; abortOnError = false }',1)
               # Permanent signing: regenerated build.gradle.kts ignores
@@ -169,19 +196,19 @@ jobs:
         run: |
           flutter test --update-goldens test/screenshot_test.dart
           ls -lh test/goldens/
-          zip -j UI-evidence-v0.3.37.zip test/goldens/*.png
+          zip -j UI-evidence-v0.3.38.zip test/goldens/*.png
       - uses: actions/upload-artifact@v4
-        with: { name: middleschools-ui-evidence, path: UI-evidence-v0.3.37.zip }
+        with: { name: middleschools-ui-evidence, path: UI-evidence-v0.3.38.zip }
       - name: Debug APK
         run: flutter build apk --debug --split-per-abi
       - uses: actions/upload-artifact@v4
         with: { name: middleschools-debug-apk, path: build/app/outputs/flutter-apk/*.apk }
       - name: Release AAB
-        run: flutter build appbundle --release --no-tree-shake-icons
+        run: flutter build appbundle --release
       - uses: actions/upload-artifact@v4
         with: { name: middleschools-release-aab, path: build/app/outputs/bundle/release/*.aab }
       - name: Release APK for students
-        run: flutter build apk --release --split-per-abi --no-tree-shake-icons
+        run: flutter build apk --release --split-per-abi
       - name: Verify launcher class and signing certificate
         run: |
           python3 - <<'PYEOF'
@@ -200,7 +227,7 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MiddleSchools-arm64.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MiddleSchools-armeabi.apk
-          gh release create v0.3.37 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.37.zip --title 'MiddleSchools Mobile v0.3.37' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.37 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.37.zip --clobber
+          gh release create v0.3.38 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.38.zip --title 'MiddleSchools Mobile v0.3.38' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.38 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.38.zip --clobber
 
   deploy-backend:
     # Backend deploy from GitHub Actions. Cloudflare token lives ONLY

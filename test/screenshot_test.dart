@@ -446,7 +446,6 @@ void main() {
         const AssetImage('assets/art/club-press.png'),
         const AssetImage('assets/art/club-science.png'),
         const AssetImage('assets/art/giveaway-gift.png'),
-        const AssetImage('assets/art/giveaway-rocket.png'),
         const AssetImage('assets/art/medal-gold.png'),
         const AssetImage('assets/art/medal-green.png'),
         const AssetImage('assets/art/medal-red.png'),

@@ -17,7 +17,15 @@ android { namespace 'com.middleschools.app'; compileSdk 36
       }
     }
   }
-  buildTypes { release { signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug } }
+  buildTypes { release {
+      // Problem 14: R8 minify + resource shrink ON, with
+      // keep rules for Firebase/RealtimeKit/transcoder in
+      // proguard-rules.pro. Verify push/calls/encode on a
+      // real phone before any release.
+      minifyEnabled true
+      shrinkResources true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+      signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug } }
 }
 android { compileOptions { coreLibraryDesugaringEnabled true
     sourceCompatibility JavaVersion.VERSION_11

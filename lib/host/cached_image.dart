@@ -5,7 +5,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'api_client.dart';
 import 'lite_data.dart';
+import 'expo_icons.dart';
 import 'media_cache.dart';
+import 'network.dart';
 import 'theme.dart';
 
 /// Disk-cache-once picture (items 8, 10, 12). Every photo,
@@ -45,6 +47,14 @@ class MsCachedImage extends StatefulWidget {
   /// Disk-cache kind (cap and validation): photo by
   /// default, sticker for the Premium animated set.
   final MsCacheKind cacheKind;
+
+  /// Received chat media: honour the student's
+  /// auto-download choice (problem 12). When the current
+  /// network is not allowed, an uncached picture shows a
+  /// tap-to-download placeholder instead of downloading
+  /// by itself; a cached picture always shows at zero
+  /// data, and the tap always downloads.
+  final bool autoDownloadGate;
   final Widget Function()? loadingBuilder;
   final Widget Function()? errorBuilder;
 
@@ -60,6 +70,7 @@ class MsCachedImage extends StatefulWidget {
     this.stillWhenDataSaver = false,
     this.gaplessPlayback = false,
     this.cacheKind = MsCacheKind.photo,
+    this.autoDownloadGate = false,
     this.loadingBuilder,
     this.errorBuilder,
   });
@@ -78,6 +89,14 @@ class _MsCachedImageState extends State<MsCachedImage> {
   String _loadedFor = '';
   int _attempt = 0;
   Timer? _retryTimer;
+  bool _tapDownload = false;
+  String _jpegCheckedFor = '';
+  bool _fileIsJpeg = false;
+
+  bool get _gated =>
+      widget.autoDownloadGate &&
+      !_tapDownload &&
+      !MsNetwork.instance.autoDownloadAllowed;
 
   /// A failed picture is never permanent (official
   /// profile/cover/post fix): retry a few times with
@@ -97,12 +116,22 @@ class _MsCachedImageState extends State<MsCachedImage> {
     // Data Saver toggled in Settings swaps still and
     // animated on return, never a stale mode.
     AppSettings.instance.addListener(_onSettings);
+    MsNetwork.instance.addListener(_onNetwork);
+    if (widget.autoDownloadGate) MsNetwork.instance.refresh();
+  }
+
+  void _onNetwork() {
+    if (!widget.autoDownloadGate || !mounted) return;
+    _attempt = 0;
+    _loadedFor = '';
+    setState(() {});
   }
 
   @override
   void dispose() {
     _retryTimer?.cancel();
     AppSettings.instance.removeListener(_onSettings);
+    MsNetwork.instance.removeListener(_onNetwork);
     super.dispose();
   }
 
@@ -135,10 +164,21 @@ class _MsCachedImageState extends State<MsCachedImage> {
     // the huge original that timed out on slow data.
     final future = url.isEmpty
         ? Future<File?>.value(null)
-        : MsMediaCache.fileFor(url, kind: widget.cacheKind);
+        : _gated
+            // Auto-download gate: disk only, no network.
+            ? MsMediaCache.cachedFile(url, kind: widget.cacheKind)
+            : MsMediaCache.fileFor(url, kind: widget.cacheKind);
     _future = future;
     future.then((file) {
       if (file != null || !mounted || _loadedFor != url) return;
+      // Gated by the auto-download choice, or permanently
+      // gone (401/403/404 remembered by MsMediaCache):
+      // never retry on a timer or on the next scroll.
+      if (_gated) return;
+      if (MsMediaCache.isPermanentlyMissing(url,
+          kind: widget.cacheKind)) {
+        return;
+      }
       if (_attempt >= maxAttempts - 1) return;
       final delay = retryDelays[
           _attempt.clamp(0, retryDelays.length - 1)];
@@ -156,6 +196,7 @@ class _MsCachedImageState extends State<MsCachedImage> {
   void didUpdateWidget(MsCachedImage old) {
     super.didUpdateWidget(old);
     if (old.url != widget.url) {
+      _tapDownload = false;
       _attempt = 0;
       _retryTimer?.cancel();
       _loadedFor = '';
@@ -167,6 +208,27 @@ class _MsCachedImageState extends State<MsCachedImage> {
     final custom = failed ? widget.errorBuilder : widget.loadingBuilder;
     if (custom != null) return custom();
     return SizedBox(width: widget.width, height: widget.height);
+  }
+
+  /// Magic-byte JPEG check, cached per file path so build
+  /// never re-reads the head on every frame.
+  bool _isJpegFile(File file) {
+    if (_jpegCheckedFor == file.path) return _fileIsJpeg;
+    _jpegCheckedFor = file.path;
+    _fileIsJpeg = false;
+    try {
+      final raf = file.openSync();
+      try {
+        final head = raf.readSync(3);
+        _fileIsJpeg = head.length >= 3 &&
+            head[0] == 0xff &&
+            head[1] == 0xd8 &&
+            head[2] == 0xff;
+      } finally {
+        raf.closeSync();
+      }
+    } catch (_) {}
+    return _fileIsJpeg;
   }
 
   @override
@@ -181,9 +243,54 @@ class _MsCachedImageState extends State<MsCachedImage> {
       builder: (c, snap) {
         final file = snap.data;
         if (file == null) {
+          if (_gated &&
+              snap.connectionState == ConnectionState.done) {
+            return InkWell(
+              onTap: () {
+                _tapDownload = true;
+                _attempt = 0;
+                _loadedFor = '';
+                setState(() {});
+              },
+              child: SizedBox(
+                width: widget.width,
+                height: widget.height,
+                child: const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(ExpoIcons.download_outlined, size: 30),
+                      SizedBox(height: 6),
+                      Text('Tap to download',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
           return _fallback(snap.connectionState == ConnectionState.done);
         }
         if (animated && widget.stillWhenDataSaver && saver) {
+          // The still companion is a JPEG even though the
+          // original URL ends in .gif/.webp: render it with
+          // lightweight Image.file, not the animation codec.
+          // Only a real animated file (still companion
+          // missing server-side) keeps the codec first frame.
+          if (_isJpegFile(file)) {
+            return Image.file(
+              file,
+              width: widget.width,
+              height: widget.height,
+              fit: widget.fit,
+              cacheWidth:
+                  widget.animatedDecodeWidth ?? widget.decodeWidth,
+              gaplessPlayback: widget.gaplessPlayback,
+              errorBuilder: (_, __, ___) => _fallback(true),
+            );
+          }
           // Still picture under Data Saver: first frame only,
           // decoded at the shrink width, zero animation decode.
           return _MsCodecImage(

@@ -1,4 +1,4 @@
-// Remaining-12 audit gates (v0.3.34): autoplay lowest/DataSaver,
+// Remaining-12 audit gates (version from pubspec): autoplay lowest/DataSaver,
 // animated profile/banner, premium animated comment stickers,
 // NovaBase calls ping both hear/see, FCM zero background
 // polling, advert, exact image variant URLs, delta compressed,
@@ -144,5 +144,6 @@ const s = summarise({ seconds: 600,
 ok(Math.abs(s.mbPer10Minutes - 4) < 1e-9 && Math.abs(s.byCategoryMB.media - 2) < 1e-9,
    "category summary math");
 
-ok(pubspec.includes("version: 0.3.34+37"), "version bumped 0.3.34+37");
+const version = (pubspec.match(/^version:\s*(\S+)/m) || [])[1];
+ok(!!version, "pubspec version present " + version);
 console.log(`lite remaining-12 checks: ${checks}/${checks} PASS`);

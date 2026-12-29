@@ -19,7 +19,10 @@ import com.otaliastudios.transcoder.validator.WriteAlwaysValidator
 import java.io.File
 import java.io.FileOutputStream
 import android.media.ToneGenerator
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.TrafficStats
+import android.provider.CalendarContract
 import android.net.Uri
 import android.os.Build
 import android.os.Process
@@ -133,6 +136,72 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // Device facts the Lite settings need without extra
+        // plugins: current network transport (Wi-Fi vs mobile
+        // data gates video autoplay and chat auto-download)
+        // and the Android calendar insert intent for school
+        // events (replaces android_intent_plus).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "middleschools/device")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "networkType" -> result.success(networkType())
+                    "addCalendarEvent" -> {
+                        try {
+                            addCalendarEvent(call)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("calendar_failed", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    // "wifi" for Wi-Fi/ethernet (unmetered), "mobile" for
+    // cellular or a metered hotspot, "none" offline,
+    // "other" for anything else Android reports.
+    private fun networkType(): String {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE)
+                as ConnectivityManager
+            val network = cm.activeNetwork ?: return "none"
+            val caps = cm.getNetworkCapabilities(network)
+                ?: return "other"
+            val metered = cm.isActiveNetworkMetered
+            when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                    "mobile"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ->
+                    if (metered) "mobile" else "wifi"
+                else -> "other"
+            }
+        } catch (_: Exception) {
+            "other"
+        }
+    }
+
+    private fun addCalendarEvent(
+        call: io.flutter.plugin.common.MethodCall
+    ) {
+        val begin = call.argument<Number>("beginTime")?.toLong() ?: 0L
+        val end = call.argument<Number>("endTime")?.toLong()
+            ?: (begin + 2 * 60 * 60 * 1000L)
+        val intent = Intent(Intent.ACTION_INSERT)
+            .setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE,
+                call.argument<String>("title") ?: "")
+            .putExtra(CalendarContract.Events.DESCRIPTION,
+                call.argument<String>("description") ?: "")
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
+            .putExtra(CalendarContract.Events.EVENT_LOCATION,
+                call.argument<String>("eventLocation") ?: "")
+            .putExtra(CalendarContract.Events.HAS_ALARM, true)
+            .putExtra(CalendarContract.Events.AVAILABILITY,
+                call.argument<Number>("availability")?.toInt() ?: 1)
+        startActivity(intent)
     }
 
     private fun startRinging() {
@@ -359,24 +428,43 @@ class MainActivity : FlutterActivity() {
                 )
                 .setValidator(WriteAlwaysValidator())
                 .setListener(object : TranscoderListener {
+                    // Transcoder callbacks arrive on a background
+                    // thread; MethodChannel results must be
+                    // delivered on the main UI thread or Android
+                    // can crash the app. Compute the info map
+                    // first, then post success/error to the UI
+                    // thread, exactly like stillFrame does.
                     override fun onTranscodeProgress(progress: Double) { }
                     override fun onTranscodeCompleted(successCode: Int) {
                         if (out.exists() && out.length() > 0) {
-                            result.success(mediaInfoMap(out.absolutePath))
+                            try {
+                                val info = mediaInfoMap(out.absolutePath)
+                                runOnUiThread { result.success(info) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("encode_failed", e.message, null)
+                                }
+                            }
                         } else {
-                            result.error("encode_empty", "Low200 encode produced no file", null)
+                            runOnUiThread {
+                                result.error("encode_empty", "Low200 encode produced no file", null)
+                            }
                         }
                     }
                     override fun onTranscodeCanceled() {
-                        result.error("encode_canceled", "Low200 encode canceled", null)
+                        runOnUiThread {
+                            result.error("encode_canceled", "Low200 encode canceled", null)
+                        }
                     }
                     override fun onTranscodeFailed(exception: Throwable) {
-                        result.error("encode_failed", exception.message, null)
+                        runOnUiThread {
+                            result.error("encode_failed", exception.message, null)
+                        }
                     }
                 })
                 .transcode()
         } catch (e: Exception) {
-            result.error("encode_failed", e.message, null)
+            runOnUiThread { result.error("encode_failed", e.message, null) }
         }
     }
 

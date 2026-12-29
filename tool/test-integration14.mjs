@@ -1,7 +1,7 @@
 // Integration finish source gates: one shared realtime
 // WebSocket while foreground, low200 168+32 companions with
 // still/poster in the same upload, owner backfill local-only,
-// version v0.3.34+37, no new polling.
+// version read from pubspec.yaml, no new polling.
 // Run: node tool/test-integration14.mjs
 import assert from "node:assert";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -98,12 +98,16 @@ ok(post.includes("MsLiteBackfill.maybeBackfillUrl(img)"),
 ok(profile.includes("MsLiteBackfill.maybeBackfillUrl(url)"),
    "own avatar/cover backfill hook");
 
-// Version bump everywhere it shows.
-ok(pubspec.includes("version: 0.3.34+37"), "pubspec v0.3.34+37");
-ok(app.includes("Text('v0.3.34'"), "drawer version");
-ok(read("lib/features/settings/settings_screen.dart")
-     .includes("Version 0.3.34"), "settings version");
-ok(!lib.includes("0.3.33"), "no stale version in lib");
+// Version bump everywhere it shows (dynamic: never goes stale).
+const version = (pubspec.match(/^version:\s*(\S+)/m) || [])[1];
+const semver = (version || "").split("+")[0];
+ok(!!version, "pubspec version present " + version);
+ok(app.includes("Text('v" + semver + "'"), "drawer version v" + semver);
+const settingsSrc = read("lib/features/settings/settings_screen.dart");
+ok(settingsSrc.includes("Version " + semver), "settings version " + semver);
+ok(![...(app + settingsSrc).matchAll(/v?(0\.3\.\d+)/g)]
+     .some(m => m[1] !== semver),
+   "no stale version shown in drawer/settings");
 
 // No em dash anywhere in app or native code.
 ok(!lib.includes("\u2014") && !main.includes("\u2014"), "no em dash");

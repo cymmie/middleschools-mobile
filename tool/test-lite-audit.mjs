@@ -50,7 +50,9 @@ ok(read("lib/host/media_cache.dart")
   .includes("if (cachedOnly) {"),
   "cachedOnly lookup cannot poison in-flight download map");
 
-// Compressed uploads on every video path, poster only where shown.
+// Compressed uploads on every video path. Chat/assistant keep
+// the default poster (chat video poster is shown); avatar/cover
+// pass poster:false because no poster is displayed there.
 const lite = read("lib/host/lite_media.dart");
 ok(lite.includes("VideoQuality.LowQuality") &&
    lite.includes("frameRate: 24") &&
@@ -59,10 +61,10 @@ ok(lite.includes("VideoQuality.LowQuality") &&
 ok(lite.includes("kLiteVideoUploadCapBytes"),
   "oversize uncompressed original refused on phone");
 const chats = read("lib/features/chats/chats_screen.dart");
-ok(chats.includes("uploadLiteMedia(m.path,'chat',m.mime,poster:false)"),
-  "chat video compressed before upload");
-ok(chats.includes("'assistant',picked.mime,poster:false"),
-  "assistant video compressed before upload");
+ok(chats.includes("maxBytes:5900000"),
+  "chat video compressed before upload, poster kept");
+ok(chats.includes("picked.path,'assistant',picked.mime)"),
+  "assistant video compressed before upload, poster kept");
 ok(!chats.includes("uploadMedia(m.path,'chat'"),
   "chat no longer uploads camera original");
 ok(read("lib/features/profile/profile_screen.dart")

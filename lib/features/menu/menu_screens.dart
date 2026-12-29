@@ -5,9 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:timezone/timezone.dart' as tz;
-import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:android_intent_plus/android_intent.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
@@ -1444,25 +1442,31 @@ class _EventsScreenState extends State<EventsScreen> {
   }
   Future<void> addToAndroidCalendar(Map<String,dynamic> e,DateTime at) async {
     try{
-      final intent=AndroidIntent(
-        action:'android.intent.action.INSERT',
-        type:'vnd.android.cursor.item/event',
-        arguments:{
+      // Native calendar insert intent in MainActivity
+      // (middleschools/device), no android_intent_plus
+      // plugin in the APK (problem 14).
+      await const MethodChannel('middleschools/device')
+        .invokeMethod('addCalendarEvent',{
           'title':'${e['title']}',
           'description':'${e['note'] ?? ''} - MiddleSchools School Events',
           'beginTime':at.millisecondsSinceEpoch,
           'endTime':at.add(const Duration(hours:2)).millisecondsSinceEpoch,
           'eventLocation':'${e['note'] ?? school}',
-          'hasAlarm':true,
           'availability':1,
         });
-      await intent.launch();
     }catch(_){}
   }
   Future<void> scheduleEventReminders(Map<String,dynamic> e,DateTime at) async {
     try{
-      tzdata.initializeTimeZones();
-      final lagos=tz.getLocation('Africa/Lagos');
+      // Africa/Lagos is fixed UTC+1 with no daylight
+      // saving, so a hand-built fixed-offset Location is
+      // exact and the whole-world timezone database
+      // (latest_all) no longer ships in the APK
+      // (problem 14). The timezone core stays because
+      // zonedSchedule takes a TZDateTime.
+      final lagos=tz.Location('Africa/Lagos',
+        [tz.minTime],[0],
+        [tz.TimeZone(60*60*1000,isDst:false,abbreviation:'WAT')]);
       final plugin=FlutterLocalNotificationsPlugin();
       await plugin.initialize(const InitializationSettings(
         android:AndroidInitializationSettings('@mipmap/ic_launcher')));

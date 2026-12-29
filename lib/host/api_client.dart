@@ -31,6 +31,15 @@ class ApiClient {
   /// JSON API (media cache, chat media, voice notes).
   http.Client get sharedClient => _client;
   final Map<String,Future<dynamic>> _inFlightGets = {};
+  /// Fired whenever the signed-in account changes (login,
+  /// signup, logout, password reset, dead session). The
+  /// realtime socket registers here to drop the old
+  /// student's cursor; kept as a hook so this file never
+  /// imports the socket (which imports this file).
+  static void Function()? onAccountChange;
+  void _notifyAccountChange() {
+    try { onAccountChange?.call(); } catch (_) {}
+  }
   bool get signedIn => cookie != null && cookie!.isNotEmpty;
   String get myId => '${user?['id'] ?? ''}';
   String get myName => '${user?['name'] ?? 'Student'}';
@@ -62,8 +71,14 @@ class ApiClient {
   final Map<String,(String,dynamic)> _etagCache = {};
   Map<String,dynamic>? _communitiesCache;
   DateTime? _communitiesAt;
+  // Bumped on every account change so a GET that was in
+  // flight for the old student cannot refill the caches
+  // after they were cleared for the new one.
+  int _cacheGeneration = 0;
   void _clearEtagCache() {
+    _cacheGeneration++;
     _etagCache.clear();
+    _inFlightGets.clear();
     _communitiesCache = null;
     _communitiesAt = null;
   }
@@ -110,6 +125,7 @@ class ApiClient {
   dynamic _deepCopy(dynamic v) =>
       v == null ? null : jsonDecode(jsonEncode(v));
   Future<dynamic> _getJsonOnce(String path) async {
+    final generation = _cacheGeneration;
     final category = path.startsWith('/api/ad/') ? 'advert' : 'api';
     final cached = _etagCache[path];
     final headers = {..._headers,
@@ -122,7 +138,8 @@ class ApiClient {
     }
     final body = _decode(r, category);
     final etag = r.headers['etag'];
-    if (etag != null && etag.isNotEmpty && r.bodyBytes.length <= 262144) {
+    if (generation == _cacheGeneration &&
+        etag != null && etag.isNotEmpty && r.bodyBytes.length <= 262144) {
       _etagCache.remove(path);
       _etagCache[path] = (etag, body);
       while (_etagCache.length > _etagCacheCap) {
@@ -143,10 +160,13 @@ class ApiClient {
       return Map<String,dynamic>.from(
           _deepCopy(_communitiesCache) as Map);
     }
+    final generation = _cacheGeneration;
     final r = await getJson('/api/communities');
     final map = Map<String,dynamic>.from(r as Map);
-    _communitiesCache = map;
-    _communitiesAt = DateTime.now();
+    if (generation == _cacheGeneration) {
+      _communitiesCache = map;
+      _communitiesAt = DateTime.now();
+    }
     return Map<String,dynamic>.from(_deepCopy(map) as Map);
   }
   /// One student's posts only (item 9), by convention with
@@ -188,13 +208,17 @@ class ApiClient {
     final r = await postJson('/api/auth/login', {'email':email.trim(),'password':password});
     _clearEtagCache();
     user = Map<String,dynamic>.from((r as Map)['user'] as Map);
-    await _persist(); return Map<String,dynamic>.from(r);
+    await _persist();
+    _notifyAccountChange();
+    return Map<String,dynamic>.from(r);
   }
   Future<Map<String,dynamic>> signup(Map<String,dynamic> body) async {
     final r = await postJson('/api/auth/signup', body);
     _clearEtagCache();
     user = Map<String,dynamic>.from((r as Map)['user'] as Map);
-    await _persist(); return Map<String,dynamic>.from(r);
+    await _persist();
+    _notifyAccountChange();
+    return Map<String,dynamic>.from(r);
   }
   /// Brevo account confirmation: Brevo emails a 6-digit code and
   /// the student types it into the Confirm your email section.
@@ -227,19 +251,35 @@ class ApiClient {
     final r = await postJson('/api/auth/reset-password', {
       'email': email.trim().toLowerCase(), 'code': code.trim(),
       'newPassword': newPassword});
+    _clearEtagCache();
     cookie = null; user = null; await _persist();
+    _notifyAccountChange();
     return '${(r as Map)['message'] ?? 'Password reset. Log in with your new password.'}';
   }
   Future<void> logout() async {
     _clearEtagCache();
     try { await postJson('/api/auth/logout'); } catch (_) {}
     cookie = null; user = null; await _persist();
+    _notifyAccountChange();
   }
   Future<Map<String,dynamic>?> refreshMe() async {
     final r = await getJson('/api/me');
     final u = (r as Map)['user'];
-    if (u == null) { cookie=null; user=null; await _persist(); return null; }
-    user = Map<String,dynamic>.from(u as Map); await _persist(); return user;
+    if (u == null) {
+      // Dead session: no stale etag/communities cache or
+      // realtime cursor may survive into the next login.
+      _clearEtagCache();
+      cookie = null; user = null; await _persist();
+      _notifyAccountChange();
+      return null;
+    }
+    final fresh = Map<String,dynamic>.from(u as Map);
+    final switched =
+        myId.isNotEmpty && '${fresh['id'] ?? ''}' != myId;
+    if (switched) _clearEtagCache();
+    user = fresh; await _persist();
+    if (switched) _notifyAccountChange();
+    return user;
   }
   bool get isPremium => msIsPremiumUser(user);
   /// Multipart upload to R2 via backend /api/upload. Returns key/url.

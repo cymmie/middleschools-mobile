@@ -7,6 +7,7 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../../host/media_cache.dart';
+import '../../host/network.dart';
 import '../../host/video_playback.dart';
 import '../chats/chats_screen.dart';
 
@@ -27,19 +28,32 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   VideoPlayerController? video; bool videoReady=false;
   bool videoFailed=false; bool _streamRetried=false;
   bool _userPaused=false; int _loadGen=0;
-  bool _awaitingTap=false;
+  bool _awaitingTap=false; bool _tapStarted=false;
+  MsCacheCancelToken? _downloadToken;
   int? ownerViewCount; List<dynamic> ownerViewers=[];
   final replyCtl=TextEditingController();
   Map<String,dynamic> get story=>widget.stories[index];
   Map<String,dynamic> get author=>Map<String,dynamic>.from((story['author'] as Map?)??{});
   bool get isOwner=>'${author['id']}'==ApiClient.instance.myId && ApiClient.instance.myId.isNotEmpty;
   @override void initState(){
-    super.initState(); index=widget.initialIndex; vpInit(); start();
+    super.initState(); index=widget.initialIndex; vpInit();
+    MsNetwork.instance.refresh().then((_) {
+      // Transport known only after start(): if the mobile
+      // autoplay gate applies and nothing loaded yet,
+      // restart into poster-plus-tap.
+      if(mounted && !_tapStarted && video==null &&
+          MsNetwork.instance.mobileAutoplayGateActive &&
+          isVideoMediaUrl(ApiClient.instance.mediaUrl(story['image']))) {
+        start();
+      }
+    });
+    start();
   }
   @override void didChangeDependencies(){
     super.didChangeDependencies(); vpDeps();
   }
   @override void dispose(){
+    _downloadToken?.cancel();
     _loadGen++; timer?.cancel(); vpDispose();
     MsAudibleArbiter.release(this);
     video?.dispose(); replyCtl.dispose(); super.dispose();
@@ -86,14 +100,16 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   }
   void start(){
     timer?.cancel(); liked=story['liked']==true; ownerViewCount=null; ownerViewers=[];
+    _downloadToken?.cancel();
     _loadGen++; _streamRetried=false; _userPaused=false;
-    _awaitingTap=false;
+    _awaitingTap=false; _tapStarted=false;
     MsAudibleArbiter.release(this);
     video?.dispose(); video=null; videoReady=false; videoFailed=false;
     final url=ApiClient.instance.mediaUrl(story['image']);
     final isVideo=isVideoMediaUrl(url);
     if(isVideo && url.isNotEmpty &&
-        AppSettings.instance.dataSaver){
+        (AppSettings.instance.dataSaver ||
+         MsNetwork.instance.mobileAutoplayGateActive)){
       // Data Saver ON: poster plus tap-to-play, load
       // nothing yet and arm no advance timer, so the
       // story never skips itself unseen. The tap saves
@@ -113,12 +129,15 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
   }
   void _tapPlay(){
     if(!_awaitingTap) return;
+    _tapStarted=true;
     setState(()=>_awaitingTap=false);
     _loadVideo(ApiClient.instance.mediaUrl(story['image']));
   }
   Future<void> _loadVideo(String url) async {
     final gen=_loadGen;
-    final saver=AppSettings.instance.dataSaver;
+    final saver=AppSettings.instance.dataSaver || _tapStarted;
+    final token=MsCacheCancelToken();
+    _downloadToken=token;
     // Check the disk before any download. The Data Saver
     // tap saves the compressed clip to disk, then plays
     // from file. Data Saver OFF autoplays unmuted at
@@ -127,8 +146,10 @@ class _StoryViewerScreenState extends State<StoryViewerScreen>
         ? null
         : saver
             ? await MsMediaCache.videoFile(url,
-                downloadUrl:msVideoVariantUrl(url,dataSaver:true))
+                downloadUrl:msVideoVariantUrl(url,dataSaver:true),
+                cancelToken:token)
             : await MsMediaCache.videoFile(url,cachedOnly:true);
+    if(token.isCancelled) return;
     if(!mounted || gen!=_loadGen) return;
     final ctl=file!=null
         ? VideoPlayerController.file(file)

@@ -173,11 +173,11 @@ void main() {
     test('chat and assistant uploads generate a poster', () {
       final chats = read('lib/features/chats/chats_screen.dart');
       expect(chats, isNot(contains('poster:false')));
-      expect(chats, contains("uploadLiteMedia(m.path,'chat',m.mime)"));
+      expect(chats, contains("maxBytes:5900000"));
     });
     test('release version bumped', () {
-      expect(read('pubspec.yaml'), contains('version: 0.3.37+40'));
-      expect(read('lib/host/app.dart'), contains('v0.3.37'));
+      expect(read('pubspec.yaml'), contains('version: 0.3.38+41'));
+      expect(read('lib/host/app.dart'), contains('v0.3.38'));
     });
   });
 }

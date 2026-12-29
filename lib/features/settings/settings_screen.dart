@@ -265,7 +265,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('Logout',style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
           Spacer(),Icon(ExpoIcons.arrow_forward_rounded,size:19)]))),
       const SizedBox(height:12),
-      const Center(child:Text('MiddleSchools\nVersion 0.3.37',textAlign:TextAlign.center,
+      const Center(child:Text('MiddleSchools\nVersion 0.3.38',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:11))),
     ]));
   }
@@ -483,7 +483,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))))),
         ])),
         const SizedBox(height:11),
-        const Center(child:Text('MiddleSchools v0.3.37 - Storage & Data',
+        const Center(child:Text('MiddleSchools v0.3.38 - Storage & Data',
           style:TextStyle(color:MsColors.muted,fontSize:11))),
       ]));
   }

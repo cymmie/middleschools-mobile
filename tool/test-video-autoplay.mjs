@@ -1,13 +1,12 @@
-// Video autoplay evidence (v0.3.34): source gates over the
+// Video autoplay evidence (version from pubspec): source gates over the
 // mobile lib plus executed worker /media checks (Range, HEAD,
 // content type, auth) against the sibling PWA worker with an
 // in-memory mock. No network, no live data, no quota.
 // Run: node tool/test-video-autoplay.mjs
 import assert from "node:assert";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import worker from "../../middleschools/worker.js";
 
 let checks = 0;
 const ok = (cond, label) => {
@@ -81,14 +80,25 @@ ok(!cache.includes(".drain"), "oversize aborted, never drained");
 ok(cache.includes("looksLikeVideoBytes"), "container magic validated");
 ok(cache.includes("kMediaDownloadConcurrency"), "download concurrency cap");
 ok(cache.includes("cachedOnly") && cache.includes("downloadUrl"), "check disk first, saver tap saves compressed clip");
-ok(cache.includes("timeout(const Duration(seconds: 25))"),
+ok(cache.includes("media download stalled"),
   "stalled download times out");
 
-// Version.
-ok(read("pubspec.yaml").includes("version: 0.3.34+37"), "pubspec v0.3.34+37");
-ok(read("lib/host/app.dart").includes("v0.3.34"), "drawer v0.3.34");
+// Version (dynamic from pubspec, never goes stale).
+const version = (read("pubspec.yaml").match(/^version:\s*(\S+)/m) || [])[1];
+const semver = (version || "").split("+")[0];
+ok(!!version, "pubspec version present " + version);
+ok(read("lib/host/app.dart").includes("v" + semver), "drawer v" + semver);
 
 // Worker /media: Range, suffix, 416, HEAD, content type, auth.
+// Standalone clone (no sibling backend repo): source gates above
+// already ran; skip backend checks instead of crashing.
+const workerUrl = new URL("../../middleschools/worker.js", import.meta.url);
+if (!existsSync(workerUrl)) {
+  console.log("SKIP worker /media checks (no sibling middleschools/worker.js)");
+  console.log(`video autoplay checks: ${checks}/${checks} PASS (backend skipped)`);
+  process.exit(0);
+}
+const worker = (await import(workerUrl.href)).default;
 const db = new DatabaseSync(":memory:");
 db.exec(`
   CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT, email TEXT,

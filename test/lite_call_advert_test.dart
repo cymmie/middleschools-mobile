@@ -51,7 +51,7 @@ void main() {
         File('lib/features/chats/chats_screen.dart').readAsStringSync();
     expect(
         chats.contains(
-            "uploadLiteMedia(m.path,'chat',m.mime)"),
+            "maxBytes:5900000"),
         isTrue);
     final profile = File('lib/features/profile/profile_screen.dart')
         .readAsStringSync();

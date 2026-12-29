@@ -1,4 +1,4 @@
-// v0.3.34 mobile-only checks: caller ping/Calling/Ringing, FCM
+// Mobile-only checks (version from pubspec): caller ping/Calling/Ringing, FCM
 // GitHub Secret wiring (never APK), stream-first Lite video,
 // advert avatar/banner + shared fetch. Source gates, no network.
 import assert from "node:assert";
@@ -32,5 +32,6 @@ ok(feed.includes("assets/icon/icon-512.png"),"advert profile picture bundled dis
 ok(feed.includes("promote-visibility.png"),"advert banner fallback displays");
 ok(existsSync(new URL("../assets/icon/icon-512.png",import.meta.url)),"advert avatar asset exists");
 ok(existsSync(new URL("../assets/art/promote-visibility.png",import.meta.url)),"advert banner asset exists");
-ok(read("pubspec.yaml").includes("version: 0.3.34+37"),"version bumped 0.3.34+37");
+const version=(read("pubspec.yaml").match(/^version:\s*(\S+)/m)||[])[1];
+ok(!!version,"pubspec version present "+version);
 console.log(`lite-call-advert: ${n}/${n} PASS`);

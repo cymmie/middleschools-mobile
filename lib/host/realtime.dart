@@ -151,7 +151,12 @@ Future<RealtimeSocket> _connectWebSocket(
 }
 
 class MsRealtime {
-  MsRealtime._();
+  MsRealtime._() {
+    // Login, signup, logout and password reset all clear
+    // the cursor through this hook (problem 3): the old
+    // student's cursor must never baseline the new one.
+    ApiClient.onAccountChange = resetForAccountChange;
+  }
   static final MsRealtime instance = MsRealtime._();
 
   /// Test seam: swap the connector and the event sink.
@@ -215,10 +220,17 @@ class MsRealtime {
   /// Account changed: the old cursor belongs to the old
   /// student and must never baseline the new one.
   void resetForAccountChange() {
+    final wasWanted = _wanted;
     stop();
     _cursor = null;
     _cursorAccount = null;
     _attempt = 0;
+    _nextRetryMs = null;
+    // Still signed in (login/signup/account switch): the
+    // foreground socket restarts at once for the new
+    // student. Signed out (logout/reset/dead session):
+    // stays stopped until the next login shell starts it.
+    if (wasWanted && ApiClient.instance.signedIn) start();
   }
 
   bool get _foreground {
@@ -332,10 +344,17 @@ class MsRealtime {
   void _scheduleReconnect() {
     if (!_wanted) return;
     _reconnectTimer?.cancel();
+    // A clean server bye (retryMs present) reconnects at
+    // once and never counts as a failure. Every other
+    // close is a failure and always advances the backoff,
+    // even when jitter is 0 and the delay is exactly
+    // 1000ms (the old delay>1000 test retried every 1s
+    // forever in that case).
+    final wasCleanBye = _nextRetryMs != null;
     final delay = realtimeBackoffMs(_attempt,
         retryMs: _nextRetryMs, jitterMs: jitterMs());
     _nextRetryMs = null;
-    if (delay > 1000) _attempt++;
+    if (!wasCleanBye) _attempt++;
     _reconnectTimer = Timer(Duration(milliseconds: delay), () {
       _reconnectTimer = null;
       if (_wanted && _foreground) _connect();

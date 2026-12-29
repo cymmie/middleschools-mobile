@@ -6,7 +6,15 @@
 import assert from "node:assert";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import worker from "../../middleschools/worker.js";
+import { existsSync } from "node:fs";
+// Standalone clone (no sibling backend repo): skip backend
+// checks instead of crashing on the import (problem 16).
+const workerUrl = new URL("../../middleschools/worker.js", import.meta.url);
+if (!existsSync(workerUrl)) {
+  console.log("SKIP feed-media worker tests (no sibling middleschools/worker.js)");
+  process.exit(0);
+}
+const worker = (await import(workerUrl.href)).default;
 
 const db = new DatabaseSync(":memory:");
 db.exec(`

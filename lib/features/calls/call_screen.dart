@@ -516,6 +516,19 @@ class _CallBodyState extends State<_CallBody> {
       // to speaker/earpiece then if the join-time attempt found none.
       if(all.isNotEmpty && !speakerApplied) applySpeaker(speaker,quiet:true);
     },onError:(_){});
+    // Data Saver and calls (problem 13): the camera is
+    // NEVER started off by Data Saver - a video call opens
+    // with video exactly as the student chose. Lowering
+    // call video quality from the phone is not possible
+    // with realtimekit_core 0.1.6: RtkMeetingInfo carries
+    // only enableAudio/enableVideo, and RtkLocalUserApi has
+    // no quality/bitrate/resolution setter (checked in the
+    // SDK source). Video quality is set by the RealtimeKit
+    // preset on the server (RtkVideoConfig quality/frame
+    // rate in the participant permissions), so a Data Saver
+    // call rendition needs a backend preset/token change,
+    // not a client change. Until then Data Saver governs
+    // media, and call controls stay exactly as approved.
     m.init(
       RtkMeetingInfo(authToken:token,enableAudio:!muted,
         enableVideo:videoOn,

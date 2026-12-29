@@ -1,7 +1,7 @@
-# Corrections 1-16 + Feature 1 checks (mobile v0.3.37+40, 2026-12-29)
+# Corrections 1-16 + Feature 1 checks (mobile v0.3.38+41, 2026-12-29)
 
 Mobile half only. No PWA/backend files touched, no push, release,
-deploy or live API call. Prepared v0.3.37+40 over v0.3.36+39, same
+deploy or live API call. Prepared v0.3.38+41 over v0.3.36+39, same
 permanent signing in CI, installs over. Evidence sheet:
 ui-evidence/corrections16-feature1-v0337-evidence.png (labelled
 summary sheet generated locally, not phone screenshots).
@@ -66,9 +66,9 @@ Real-phone proof is still pending; nothing here claims it.
   screenshot goldens), three consecutive runs: 244 passed,
   0 failed, every run.
 - Zero em dash characters in changed files.
-- Version bumped everywhere: pubspec 0.3.37+40, drawer and
-  Settings strings, workflow release v0.3.37 and
-  UI-evidence-v0.3.37.zip. Workflow test list was left as
+- Version bumped everywhere: pubspec 0.3.38+41, drawer and
+  Settings strings, workflow release v0.3.38 and
+  UI-evidence-v0.3.38.zip. Workflow test list was left as
   version-strings-only per task scope, so CI does not yet
   run the new test file; parent may add it.
 - Calls/NovaBase untouched. Data Saver behaviour unchanged.
