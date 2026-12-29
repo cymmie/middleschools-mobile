@@ -65,6 +65,21 @@ jobs:
                   t=t.replace('dependencies {','dependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")',1)
                   if 'dependencies {' not in t:
                       t+='\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+              # MainActivity encodes the exact 200kbps rendition with
+              # the transcoder video_compress already ships. flutter
+              # create above regenerates android/ and drops the
+              # dependency declared in android/app/build.gradle, so
+              # re-add it to the regenerated file or Kotlin fails
+              # with unresolved Transcoder references.
+              if 'com.otaliastudios:transcoder' not in t:
+                  if name.endswith('.kts'):
+                      t=t.replace('dependencies {','dependencies {\n    implementation("com.otaliastudios:transcoder:0.10.5")',1)
+                      if 'dependencies {' not in t:
+                          t+='\ndependencies { implementation("com.otaliastudios:transcoder:0.10.5") }\n'
+                  else:
+                      t=t.replace('dependencies {',"dependencies {\n    implementation 'com.otaliastudios:transcoder:0.10.5'",1)
+                      if 'dependencies {' not in t:
+                          t+="\ndependencies { implementation 'com.otaliastudios:transcoder:0.10.5' }\n"
               t=t.replace('isMinifyEnabled = true','isMinifyEnabled = false')
               t=t.replace('isShrinkResources = true','isShrinkResources = false')
               if 'isMinifyEnabled' not in t:
