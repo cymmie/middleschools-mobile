@@ -73,13 +73,13 @@ jobs:
               # with unresolved Transcoder references.
               if 'com.otaliastudios:transcoder' not in t:
                   if name.endswith('.kts'):
-                      t=t.replace('dependencies {','dependencies {\n    implementation("com.otaliastudios:transcoder:0.10.5")',1)
+                      t=t.replace('dependencies {','dependencies {\n    implementation("com.otaliastudios:transcoder:0.10.5")\n',1)
                       if 'dependencies {' not in t:
-                          t+='\ndependencies { implementation("com.otaliastudios:transcoder:0.10.5") }\n'
+                          t+='\ndependencies { implementation("com.otaliastudios:transcoder:0.10.5")\n }\n'
                   else:
-                      t=t.replace('dependencies {',"dependencies {\n    implementation 'com.otaliastudios:transcoder:0.10.5'",1)
+                      t=t.replace('dependencies {',"dependencies {\n    implementation 'com.otaliastudios:transcoder:0.10.5'\n",1)
                       if 'dependencies {' not in t:
-                          t+="\ndependencies { implementation 'com.otaliastudios:transcoder:0.10.5' }\n"
+                          t+="\ndependencies { implementation 'com.otaliastudios:transcoder:0.10.5'\n }\n"
               t=t.replace('isMinifyEnabled = true','isMinifyEnabled = false')
               t=t.replace('isShrinkResources = true','isShrinkResources = false')
               if 'isMinifyEnabled' not in t:
