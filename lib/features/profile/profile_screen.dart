@@ -144,7 +144,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try{
       me=await ApiClient.instance.refreshMe();
       final f=await ApiClient.instance.getJson('/api/friends');
-      friends=((f as Map)['friends'] as List?)??[];
+      friends=msDedupePeople(((f as Map)['friends'] as List?)??[]);
       incoming=(f['incoming'] as List?)??[];
       try{ final d=await ApiClient.instance.getJson('/api/discover');
         discover=((d as Map)['users'] as List?) ?? (d['students'] as List?) ?? (d['results'] as List?) ?? [];
@@ -669,7 +669,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       online:u['online']==true,verified:hasVerifiedBadge(u),
       pinkBadge:isPinkBadge(name))));
   }
-  void showFriendsList(List<dynamic> friends) {
+  void showFriendsList(List<dynamic> rawFriends) {
+    final friends=msDedupePeople(rawFriends);
     showModalBottomSheet<void>(context:context,showDragHandle:true,
       builder:(sheet)=>SafeArea(child:ListView(shrinkWrap:true,children:[
         const Padding(padding:EdgeInsets.fromLTRB(18,4,18,8),
@@ -948,7 +949,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
               ]),
               const SizedBox(height:12),
               Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                for(final raw in (u['friends'] as List).take(4))
+                for(final raw in msDedupePeople(u['friends'] as List).take(4))
                   Expanded(child:Builder(builder:(_){
                     final f=Map<String,dynamic>.from(raw as Map);
                     return InkWell(onTap:()=>openUserProfile(c,f),

@@ -149,7 +149,7 @@ class _HostShellState extends State<HostShell>
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.36',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.37',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -176,9 +176,16 @@ class _HostShellState extends State<HostShell>
   StreamSubscription<Map<String,dynamic>>? _badgeSub;
   bool _badgeSyncing=false;
   void _onPushForBadge(Map<String,dynamic> d){
+    final kind='${d['kind'] ?? ''}';
+    // A real notification push raises the bell dot until
+    // Notifications is opened and marks read (correction 2).
+    // Domain-only realtime signals never raise it.
+    if(kind.isNotEmpty && kind!='message' &&
+        kind!='group_message' && kind!='call') {
+      notificationsUnread.value++;
+    }
     // Once Chats has been visited it publishes the badge itself.
     if(_visited.contains(3) || _badgeSyncing) return;
-    final kind='${d['kind'] ?? ''}';
     if(kind.isNotEmpty && kind!='message' && kind!='group_message') return;
     _badgeSyncing=true;
     ApiClient.instance.getJson('/api/chats/list').then((r){

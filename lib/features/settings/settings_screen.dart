@@ -136,7 +136,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget gap()=>const SizedBox(height:9);
   @override Widget build(BuildContext c){
     final me=ApiClient.instance.user??{};
-    final premium=me['premium']==true||me['verified']==true;
+    // Correction 5: Premium/Admin shows Premium Plan, never
+    // Free Plan. The old flag missed admin/official and
+    // verified_until subscribers.
+    final premium=msIsPremiumUser(me);
+    final premiumUntil=msPremiumUntil(me);
     return Scaffold(
     appBar:AppBar(
       leading:IconButton(icon:const Icon(ExpoIcons.arrow_back_ios_new,size:18),
@@ -169,7 +173,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child:Row(mainAxisSize:MainAxisSize.min,children:[
               const Icon(ExpoIcons.workspace_premium_rounded,size:12,color:MsColors.black),
               const SizedBox(width:4),
-              Text(premium?'Premium Plan':'Free Plan',
+              Text(msPlanLabel(me),
                 style:const TextStyle(fontSize:10.5,fontWeight:FontWeight.w900,
                   color:MsColors.black))])),
         ]),
@@ -186,7 +190,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },trailing:const Icon(ExpoIcons.swap_horiz_rounded,color:MsColors.muted)),
       divider(),
       row(ExpoIcons.workspace_premium_outlined,'MiddleSchools Premium',
-        premium?'Premium active - blue badge, calls & stickers'
+        premium
+          ? (premiumUntil!=null
+              ? 'Subscribed - Premium active, valid till '
+                '${premiumUntil.day}/${premiumUntil.month}/${premiumUntil.year}'
+              : 'Subscribed - Premium active')
           :'Blue badge, calls & stickers - ₦1,000 / 30 days',(){
         Navigator.push(c,MaterialPageRoute(builder:(_)=>const PremiumScreen()));
       },color:MsColors.yellow),
@@ -257,7 +265,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('Logout',style:TextStyle(fontWeight:FontWeight.w900,fontSize:14.5)),
           Spacer(),Icon(ExpoIcons.arrow_forward_rounded,size:19)]))),
       const SizedBox(height:12),
-      const Center(child:Text('MiddleSchools\nVersion 0.3.36',textAlign:TextAlign.center,
+      const Center(child:Text('MiddleSchools\nVersion 0.3.37',textAlign:TextAlign.center,
         style:TextStyle(color:MsColors.muted,fontSize:11))),
     ]));
   }
@@ -475,7 +483,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                 shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))))),
         ])),
         const SizedBox(height:11),
-        const Center(child:Text('MiddleSchools v0.3.36 - Storage & Data',
+        const Center(child:Text('MiddleSchools v0.3.37 - Storage & Data',
           style:TextStyle(color:MsColors.muted,fontSize:11))),
       ]));
   }

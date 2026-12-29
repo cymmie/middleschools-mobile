@@ -176,8 +176,8 @@ void main() {
       expect(chats, contains("uploadLiteMedia(m.path,'chat',m.mime)"));
     });
     test('release version bumped', () {
-      expect(read('pubspec.yaml'), contains('version: 0.3.36+39'));
-      expect(read('lib/host/app.dart'), contains('v0.3.36'));
+      expect(read('pubspec.yaml'), contains('version: 0.3.37+40'));
+      expect(read('lib/host/app.dart'), contains('v0.3.37'));
     });
   });
 }

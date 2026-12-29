@@ -10,6 +10,23 @@ import '../notifications/notifications_screen.dart';
 /// stay-active footer, bottom Home School Class Chats Profile.
 /// Real board from /api/giveaway; backend eligibility excludes
 /// Zenas, Mercy, Promote, Premium and official accounts.
+/// Correction 14: leaderboard period dropdown. The label
+/// the student picks is sent as the period parameter and
+/// the board reloads for that period.
+const giveawayPeriods=['This week','Last week','All time'];
+String giveawayPeriodParam(String label)=>switch(label){
+  'Last week'=>'last_week',
+  'All time'=>'all_time',
+  _=>'this_week',
+};
+String giveawayPath(String label)=>
+  '/api/giveaway?period=${giveawayPeriodParam(label)}';
+String giveawayEmptyText(String label)=>switch(label){
+  'Last week'=>'No leaderboard points for last week yet.',
+  'All time'=>'No leaderboard points yet. Be active from Day 1!',
+  _=>'Giveaway starts at launch. Be active from Day 1!',
+};
+
 class GiveawayScreen extends StatefulWidget {
   const GiveawayScreen({super.key});
   @override State<GiveawayScreen> createState()=>_GiveawayScreenState();
@@ -17,12 +34,14 @@ class GiveawayScreen extends StatefulWidget {
 class _GiveawayScreenState extends State<GiveawayScreen> {
   List<dynamic> board=[]; bool loading=true; String? error;
   Map<String,dynamic> data={};
+  String period='This week';
   final boardKey=GlobalKey();
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
     try{
-      final r=await ApiClient.instance.getJson('/api/giveaway') as Map;
+      final r=await ApiClient.instance
+        .getJson(giveawayPath(period)) as Map;
       data=Map<String,dynamic>.from(r);
       board=(data['board'] as List?)??[];
     }catch(e){error='$e';}
@@ -145,19 +164,37 @@ class _GiveawayScreenState extends State<GiveawayScreen> {
             Icon(ExpoIcons.emoji_events,color:MsColors.yellow,size:21)]),
           Text('Leaderboard',style:TextStyle(fontSize:13.5,height:1.15)),
         ])),
-        Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
-          decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),
-            border:Border.all(color:MsColors.line)),
-          child:const Row(mainAxisSize:MainAxisSize.min,children:[
-            Icon(ExpoIcons.circle,size:9,color:MsColors.green),SizedBox(width:7),
-            Text('This week',style:TextStyle(fontWeight:FontWeight.w700,fontSize:12.5)),
-            SizedBox(width:3),Icon(ExpoIcons.keyboard_arrow_down,size:16)])),
+        PopupMenuButton<String>(
+          initialValue:period,
+          onSelected:(v){
+            if(v==period) return;
+            setState(()=>period=v);
+            load();
+          },
+          itemBuilder:(_)=>[for(final label in giveawayPeriods)
+            PopupMenuItem(value:label,child:Text(label,
+              style:TextStyle(
+                fontWeight:label==period
+                  ?FontWeight.w900:FontWeight.w600)))],
+          child:Container(
+            padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),
+            decoration:BoxDecoration(borderRadius:BorderRadius.circular(12),
+              border:Border.all(color:MsColors.line)),
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              Icon(ExpoIcons.circle,size:9,
+                color:period=='This week'
+                  ?MsColors.green:MsColors.muted),
+              const SizedBox(width:7),
+              Text(period,style:const TextStyle(
+                fontWeight:FontWeight.w700,fontSize:12.5)),
+              const SizedBox(width:3),
+              const Icon(ExpoIcons.keyboard_arrow_down,size:16)]))),
       ]),
       const SizedBox(height:8),
       if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
-      else if(board.isEmpty) const Padding(padding:EdgeInsets.all(20),
-        child:Text('Giveaway starts at launch. Be active from Day 1!',
-          textAlign:TextAlign.center,style:TextStyle(color:MsColors.muted,fontSize:14)))
+      else if(board.isEmpty) Padding(padding:const EdgeInsets.all(20),
+        child:Text(giveawayEmptyText(period),
+          textAlign:TextAlign.center,style:const TextStyle(color:MsColors.muted,fontSize:14)))
       else MsCard(padding:EdgeInsets.zero,child:Column(children:[
           for(var i=0;i<board.length;i++) Builder(builder:(_){
             final row=Map<String,dynamic>.from(board[i] as Map);

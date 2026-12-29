@@ -9,6 +9,11 @@ final shellTab = ValueNotifier<int>(0);
 /// Zenas 2026-12-27: number of texts there, never a plain dot.
 /// Updated by ChatsScreen on every silent sync / push event.
 final chatsUnread = ValueNotifier<int>(0);
+/// Unread notifications for the bell dot (correction 2).
+/// Opening Notifications marks them read server-wide and
+/// clears this to zero; a notification push raises it again.
+/// No polling ever feeds it.
+final notificationsUnread = ValueNotifier<int>(0);
 /// Sum unread/unreadCount across chat-list rows (dm + groups).
 int msChatsUnreadTotal(Iterable<dynamic> dm, Iterable<dynamic> groups) {
   var total = 0;

@@ -113,11 +113,32 @@ Future<void> forwardPostToFriend(Map<String,dynamic> post,
     'clientId':_newClientId(), 'plainText':plain, 'encrypted':false});
 }
 
+/// Correction 12: share count on the post. Forwarding to a
+/// friend raises it once per student (server keeps the
+/// unique count); locally the card only optimistically
+/// adds one the first time this student forwards, when
+/// that is known from the payload or this session.
+int msPostShareCount(Map post){
+  final v=post['share_count'] ?? post['shares'] ??
+    post['shareCount'] ?? 0;
+  return v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+}
+bool msAlreadyShared(Map post,Set<String> sessionShared)=>
+  post['sharedByMe']==true || post['shared_by_me']==true ||
+  post['myShare']==true || post['shared']==true ||
+  sessionShared.contains('${post['id'] ?? ''}');
+int msShareCountAfterForward(Map post,
+    Set<String> sessionShared)=>
+  msPostShareCount(post) +
+    (msAlreadyShared(post,sessionShared) ? 0 : 1);
+final msSessionSharedPostIds=<String>{};
+
 /// Share sheet used by the Like/Comment/Share row (and the
 /// three-dot Share option): Copy link, or Forward to a friend
 /// inside MiddleSchools as a preview card.
 Future<void> showPostShareSheet(BuildContext context,
-    Map<String,dynamic> post) async {
+    Map<String,dynamic> post,
+    {VoidCallback? onForwarded}) async {
   final postId = '${post['id'] ?? ''}';
   await showModalBottomSheet<void>(context:context, showDragHandle:true,
     builder:(sheet) => SafeArea(child:Column(mainAxisSize:MainAxisSize.min,
@@ -135,13 +156,15 @@ Future<void> showPostShareSheet(BuildContext context,
           subtitle:const Text('Send this post inside MiddleSchools'),
           onTap:() async {
             Navigator.pop(sheet);
-            await _forwardPostPicker(context, post);
+            await _forwardPostPicker(context, post,
+              onForwarded:onForwarded);
           }),
       ])));
 }
 
 Future<void> _forwardPostPicker(BuildContext context,
-    Map<String,dynamic> post) async {
+    Map<String,dynamic> post,
+    {VoidCallback? onForwarded}) async {
   List<dynamic> friends = [];
   try {
     final r = await ApiClient.instance.getJson('/api/friends') as Map;
@@ -187,6 +210,7 @@ Future<void> _forwardPostPicker(BuildContext context,
   if (picked == null || !context.mounted) return;
   try {
     await forwardPostToFriend(post, picked);
+    onForwarded?.call();
     if (context.mounted) {
       snack(context, 'Forwarded to ${picked['name'] ?? 'friend'}');
     }
@@ -290,6 +314,19 @@ class _PostCardState extends State<PostCard> {
   }
   void openComments()=>Navigator.push(context,MaterialPageRoute(
     builder:(_)=>CommentsScreen(postId:id,post:p)));
+  /// Forward raises the visible share count once for this
+  /// student (correction 12); repeat forwards do not.
+  void sharePost(){
+    showPostShareSheet(context,p,onForwarded:(){
+      if(!mounted) return;
+      final next=msShareCountAfterForward(p,msSessionSharedPostIds);
+      msSessionSharedPostIds.add(id);
+      setState((){
+        p['share_count']=next; p['shares']=next;
+        p['sharedByMe']=true;
+      });
+    });
+  }
   Future<void> edit() async {
     final ctl=TextEditingController(text:'${p['text'] ?? ''}');
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
@@ -313,8 +350,7 @@ class _PostCardState extends State<PostCard> {
           builder:(_)=>PromoteScreen(postId:id)));
       }),
       if (own) (ExpoIcons.edit,'Edit',edit),
-      (ExpoIcons.share_outlined,'Share',
-        ()=>showPostShareSheet(context,p)),
+      (ExpoIcons.share_outlined,'Share',() async => sharePost()),
       (saved?ExpoIcons.bookmark:ExpoIcons.bookmark_outline,
         saved?'Saved':'Save',
         ()=>act(save,saved?'Removed from saved':'Saved')),
@@ -463,7 +499,7 @@ class _PostCardState extends State<PostCard> {
     final ink=dark?Colors.white:MsColors.black;
     final likes='${p['like_count'] ?? p['likes'] ?? 0}';
     final comments='${p['comment_count'] ?? p['comments'] ?? 0}';
-    final shares='${p['share_count'] ?? p['shares'] ?? 0}';
+    final shares='${msPostShareCount(p)}';
     final scoped=widget.scope=='school' || widget.scope=='class';
     return Container(decoration:msCardDecoration(c),
       child:Material(color:Colors.transparent,
@@ -541,7 +577,7 @@ class _PostCardState extends State<PostCard> {
                   count:comments,onTap:openComments),
                 const SizedBox(width:12),
                 countAction(icon:shareIcon(ink),count:shares,
-                  onTap:()=>showPostShareSheet(c,p)),
+                  onTap:sharePost),
                 const Spacer(),
                 IconButton(
                   icon:Icon(saved?ExpoIcons.bookmark:ExpoIcons.bookmark_outline,
@@ -564,7 +600,7 @@ class _PostCardState extends State<PostCard> {
                     icon:Icon(ExpoIcons.mode_comment_outlined,size:18,color:ink),
                     label:'Comment',count:comments,onTap:openComments),
                   labelledAction(icon:shareIcon(ink,18),label:'Share',
-                    onTap:()=>showPostShareSheet(c,p)),
+                    count:shares,onTap:sharePost),
                 ]),
               ],
             ])))));
@@ -671,6 +707,56 @@ Future<String?> showCommentReactionPicker(BuildContext context,
             ]))),
     ]))));
 
+/// Correction 13: comment sort dropdown. Most relevant
+/// ranks by likes plus replies, Most recent newest first,
+/// Oldest first posted first. Sorting is instant on the
+/// phone (no extra request per change, quota-safe); the
+/// chosen sort also rides on the comments request.
+const commentSortOptions=['Most relevant','Most recent','Oldest'];
+String commentSortParam(String label)=>switch(label){
+  'Most recent'=>'recent',
+  'Oldest'=>'oldest',
+  _=>'relevant',
+};
+int _commentTime(Map m){
+  final v=m['createdAt'] ?? m['created_at'] ?? m['at'] ?? 0;
+  final n=v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+  return n>0 && n<100000000000 ? n*1000 : n;
+}
+int _commentScore(Map m){
+  int numOf(dynamic v)=>v is num ? v.toInt()
+    : int.tryParse('$v') ?? 0;
+  final likes=numOf(m['likes'] ?? m['like_count'] ??
+    m['reactionCount'] ?? m['reactions_count']);
+  final repliesRaw=m['replies'] ?? m['reply_count'] ??
+    m['replyCount'] ?? m['comments'];
+  final replies=repliesRaw is List
+    ? repliesRaw.length : numOf(repliesRaw);
+  return likes + replies*2;
+}
+List<dynamic> sortComments(List<dynamic> comments,String label){
+  final indexed=[for(var i=0;i<comments.length;i++) (i,comments[i])];
+  int cmp((int,dynamic) a,(int,dynamic) b){
+    final ma=a.$2 is Map ? a.$2 as Map : const {};
+    final mb=b.$2 is Map ? b.$2 as Map : const {};
+    var r=0;
+    switch(label){
+      case 'Most recent':
+        r=_commentTime(mb).compareTo(_commentTime(ma)); break;
+      case 'Oldest':
+        r=_commentTime(ma).compareTo(_commentTime(mb)); break;
+      default:
+        r=_commentScore(mb).compareTo(_commentScore(ma));
+        if(r==0) {
+          r=_commentTime(mb).compareTo(_commentTime(ma));
+        }
+    }
+    return r!=0 ? r : a.$1.compareTo(b.$1);
+  }
+  indexed.sort(cmp);
+  return [for(final e in indexed) e.$2];
+}
+
 class CommentsScreen extends StatefulWidget {
   final String postId; final Map<String,dynamic>? post;
   const CommentsScreen({super.key,required this.postId,this.post});
@@ -678,13 +764,17 @@ class CommentsScreen extends StatefulWidget {
 }
 class _CommentsScreenState extends State<CommentsScreen> {
   List<dynamic> comments=[]; bool loading=true; String? error;
+  String sortLabel='Most relevant';
   final ctl=TextEditingController();
   @override void initState(){super.initState();load();}
   Future<void> load() async {
     setState((){loading=true;error=null;});
     try{
-      final r=await ApiClient.instance.getJson('/api/posts/${widget.postId}/comments');
-      comments=((r as Map)['comments'] as List?)??[];
+      final r=await ApiClient.instance.getJson(
+        '/api/posts/${widget.postId}/comments'
+        '?sort=${commentSortParam(sortLabel)}');
+      comments=sortComments(
+        ((r as Map)['comments'] as List?)??[],sortLabel);
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
@@ -874,9 +964,25 @@ class _CommentsScreenState extends State<CommentsScreen> {
                 style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700,
                   color:MsColors.muted)),
               const Spacer(),
-              const Text('Most recent',style:TextStyle(color:MsColors.muted,
-                fontSize:11.5,fontWeight:FontWeight.w600)),
-              const Icon(ExpoIcons.keyboard_arrow_down,color:MsColors.muted,size:16),
+              PopupMenuButton<String>(
+                initialValue:sortLabel,
+                onSelected:(v)=>setState((){
+                  sortLabel=v;
+                  comments=sortComments(comments,v);
+                }),
+                itemBuilder:(_)=>[for(final label
+                    in commentSortOptions)
+                  PopupMenuItem(value:label,child:Text(label,
+                    style:TextStyle(
+                      fontWeight:label==sortLabel
+                        ?FontWeight.w900:FontWeight.w600)))],
+                child:Row(mainAxisSize:MainAxisSize.min,children:[
+                  Text(sortLabel,style:const TextStyle(
+                    color:MsColors.muted,fontSize:11.5,
+                    fontWeight:FontWeight.w700)),
+                  const Icon(ExpoIcons.keyboard_arrow_down,
+                    color:MsColors.muted,size:16),
+                ])),
             ]),
             const SizedBox(height:10),
             if(comments.isEmpty) const Padding(padding:EdgeInsets.all(14),
@@ -920,12 +1026,31 @@ class _CommentsScreenState extends State<CommentsScreen> {
                             fontWeight:FontWeight.w600)),
                       ]),
                       const SizedBox(height:2),
-                      if(commentStickerId('${m['text'] ?? ''}')!=null)
+                      if(msStickerIdFromValue(
+                            m['sticker'] ?? m['stickerId'])!=null ||
+                          commentStickerId('${m['text'] ?? ''}')!=null)
+                        // Correction 16: animated sticker,
+                        // never raw MS_STICKER text.
                         MsAnimatedSticker(
-                          id:commentStickerId('${m['text'] ?? ''}')!,size:96)
+                          id:(msStickerIdFromValue(
+                                m['sticker'] ?? m['stickerId']) ??
+                              commentStickerId(
+                                '${m['text'] ?? ''}'))!,size:96)
                       else if('${m['text'] ?? ''}'.startsWith('MS_STICKER:'))
-                        Text('${m['text']}'.substring(11),
-                          style:const TextStyle(fontSize:44))
+                        // Legacy emoji sticker, or an unknown
+                        // marker shown as a sticker, not text.
+                        '${m['text']}'.substring(11).trim().length<=2
+                          ? Text('${m['text']}'.substring(11),
+                              style:const TextStyle(fontSize:44))
+                          : const Row(mainAxisSize:MainAxisSize.min,
+                              children:[
+                                Icon(ExpoIcons.emoji_emotions_outlined,
+                                  size:28,color:MsColors.muted),
+                                SizedBox(width:6),
+                                Text('Sticker',style:TextStyle(
+                                  color:MsColors.muted,
+                                  fontWeight:FontWeight.w700)),
+                              ])
                       else
                         SelectableText('${m['text'] ?? ''}',
                           style:const TextStyle(fontSize:13,height:1.35,

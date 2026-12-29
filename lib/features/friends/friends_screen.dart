@@ -7,6 +7,31 @@ import '../notifications/notifications_screen.dart';
 import '../profile/profile_screen.dart';
 import '../menu/menu_screens.dart';
 import '../chats/chats_screen.dart';
+/// Correction 15: one entry per student. The same student
+/// arriving three times (same id, or identical name and
+/// school under different ids) shows once. Display only:
+/// no account or friendship data is deleted.
+List<dynamic> msDedupePeople(List<dynamic> people){
+  String norm(dynamic v)=>'${v ?? ''}'.trim().toLowerCase()
+    .replaceAll(RegExp(r'\s+'),' ');
+  final seenIds=<String>{}; final seenNameSchool=<String>{};
+  final out=<dynamic>[];
+  for(final raw in people){
+    if(raw is! Map){ out.add(raw); continue; }
+    final id=norm(raw['id'] ?? raw['uid'] ?? raw['user_id']);
+    final nameSchool='${norm(raw['name'])}|${norm(raw['school'])}';
+    if(id.isNotEmpty && seenIds.contains(id)) continue;
+    if(norm(raw['name']).isNotEmpty &&
+        seenNameSchool.contains(nameSchool)) continue;
+    if(id.isNotEmpty) seenIds.add(id);
+    if(norm(raw['name']).isNotEmpty) {
+      seenNameSchool.add(nameSchool);
+    }
+    out.add(raw);
+  }
+  return out;
+}
+
 /// Exact Friends inside Profile. Requests Confirm/Remove, never Add Friend.
 /// Suggestions Add Friend / Remove.
 class FriendsScreen extends StatefulWidget {
@@ -23,11 +48,11 @@ class _FriendsScreenState extends State<FriendsScreen> {
     setState((){loading=true;error=null;});
     try{
       final f=await ApiClient.instance.getJson('/api/friends') as Map;
-      incoming=(f['incoming'] as List?)??[];
-      friends=(f['friends'] as List?)??[];
+      incoming=msDedupePeople((f['incoming'] as List?)??[]);
+      friends=msDedupePeople((f['friends'] as List?)??[]);
       try{final d=await ApiClient.instance.getJson('/api/discover') as Map;
-        suggestions=(d['users'] as List?)??(d['students'] as List?)??(d['results'] as List?)??[];
-      }catch(_){suggestions=(f['suggested'] as List?)??[];}
+        suggestions=msDedupePeople((d['users'] as List?)??(d['students'] as List?)??(d['results'] as List?)??[]);
+      }catch(_){suggestions=msDedupePeople((f['suggested'] as List?)??[]);}
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
@@ -143,9 +168,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
       ]),
     ]))));
   @override Widget build(BuildContext c){
-    final req=incoming.where((e)=>!dismissed.contains('${(e as Map)['id']}')).toList();
-    final sug=suggestions.where((e)=>!dismissed.contains('${(e as Map)['id']}') &&
-      '${(e)['friendStatus'] ?? 'none'}'=='none').toList();
+    final req=msDedupePeople(incoming.where((e)=>!dismissed.contains('${(e as Map)['id']}')).toList());
+    final sug=msDedupePeople(suggestions.where((e)=>!dismissed.contains('${(e as Map)['id']}') &&
+      '${(e)['friendStatus'] ?? 'none'}'=='none').toList());
+    final friendList=msDedupePeople(friends);
     return Scaffold(
       bottomNavigationBar:const MsBottomNav(selected:4),
       appBar:AppBar(automaticallyImplyLeading:false,title:const MsLogo(),actions:[
@@ -222,12 +248,12 @@ class _FriendsScreenState extends State<FriendsScreen> {
             if(tab==2) ...[
               Row(children:[const Expanded(child:Text('Your Friends',
                 style:TextStyle(fontSize:16,fontWeight:FontWeight.w900))),
-                Text('${friends.length}',style:const TextStyle(
+                Text('${friendList.length}',style:const TextStyle(
                   color:MsColors.muted,fontWeight:FontWeight.w800))]),
               const SizedBox(height:8),
-              if(friends.isEmpty) const Padding(padding:EdgeInsets.all(10),
+              if(friendList.isEmpty) const Padding(padding:EdgeInsets.all(10),
                 child:Text('No friends yet.',style:TextStyle(color:MsColors.muted))),
-              for(final raw in friends)
+              for(final raw in friendList)
                 person(Map<String,dynamic>.from(raw as Map),
                   request:false,friend:true),
             ],

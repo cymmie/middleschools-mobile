@@ -604,17 +604,74 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 }
 
+/// Correction 9: the invite link uses @username like the
+/// PWA, never the raw account UUID. Username comes from the
+/// profile fields when present, else it is derived from the
+/// name exactly like msProfileUsername; the UUID is only a
+/// last fallback when there is no name at all. A server link
+/// that already carries @username is kept as sent.
+String msInviteLink(Map? user,{String? serverLink}){
+  final link=(serverLink ?? '').trim();
+  if(link.contains('/invite/@')) return link;
+  final u=user ?? const {};
+  var username='';
+  for(final key in const ['username','userName','tag','handle']){
+    final v='${u[key] ?? ''}'.trim().replaceFirst(RegExp(r'^@'),'');
+    if(v.isNotEmpty && v!='null'){ username=v; break; }
+  }
+  if(username.isEmpty){
+    username=msProfileUsername('${u['name'] ?? ''}');
+  }
+  if(username.isNotEmpty) {
+    return '${ApiClient.base}/invite/@$username';
+  }
+  final id='${u['id'] ?? ''}'.trim();
+  return id.isEmpty ? '${ApiClient.base}/invite'
+    : '${ApiClient.base}/invite/$id';
+}
+/// Students who registered through the invite link, from
+/// whichever list key the backend sends. Empty when none.
+List<Map<String,dynamic>> msInvitedUsers(Map r){
+  for(final key in const ['invited','invitedUsers','invites',
+      'referrals','joined','registered']){
+    final v=r[key];
+    if(v is List) {
+      return [for(final e in v)
+        if(e is Map) Map<String,dynamic>.from(e)];
+    }
+  }
+  return const [];
+}
+
 class InviteScreen extends StatefulWidget {
   const InviteScreen({super.key});
   @override State<InviteScreen> createState()=>_InviteScreenState();
 }
 class _InviteScreenState extends State<InviteScreen> {
   String info='Loading your invite link...';
+  List<Map<String,dynamic>> invited=[];
+  int invitedCount=0; bool loaded=false;
   @override void initState(){super.initState();load();}
   Future<void> load() async {
-    try{ final r=await ApiClient.instance.getJson('/api/invite');
-      setState(()=>info='${(r as Map)['link'] ?? r['url'] ?? '${ApiClient.base}/invite/${ApiClient.instance.myId}'}');
-    }catch(_){ setState(()=>info='${ApiClient.base}/invite/${ApiClient.instance.myId}'); }
+    try{ final r=await ApiClient.instance.getJson('/api/invite') as Map;
+      final map=Map<String,dynamic>.from(r);
+      // The backend may also return the inviter profile;
+      // prefer it, then the signed-in user, for @username.
+      final profile=map['user'] is Map
+        ? Map<String,dynamic>.from(map['user'] as Map)
+        : ApiClient.instance.user;
+      setState((){
+        info=msInviteLink(profile,
+          serverLink:'${map['link'] ?? map['url'] ?? ''}');
+        invited=msInvitedUsers(map);
+        invitedCount=(map['invitedCount'] as num?)?.toInt() ??
+          (map['count'] as num?)?.toInt() ?? invited.length;
+        loaded=true;
+      });
+    }catch(_){ setState((){
+      info=msInviteLink(ApiClient.instance.user);
+      loaded=true;
+    }); }
   }
   @override Widget build(BuildContext c)=>Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:4),
@@ -660,6 +717,49 @@ class _InviteScreenState extends State<InviteScreen> {
           onPressed:()=>copyText(c,info),icon:const Icon(ExpoIcons.copy_rounded,size:20),
           label:const Text('Copy invite link',
             style:TextStyle(fontWeight:FontWeight.w900,fontSize:15)))),
+      ])),
+      const SizedBox(height:11),
+      // Correction 9: who actually joined, by name, not a
+      // count alone. Honest empty state when nobody has yet.
+      MsCard(padding:const EdgeInsets.all(13),radius:16,child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[
+          const Expanded(child:Text('Friends who joined',
+            style:TextStyle(fontWeight:FontWeight.w900,fontSize:15))),
+          if(loaded) Text('$invitedCount',
+            style:const TextStyle(color:MsColors.muted,
+              fontWeight:FontWeight.w900)),
+        ]),
+        const SizedBox(height:8),
+        if(!loaded)
+          const Text('Loading...',
+            style:TextStyle(color:MsColors.muted))
+        else if(invited.isEmpty)
+          const Text('No invited friends have joined yet. '
+            'Share your link and they will show here.',
+            style:TextStyle(color:MsColors.muted,height:1.35))
+        else for(final u in invited) Padding(
+          padding:const EdgeInsets.only(bottom:9),
+          child:Row(children:[
+            MsAvatar(name:'${u['name'] ?? 'Student'}',
+              imageUrl:ApiClient.instance.userMedia(u,'avatar'),
+              radius:19),
+            const SizedBox(width:10),
+            Expanded(child:Column(
+              crossAxisAlignment:CrossAxisAlignment.start,children:[
+              VerifiedName(name:'${u['name'] ?? 'Student'}',
+                size:14,badge:hasVerifiedBadge(u),
+                pink:isPinkBadge('${u['name'] ?? ''}')),
+              if('${u['school'] ?? ''}'.isNotEmpty)
+                Text('${u['school']}',
+                  style:const TextStyle(color:MsColors.muted,
+                    fontSize:11.5),
+                  overflow:TextOverflow.ellipsis,maxLines:1,
+                  softWrap:false),
+            ])),
+            const Icon(ExpoIcons.check_circle,
+              color:MsColors.green,size:18),
+          ])),
       ])),
     ])));
 }
@@ -773,8 +873,22 @@ class PremiumScreen extends StatefulWidget {
   const PremiumScreen({super.key});
   @override State<PremiumScreen> createState()=>_PremiumScreenState();
 }
+/// Premium valid-till date, plain day month year.
+String msPremiumDateText(DateTime d){
+  const months=['January','February','March','April','May',
+    'June','July','August','September','October','November',
+    'December'];
+  return '${d.day} ${months[d.month-1]} ${d.year}';
+}
 class _PremiumScreenState extends State<PremiumScreen> {
   bool busy=false; String status='';
+  @override void initState(){super.initState();
+    // One quiet refresh so Subscribed/valid-till is current,
+    // never a stale cached user. No polling.
+    ApiClient.instance.refreshMe().then((_){
+      if(mounted) setState((){});
+    }).catchError((_)=>null);
+  }
   Future<void> buy() async {
     setState(()=>busy=true);
     try{
@@ -817,6 +931,12 @@ class _PremiumScreenState extends State<PremiumScreen> {
     ]));
   @override Widget build(BuildContext c){
     final me=ApiClient.instance.user??{};
+    // Correction 3: a subscribed student sees Subscribed,
+    // Premium active, valid till and days left, with no
+    // pay-again button. Admin/official count as subscribed.
+    final subscribed=msIsPremiumUser(me);
+    final validTill=msPremiumUntil(me);
+    final daysLeft=msPremiumDaysLeft(me);
     return Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:4),
     body:SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(14,6,14,14),children:[
@@ -927,7 +1047,34 @@ class _PremiumScreenState extends State<PremiumScreen> {
         'Personalise your profile with exclusive colours and styles.',
         Image.asset('assets/art/premium-themes.png',width:72,height:30,fit:BoxFit.contain)),
       const SizedBox(height:10),
-      SizedBox(height:46,child:FilledButton(
+      if(subscribed) MsCard(padding:const EdgeInsets.all(14),
+        radius:18,child:Row(children:[
+          Container(width:46,height:46,
+            decoration:const BoxDecoration(color:MsColors.green,
+              shape:BoxShape.circle),
+            child:const Icon(ExpoIcons.check_circle,
+              color:Colors.white,size:26)),
+          const SizedBox(width:12),
+          Expanded(child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Subscribed',
+              style:TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+            const SizedBox(height:2),
+            const Text('Premium active',
+              style:TextStyle(fontWeight:FontWeight.w800,
+                color:MsColors.green)),
+            if(validTill!=null) ...[
+              const SizedBox(height:2),
+              Text('Valid till ${msPremiumDateText(validTill)}'
+                ' - $daysLeft ${daysLeft==1?'day':'days'} left',
+                style:const TextStyle(color:MsColors.muted,
+                  fontWeight:FontWeight.w700,fontSize:12.5)),
+            ],
+          ])),
+          Image.asset('assets/art/premium-crown.png',
+            width:40,height:36,fit:BoxFit.contain),
+        ]))
+      else SizedBox(height:46,child:FilledButton(
         style:FilledButton.styleFrom(backgroundColor:MsColors.black,
           foregroundColor:Colors.white,padding:EdgeInsets.zero,
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(30))),
@@ -938,15 +1085,20 @@ class _PremiumScreenState extends State<PremiumScreen> {
               Image.asset('assets/art/premium-crown.png',
                 width:26,height:23,fit:BoxFit.contain),
               SizedBox(width:8),
-              Text('Get Premium',style:TextStyle(color:MsColors.yellow,
-                fontSize:16.5,fontWeight:FontWeight.w900)),
-              Text(' - \u20a61,000 / 30 days',
-                style:TextStyle(fontSize:16.5,fontWeight:FontWeight.w900)),
+              Flexible(child:FittedBox(fit:BoxFit.scaleDown,
+                child:Row(mainAxisSize:MainAxisSize.min,children:[
+                  Text('Subscribe - Get Verified',
+                    style:TextStyle(color:MsColors.yellow,
+                      fontSize:16.5,fontWeight:FontWeight.w900)),
+                  Text(' - \u20a61,000 / 30 days',
+                    style:TextStyle(fontSize:16.5,
+                      fontWeight:FontWeight.w900)),
+                ]))),
             ]))),
       const SizedBox(height:8),
       // Approved lock line, with the real Check payment action kept
       // as a compact pill on the same row so CTA stays on screen.
-      Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+      if(!subscribed) Row(mainAxisAlignment:MainAxisAlignment.center,children:[
         const Icon(ExpoIcons.lock_outline,size:15,color:MsColors.muted),
         const SizedBox(width:5),
         const Flexible(child:FittedBox(fit:BoxFit.scaleDown,

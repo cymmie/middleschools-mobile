@@ -32,11 +32,29 @@ String stickerUrl(String id)=>'${ApiClient.base}/stickers/$id.webp';
 /// MS_STICKER:<real sticker id>. A legacy emoji character after
 /// the prefix is not a sticker id and stays plain text.
 String commentStickerText(String id)=>'MS_STICKER:$id';
+/// Correction 16: every sticker spelling renders the
+/// animated sticker, never raw MS_STICKER text. Accepts
+/// MS_STICKER:<id>, a bare id, <id>.webp, /stickers/<id>.webp
+/// and the full sticker URL, in any case. A legacy emoji
+/// character after the prefix is not a sticker id and
+/// stays plain text.
+String? msStickerIdFromValue(dynamic value){
+  var v='${value ?? ''}'.trim();
+  if(v.isEmpty || v=='null') return null;
+  if(v.startsWith('MS_STICKER:')) v=v.substring(11).trim();
+  // Full URL or path: keep the last segment only.
+  v=v.split('?').first.split('#').first;
+  if(v.contains('/')) v=v.split('/').last;
+  v=v.toLowerCase();
+  if(v.endsWith('.webp')) v=v.substring(0,v.length-5);
+  if(v.endsWith('.gif')) v=v.substring(0,v.length-4);
+  if(v.endsWith('.png')) v=v.substring(0,v.length-4);
+  return isStickerId(v)?v:null;
+}
 String? commentStickerId(String text){
   final t=text.trim();
   if(!t.startsWith('MS_STICKER:')) return null;
-  final id=t.substring(11).trim();
-  return isStickerId(id)?id:null;
+  return msStickerIdFromValue(t);
 }
 
 /// Animated sticker image. Premium stickers always

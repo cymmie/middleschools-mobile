@@ -55,7 +55,7 @@ List<dynamic> mergeFeedOrder(List<dynamic> visible,
     if (anchor >= 0) { merged.insert(anchor, e); }
     else { merged.add(e); }
   }
-  return merged;
+  return msDedupePosts(merged);
 }
 
 /// Delta merge: new posts front (after pinned), compact updates
@@ -82,7 +82,39 @@ List<dynamic> mergeDeltaFeed(List<dynamic> visible, Map delta) {
     if (!byId.containsKey('${(e as Map)['id']}')) e];
   final pinned = out.where((e) => e['pinned'] == true).toList();
   final rest = out.where((e) => e['pinned'] != true).toList();
-  return [...pinned, ...fresh, ...rest];
+  return msDedupePosts([...pinned, ...fresh, ...rest]);
+}
+
+/// Correction 6: one card per post id, first server
+/// occurrence wins. Duplicate rows (algorithm draw, cache
+/// plus delta) shared one ValueKey and made the list jump
+/// and loop around post 3 instead of scrolling to the top.
+List<dynamic> msDedupePosts(List<dynamic> posts){
+  final seen=<String>{}; final out=<dynamic>[];
+  for(final e in posts){
+    if(e is! Map){ out.add(e); continue; }
+    final id='${e['id'] ?? ''}';
+    if(id.isNotEmpty && !seen.add(id)) continue;
+    out.add(e);
+  }
+  return out;
+}
+/// Correction 6/7: a silent sync must never reshuffle or
+/// prepend while the student is scrolled down reading.
+/// The new server order is held and applied when they
+/// return to the top (or pull-refresh, which is explicit).
+bool msShouldDeferFeedUpdate({required bool silent,
+    required double scrollOffset})=>
+  silent && scrollOffset>120;
+/// While deferred, visible cards still get fresh counts
+/// in place: same ids, same order, same scroll position.
+List<dynamic> msRefreshVisibleFeedData(List<dynamic> visible,
+    List<dynamic> incoming){
+  final fresh={for(final e in incoming)
+    if(e is Map) '${e['id'] ?? ''}':e};
+  return [for(final e in visible)
+    if(e is Map && fresh.containsKey('${e['id'] ?? ''}'))
+      fresh['${e['id'] ?? ''}'] else e];
 }
 
 /// Promote + Advertisement slot after the 2nd post and then every
@@ -134,6 +166,10 @@ class _FeedScreenState extends State<FeedScreen> {
     (DateTime.now().weekday-1).clamp(0,4)];
   StreamSubscription<Map<String,dynamic>>? _pushSub;
   bool _stale=false;
+  final _scroll=ScrollController();
+  // Server order held while reading below the top
+  // (corrections 6/7); applied on return to the top.
+  List<dynamic>? _pendingPosts;
   int get _tabIndex=>widget.scope=='school'?1:widget.scope=='class'?2:0;
   @override void initState(){super.initState();load();
     // Correction 7 realtime: Firebase push syncs the visible
@@ -153,7 +189,16 @@ class _FeedScreenState extends State<FeedScreen> {
       if(shellTab.value!=_tabIndex){ _stale=true; return; }
       load(silent:true);
     });
-    shellTab.addListener(_onShellTab);}
+    shellTab.addListener(_onShellTab);
+    _scroll.addListener(_onFeedScroll);}
+  void _onFeedScroll(){
+    if(!_scroll.hasClients) return;
+    final pending=_pendingPosts;
+    if(pending!=null && _scroll.offset<=60){
+      _pendingPosts=null;
+      if(mounted) setState(()=>posts=pending);
+    }
+  }
   void _onShellTab(){
     if(shellTab.value==_tabIndex && _stale){
       _stale=false; load(silent:true);
@@ -161,6 +206,8 @@ class _FeedScreenState extends State<FeedScreen> {
   }
   @override void dispose(){
     shellTab.removeListener(_onShellTab);
+    _scroll.removeListener(_onFeedScroll);
+    _scroll.dispose();
     _pushSub?.cancel();super.dispose();}
   Future<void> load({bool silent=false}) async {
     if(!silent && posts.isEmpty) setState((){loading=true;error=null;});
@@ -168,7 +215,7 @@ class _FeedScreenState extends State<FeedScreen> {
       if(posts.isEmpty){
         final cached=await LocalCache.get('feed_${widget.scope}');
         if(cached is List && cached.isNotEmpty){
-          posts=cached; if(mounted) setState(()=>loading=false);
+          posts=msDedupePosts(cached); if(mounted) setState(()=>loading=false);
         }
       }
       // Strict refresh rule: every explicit pull-to-refresh sends
@@ -183,18 +230,35 @@ class _FeedScreenState extends State<FeedScreen> {
         ? '/api/posts?scope=${widget.scope}&since=$since&known=${Uri.encodeQueryComponent(posts.map((e)=>'${(e as Map)['id']}').join(','))}'
         : '/api/posts?scope=${widget.scope}${widget.scope=='home' ? '&refresh=${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}x${++_refreshCount}' : ''}';
       final r=await ApiClient.instance.getJson(path) as Map;
+      List<dynamic> nextPosts;
       if(useDelta && r['delta']==true){
-        posts=mergeDeltaFeed(posts,Map<String,dynamic>.from(r));
+        nextPosts=mergeDeltaFeed(posts,Map<String,dynamic>.from(r));
       } else {
-        final incoming=(r['posts'] as List?) ?? [];
+        final incoming=msDedupePosts((r['posts'] as List?) ?? []);
         final incomingEpoch=(r['feedEpoch'] as num?)?.toInt();
-        posts=shouldAdoptFeedOrder(silent:silent,
+        // Server order is adopted as sent: Home is the
+        // algorithm/FYP/latest mix, School/Class latest at
+        // the top. The phone never re-sorts either scope.
+        nextPosts=shouldAdoptFeedOrder(silent:silent,
               hasPosts:posts.isNotEmpty,visibleEpoch:_feedEpoch,
               incomingEpoch:incomingEpoch)
           ? incoming : mergeFeedOrder(posts,incoming);
         if(incomingEpoch!=null) _feedEpoch=incomingEpoch;
       }
-      await LocalCache.put('feed_${widget.scope}',posts);
+      nextPosts=msDedupePosts(nextPosts);
+      final offset=_scroll.hasClients ? _scroll.offset : 0.0;
+      if(msShouldDeferFeedUpdate(silent:silent,
+          scrollOffset:offset) && posts.isNotEmpty){
+        // Reading below the top: hold the new order, refresh
+        // visible counts in place, scroll stays exactly put
+        // and post 1 stays reachable (corrections 6/7).
+        _pendingPosts=nextPosts;
+        posts=msRefreshVisibleFeedData(posts,nextPosts);
+      } else {
+        _pendingPosts=null;
+        posts=nextPosts;
+      }
+      await LocalCache.put('feed_${widget.scope}',nextPosts);
       // Promote rotation: fetch once (again only on an explicit
       // non-silent reload), never on silent sync.
       if(!_promotedTried || !silent){
@@ -219,6 +283,14 @@ class _FeedScreenState extends State<FeedScreen> {
       }
     } catch(e){ if(posts.isEmpty) error='$e'; }
     if(mounted) setState(()=>loading=false);
+    // Explicit pull-refresh adopts the rotated/latest
+    // sequence at the top, so the student sees it from
+    // post 1. Silent sync never moves the scroll.
+    if(!silent && _scroll.hasClients && _scroll.offset>0){
+      _scroll.animateTo(0,
+        duration:const Duration(milliseconds:300),
+        curve:Curves.easeOut);
+    }
   }
 
   Future<void> openCreate({String? type,String text=''}) async {
@@ -1020,7 +1092,8 @@ class _FeedScreenState extends State<FeedScreen> {
       // Pull-to-refresh is explicit: adopt the server sequence
       // (current epoch draw), never merge over the old order.
       RefreshIndicator(onRefresh:()=>load(),color:MsColors.black,
-      child:ListView(padding:const EdgeInsets.fromLTRB(12,6,12,96),children:[
+      child:ListView(controller:_scroll,
+        padding:const EdgeInsets.fromLTRB(12,6,12,96),children:[
         if(widget.scope=='school') ...[
           schoolHeader(me),const SizedBox(height:12),scopedComposer(me),
           const SizedBox(height:12)],

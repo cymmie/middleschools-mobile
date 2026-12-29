@@ -248,8 +248,9 @@ class ChatPayload {
 ChatPayload parseChatPayload(String plain){
   if(plain.startsWith('MS_STICKER:')){
     final v=plain.substring(11).trim();
-    return isStickerId(v)
-      ? ChatPayload(kind:'sticker',stickerId:v,raw:plain)
+    final id=msStickerIdFromValue(v);
+    return id!=null
+      ? ChatPayload(kind:'sticker',stickerId:id,raw:plain)
       : ChatPayload(kind:'legacy-sticker',text:v,raw:plain);
   }
   if(plain.startsWith('MS_MEDIA:')){
@@ -293,8 +294,14 @@ ChatPayload parseChatPayload(String plain){
       switch(m['kind']){
         case 'text': return make('text');
         case 'sticker':
-          return isStickerId('${m['sticker'] ?? ''}')
-            ? make('sticker')
+          final sid=msStickerIdFromValue(
+            m['sticker'] ?? m['stickerId']);
+          return sid!=null
+            ? ChatPayload(kind:'sticker',stickerId:sid,raw:plain,
+                replyName:'${reply['name'] ?? ''}',
+                replyText:'${reply['text'] ?? ''}',
+                forwarded:m['forwarded'] is num
+                  ? (m['forwarded'] as num).toInt() : 0)
             : ChatPayload(kind:'text',text:'Sticker',raw:plain);
         case 'image': case 'video': case 'file': return make('${m['kind']}');
         case 'audio': case 'voice': return make('audio');
@@ -1436,36 +1443,99 @@ class _VoiceBubbleState extends State<VoiceBubble> {
   }
 }
 
-/// Correction 11 scroll keeper: a chat opens on the latest
-/// message instantly, silent sync never moves a student who
-/// scrolled up to read history, and a new message only pulls
-/// the view down when the student is already near the bottom
-/// (or just sent it). ListView children are all built, so the
-/// max extent is exact and the jump needs no spinner or hang.
+/// Correction 4 scroll keeper: a conversation opens on
+/// the latest message at the bottom automatically, never
+/// in the middle. A ListView max extent is only an
+/// estimate until bubbles build and decrypt/media heights
+/// settle, so one jump landed mid-history; the pin now
+/// re-jumps over the next frames until the extent is
+/// stable, as long as the student has not scrolled up.
+/// Silent sync never moves a student reading history, and
+/// Feature 1 shows the jump-to-latest button while away.
 class ChatScroll {
   final ScrollController controller=ScrollController();
   bool _away=false; bool _opened=false;
+  int _pinGeneration=0;
+  final _pinTimers=<Timer>[];
+  /// True while scrolled up away from the latest message:
+  /// drives the Feature 1 jump-to-latest button.
+  final showJump=ValueNotifier<bool>(false);
   ChatScroll(){ controller.addListener(_track); }
   bool get opened=>_opened;
   bool get following=>!_away;
-  bool get nearBottom{
-    if(!controller.hasClients) return true;
+  static const awayThreshold=220.0;
+  double get distanceFromBottom{
+    if(!controller.hasClients) return 0;
     final p=controller.position;
-    return p.maxScrollExtent-p.pixels<220;
+    return p.maxScrollExtent-p.pixels;
   }
+  bool get nearBottom=>distanceFromBottom<awayThreshold;
   void _track(){
     if(!controller.hasClients) return;
-    final p=controller.position;
-    _away=p.maxScrollExtent-p.pixels>220;
+    _away=distanceFromBottom>awayThreshold;
+    final show=_opened && _away;
+    if(showJump.value!=show) showJump.value=show;
   }
+  void _jumpOnce(){
+    if(!controller.hasClients) return;
+    _opened=true; _away=false;
+    if(showJump.value) showJump.value=false;
+    controller.jumpTo(controller.position.maxScrollExtent);
+  }
+  /// Land exactly on the latest message and stay pinned
+  /// while estimated heights settle. Any scroll-up by the
+  /// student cancels the pin at once.
   void jumpToBottom(){
-    void go(){
-      if(!controller.hasClients) return;
-      _opened=true; _away=false;
-      controller.jumpTo(controller.position.maxScrollExtent);
+    for(final t in _pinTimers) t.cancel();
+    _pinTimers.clear();
+    final generation=++_pinGeneration;
+    _jumpOnce();
+    var stableFrames=0;
+    var lastExtent=-1.0;
+    void pin(){
+      if(generation!=_pinGeneration || _away) return;
+      if(!controller.hasClients){
+        WidgetsBinding.instance.addPostFrameCallback((_)=>pin());
+        return;
+      }
+      final extent=controller.position.maxScrollExtent;
+      if(distanceFromBottom>1) _jumpOnce();
+      if(extent==lastExtent && distanceFromBottom<=1){
+        stableFrames++;
+      } else {
+        stableFrames=0;
+      }
+      lastExtent=controller.position.maxScrollExtent;
+      if(stableFrames<3){
+        WidgetsBinding.instance.addPostFrameCallback((_)=>pin());
+      }
     }
-    go();
-    WidgetsBinding.instance.addPostFrameCallback((_)=>go());
+    WidgetsBinding.instance.addPostFrameCallback((_)=>pin());
+    // Late height growth: decrypt chunks and media posters
+    // can settle after the frame pin; re-pin while still
+    // following, never after a scroll-up.
+    for(final ms in const [120,350,700]){
+      _pinTimers.add(Timer(Duration(milliseconds:ms),(){
+        if(generation==_pinGeneration && !_away &&
+            distanceFromBottom>1){
+          jumpToBottom();
+        }
+      }));
+    }
+  }
+  /// Feature 1: tap animates down to the latest message.
+  Future<void> animateToBottom() async {
+    if(!controller.hasClients){ jumpToBottom(); return; }
+    _pinGeneration++;
+    _away=false;
+    if(showJump.value) showJump.value=false;
+    try{
+      await controller.animateTo(
+        controller.position.maxScrollExtent,
+        duration:const Duration(milliseconds:350),
+        curve:Curves.easeOut);
+    }catch(_){}
+    jumpToBottom();
   }
   /// After messages change: first paint always lands at the
   /// bottom; later growth follows only when near the bottom.
@@ -1477,9 +1547,59 @@ class ChatScroll {
   /// the latest message unless the student scrolled up.
   void keepAtBottomIfFollowing(){ if(following) jumpToBottom(); }
   void dispose(){
+    _pinGeneration++;
+    for(final t in _pinTimers) t.cancel();
+    _pinTimers.clear();
     controller.removeListener(_track);
     controller.dispose();
+    showJump.dispose();
   }
+}
+
+/// Feature 1 jump-to-latest: premium vector down-arrow in
+/// a black circle with a yellow ring, shown only while
+/// scrolled up reading older messages, hidden at the
+/// bottom. Drawn as vector paths (SVG-style), no emoji.
+class JumpToLatestButton extends StatelessWidget {
+  final ChatScroll scroll;
+  const JumpToLatestButton({super.key,required this.scroll});
+  @override Widget build(BuildContext c)=>
+    ValueListenableBuilder<bool>(
+      valueListenable:scroll.showJump,
+      builder:(_,show,__)=>AnimatedOpacity(
+        opacity:show?1:0,
+        duration:const Duration(milliseconds:180),
+        child:IgnorePointer(ignoring:!show,
+          child:Semantics(button:true,
+            label:'Jump to latest message',
+            child:Material(color:MsColors.black,
+              shape:const CircleBorder(
+                side:BorderSide(color:MsColors.yellow,width:2)),
+              elevation:7,
+              shadowColor:const Color(0x66000000),
+              child:InkWell(customBorder:const CircleBorder(),
+                onTap:scroll.animateToBottom,
+                child:SizedBox(width:46,height:46,
+                  child:CustomPaint(
+                    painter:_JumpArrowPainter()))))))));
+}
+class _JumpArrowPainter extends CustomPainter {
+  @override void paint(Canvas canvas,Size size){
+    final p=Paint()..color=MsColors.yellow
+      ..style=PaintingStyle.stroke..strokeWidth=3
+      ..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
+    final cx=size.width/2;
+    // Double chevron down, premium arrow mark.
+    canvas.drawPath(Path()
+      ..moveTo(cx-9,size.height*0.30)
+      ..lineTo(cx,size.height*0.48)
+      ..lineTo(cx+9,size.height*0.30),p);
+    canvas.drawPath(Path()
+      ..moveTo(cx-9,size.height*0.52)
+      ..lineTo(cx,size.height*0.70)
+      ..lineTo(cx+9,size.height*0.52),p);
+  }
+  @override bool shouldRepaint(covariant CustomPainter old)=>false;
 }
 
 /// Server tombstone row (delete for everyone): plain is null
@@ -1654,22 +1774,55 @@ void showMessageActions(BuildContext c,{
   ]);
 }
 
-/// Delete choices. Delete for everyone is only offered on the
-/// student's own messages, like WhatsApp.
+/// Correction 10: Delete for everyone only within 2 days
+/// of sending; after that only Delete for me is offered.
+const deleteForEveryoneWindow=Duration(days:2);
+int messageTimeMs(Map m){
+  final v=m['createdAt'] ?? m['created_at'] ?? m['at'] ?? 0;
+  final n=v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+  return n>0 && n<100000000000 ? n*1000 : n;
+}
+bool canDeleteForEveryone(Map m,{DateTime? now}){
+  if(m['fromMe']!=true) return false;
+  final t=messageTimeMs(m);
+  if(t<=0) return false;
+  final age=(now ?? DateTime.now())
+    .difference(DateTime.fromMillisecondsSinceEpoch(t));
+  return !age.isNegative && age<=deleteForEveryoneWindow;
+}
+/// Toast for a server refusal of Delete for everyone, for
+/// example when the 2-day window closed on the server.
+String deleteMessageErrorText(Object e,{required String scope}){
+  final msg='$e';
+  if(scope=='everyone' &&
+      RegExp(r'2 days|48|window|too old|expired|everyone',
+        caseSensitive:false).hasMatch(msg)){
+    return 'Delete for everyone is only available within '
+      '2 days. You can still Delete for me.';
+  }
+  return msg;
+}
+
+/// Delete choices. Delete for everyone is only offered on
+/// the student's own messages inside the 2-day window.
 Future<String?> showDeleteMessageDialog(BuildContext c,
-    {required bool own})=>showDialog<String>(context:c,
+    {required bool own,bool canEveryone=true})=>showDialog<String>(context:c,
   builder:(d)=>AlertDialog(
     title:const Text('Delete message?'),
-    content:Text(own
+    content:Text(own&&canEveryone
       ? 'Delete for me hides it on your phone only. '
         'Delete for everyone removes it for both sides.'
-      : 'This hides the message on your phone only.'),
+      : own
+        ? 'Delete for everyone is only available within '
+          '2 days. Delete for me hides it on your phone only.'
+        : 'This hides the message on your phone only.'),
     actions:[
       TextButton(onPressed:()=>Navigator.pop(d),
         child:const Text('Cancel')),
       TextButton(onPressed:()=>Navigator.pop(d,'me'),
         child:const Text('Delete for me')),
-      if(own) TextButton(onPressed:()=>Navigator.pop(d,'everyone'),
+      if(own&&canEveryone) TextButton(
+        onPressed:()=>Navigator.pop(d,'everyone'),
         child:const Text('Delete for everyone')),
     ]));
 
@@ -1878,6 +2031,39 @@ Future<int> forwardPayloadToFriends(ChatPayload p,
   return sent;
 }
 
+/// Correction 11: long-press chat list menu, exactly Pin
+/// chat, Mute chat, Delete chat, Block/Unblock, Report.
+/// Nothing else is in the menu. Groups get Pin,
+/// Mute and Delete; Block/Report are for a student. The
+/// Assistant row has no long-press menu at all.
+List<String> chatListMenuLabels({required bool group,
+    required bool pinned,required bool muted,
+    required bool blocked})=>[
+  pinned?'Unpin chat':'Pin chat',
+  muted?'Unmute chat':'Mute chat',
+  'Delete chat',
+  if(!group) blocked?'Unblock':'Block',
+  if(!group) 'Report',
+];
+bool chatRowFlag(Map m,List<String> keys)=>
+  keys.any((k)=>m[k]==true||m[k]==1||'${m[k]}'=='true');
+bool chatIsPinned(Map m)=>chatRowFlag(m,['pinned','isPinned','pin']);
+bool chatIsMuted(Map m)=>chatRowFlag(m,['muted','isMuted','mute']);
+bool chatIsBlocked(Map m)=>
+  chatRowFlag(m,['blockedByMe','blocked','isBlocked']);
+/// Pinned chats first, server order kept inside each part.
+List<dynamic> sortChatsPinnedFirst(List<dynamic> rows){
+  final pinned=<dynamic>[]; final rest=<dynamic>[];
+  for(final r in rows){
+    if(r is Map && chatIsPinned(Map<String,dynamic>.from(r))){
+      pinned.add(r);
+    } else {
+      rest.add(r);
+    }
+  }
+  return [...pinned,...rest];
+}
+
 class ChatsScreen extends StatefulWidget {
   const ChatsScreen({super.key});
   @override State<ChatsScreen> createState()=>_ChatsScreenState();
@@ -1943,6 +2129,156 @@ class _ChatsScreenState extends State<ChatsScreen>
     if(d.year==y.year&&d.month==y.month&&d.day==y.day) return 'Yesterday';
     return ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][d.weekday-1];
   }
+  Future<bool> _confirm(String title,String body,
+      String action) async =>
+    await showDialog<bool>(context:context,
+      builder:(d)=>AlertDialog(title:Text(title),
+        content:Text(body),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(d,false),
+            child:const Text('Cancel')),
+          FilledButton(onPressed:()=>Navigator.pop(d,true),
+            child:Text(action)),
+        ]))==true;
+  void _setRowFlag(Map<String,dynamic> m,bool group,
+      String key,bool value){
+    final list=group?groups:dm;
+    for(final raw in list){
+      if(raw is Map && '${raw['id']}'=='${m['id']}'){
+        raw[key]=value;
+      }
+    }
+    m[key]=value;
+  }
+  Future<void> _togglePin(Map<String,dynamic> m,bool group) async {
+    final next=!chatIsPinned(m);
+    setState(()=>_setRowFlag(m,group,'pinned',next));
+    try{
+      await ApiClient.instance.postJson('/api/chats/pin',
+        group?{'groupId':'${m['id']}','pinned':next}
+             :{'userId':'${m['id']}','pinned':next});
+      if(mounted) {
+        snack(context,next?'Chat pinned':'Chat unpinned');
+      }
+    }catch(e){
+      if(mounted){
+        setState(()=>_setRowFlag(m,group,'pinned',!next));
+        snack(context,'$e');
+      }
+    }
+  }
+  Future<void> _toggleMute(Map<String,dynamic> m,bool group) async {
+    final next=!chatIsMuted(m);
+    setState(()=>_setRowFlag(m,group,'muted',next));
+    try{
+      await ApiClient.instance.postJson('/api/chats/mute',
+        group?{'groupId':'${m['id']}','muted':next}
+             :{'userId':'${m['id']}','muted':next});
+      if(mounted) {
+        snack(context,next?'Chat muted':'Chat unmuted');
+      }
+    }catch(e){
+      if(mounted){
+        setState(()=>_setRowFlag(m,group,'muted',!next));
+        snack(context,'$e');
+      }
+    }
+  }
+  Future<void> _deleteChat(Map<String,dynamic> m,bool group) async {
+    if(!await _confirm('Delete chat?',
+        'This deletes the chat from your chat list. '
+        'The other side keeps their copy.','Delete chat') ||
+        !mounted) return;
+    final list=group?groups:dm;
+    final removed=[for(final raw in list)
+      if(raw is Map && '${raw['id']}'=='${m['id']}') raw];
+    setState(()=>list.removeWhere(
+      (raw)=>raw is Map && '${raw['id']}'=='${m['id']}'));
+    _publishUnread();
+    try{
+      await ApiClient.instance.postJson('/api/chats/delete',
+        group?{'groupId':'${m['id']}'}:{'userId':'${m['id']}'});
+      if(mounted) snack(context,'Chat deleted');
+    }catch(e){
+      if(mounted){
+        setState(()=>list.addAll(removed));
+        _publishUnread();
+        snack(context,'$e');
+      }
+    }
+  }
+  Future<void> _toggleBlock(Map<String,dynamic> m) async {
+    final blocked=chatIsBlocked(m);
+    if(!blocked && !await _confirm('Block ${m['name']}?',
+        'They will not be able to message or call you. '
+        'You can unblock them later.','Block')) return;
+    if(!mounted) return;
+    setState(()=>_setRowFlag(m,false,'blockedByMe',!blocked));
+    try{
+      if(blocked){
+        await ApiClient.instance.deleteJson('/api/block/${m['id']}');
+      } else {
+        await ApiClient.instance.postJson('/api/block/${m['id']}');
+      }
+      if(mounted) {
+        snack(context,blocked?'Unblocked':'Blocked');
+      }
+    }catch(e){
+      if(mounted){
+        setState(()=>_setRowFlag(m,false,'blockedByMe',blocked));
+        snack(context,'$e');
+      }
+    }
+  }
+  Future<void> _reportChat(Map<String,dynamic> m) async {
+    final choice=await showDialog<String>(context:context,
+      builder:(d)=>AlertDialog(
+        title:Text('Report ${m['name']}?'),
+        content:const Text('Admins will review this student '
+          'against the community guidelines.'),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(d),
+            child:const Text('Cancel')),
+          TextButton(onPressed:()=>Navigator.pop(d,'report'),
+            child:const Text('Report only')),
+          FilledButton(
+            onPressed:()=>Navigator.pop(d,'report-block'),
+            child:const Text('Report + Block')),
+        ]));
+    if(choice==null||!mounted) return;
+    try{
+      await ApiClient.instance.postJson('/api/chats/report',
+        {'userId':'${m['id']}','reason':'Reported from mobile app',
+         'block':choice=='report-block'});
+      if(choice=='report-block'){
+        if(mounted) {
+          setState(()=>_setRowFlag(m,false,'blockedByMe',true));
+        }
+      }
+      if(mounted) snack(context,choice=='report-block'
+        ? 'Reported and blocked. Thank you.'
+        : 'Reported. Thank you.');
+    }catch(e){ if(mounted) snack(context,'$e'); }
+  }
+  void _chatMenu(Map<String,dynamic> m,{required bool group}){
+    showActionSheet(context,[
+      (ExpoIcons.push_pin,
+        chatIsPinned(m)?'Unpin chat':'Pin chat',
+        ()=>_togglePin(m,group)),
+      (chatIsMuted(m)
+          ? ExpoIcons.volume_up_rounded
+          : ExpoIcons.volume_mute,
+        chatIsMuted(m)?'Unmute chat':'Mute chat',
+        ()=>_toggleMute(m,group)),
+      (ExpoIcons.delete_outline,'Delete chat',
+        ()=>_deleteChat(m,group)),
+      if(!group) (ExpoIcons.block,
+        chatIsBlocked(m)?'Unblock':'Block',
+        ()=>_toggleBlock(m)),
+      if(!group) (ExpoIcons.flag_outlined,'Report',
+        ()=>_reportChat(m)),
+    ]);
+  }
   Widget chatRow(Map<String,dynamic> m,{required bool group})=>InkWell(
     onTap:() async {
       await Navigator.push(context,MaterialPageRoute(builder:(_)=>group
@@ -1953,18 +2289,7 @@ class _ChatsScreenState extends State<ChatsScreen>
           verified:hasVerifiedBadge(m),pinkBadge:isPinkBadge('${m['name']}'))));
       if(mounted) load(silent:true);
     },
-    onLongPress:group?null:()=>showActionSheet(context,[
-      (ExpoIcons.copy,'Copy name',()=>copyText(context,'${m['name']}')),
-      (ExpoIcons.block,'Block',() async {
-        try{await ApiClient.instance.postJson('/api/block/${m['id']}');
-          if(context.mounted) snack(context,'Blocked'); load();
-        }catch(e){if(context.mounted) snack(context,'$e');}}),
-      (ExpoIcons.flag_outlined,'Report',() async {
-        try{await ApiClient.instance.postJson('/api/report-user/${m['id']}',
-          {'reason':'Reported from mobile app'});
-          if(context.mounted) snack(context,'Reported. Thank you.');
-        }catch(e){if(context.mounted) snack(context,'$e');}}),
-    ]),
+    onLongPress:()=>_chatMenu(m,group:group),
     child:Builder(builder:(rowContext){
       final unread=((m['unread'] ?? m['unreadCount'] ?? 0) as num).toInt();
       final previewRaw='${m['lastMessage'] ?? m['preview'] ?? m['lastText'] ?? m['plain'] ?? m['plainText'] ?? (group?'${m['memberCount'] ?? ''} members':'${m['school'] ?? ''}')}';
@@ -1983,8 +2308,18 @@ class _ChatsScreenState extends State<ChatsScreen>
           radius:24,online:!group && m['online']==true),
         const SizedBox(width:11),
         Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          VerifiedName(name:'${m['name']}',size:15,
-            badge:hasVerifiedBadge(m),pink:isPinkBadge('${m['name']}')),
+          Row(children:[
+            Flexible(child:VerifiedName(name:'${m['name']}',size:15,
+              badge:hasVerifiedBadge(m),pink:isPinkBadge('${m['name']}'))),
+            if(chatIsPinned(m)) const Padding(
+              padding:EdgeInsets.only(left:6),
+              child:Icon(ExpoIcons.push_pin,size:13,
+                color:MsColors.black)),
+            if(chatIsMuted(m)) const Padding(
+              padding:EdgeInsets.only(left:5),
+              child:Icon(ExpoIcons.volume_mute,size:14,
+                color:MsColors.muted)),
+          ]),
           const SizedBox(height:2),
           Text(preview,
             style:TextStyle(fontSize:12.5,height:1.3,
@@ -2102,11 +2437,11 @@ class _ChatsScreenState extends State<ChatsScreen>
                 textAlign:TextAlign.center,
                 style:const TextStyle(color:MsColors.muted,height:1.35,fontSize:12.5)),
             ]))),
-        ...rows(dm.where(match),false),
+        ...rows(sortChatsPinnedFirst(dm.where(match).toList()),false),
         if(groups.where(match).isNotEmpty) ...[
           const Padding(padding:EdgeInsets.fromLTRB(2,14,0,2),
             child:Text('Groups',style:TextStyle(fontSize:15.5,fontWeight:FontWeight.w900,letterSpacing:-0.2))),
-          ...rows(groups.where(match),true),
+          ...rows(sortChatsPinnedFirst(groups.where(match).toList()),true),
         ],
       ])));
   }
@@ -2409,7 +2744,8 @@ class _DmScreenState extends State<DmScreen> {
       return;
     }
     final scope=await showDeleteMessageDialog(context,
-      own:m['fromMe']==true);
+      own:m['fromMe']==true,
+      canEveryone:canDeleteForEveryone(m));
     if(scope==null||!mounted) return;
     setState((){
       if(scope=='me'){
@@ -2424,7 +2760,10 @@ class _DmScreenState extends State<DmScreen> {
       await ApiClient.instance.postJson('/api/messages/delete',
         {'messageId':'${m['id']}','scope':scope});
     }catch(e){
-      if(mounted){ snack(context,'$e'); await load(silent:true); }
+      if(mounted){
+        snack(context,deleteMessageErrorText(e,scope:scope));
+        await load(silent:true);
+      }
     }
   }
   Future<List<int>?> decryptMedia(Map<String,dynamic> m,ChatPayload p) async {
@@ -2538,7 +2877,8 @@ class _DmScreenState extends State<DmScreen> {
               :'Messages will appear here when connection returns.',
               textAlign:TextAlign.center,
               style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))))
-        : RefreshIndicator(onRefresh:load,child:ListView(
+        : Stack(children:[
+          RefreshIndicator(onRefresh:load,child:ListView(
             controller:scroll.controller,
             padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
             for(final m in messages) Builder(builder:(_){
@@ -2608,7 +2948,10 @@ class _DmScreenState extends State<DmScreen> {
                 const SizedBox(height:4),
                 Text('$first is typing...',style:const TextStyle(color:MsColors.muted,fontSize:12)),
               ])),
-          ]))),
+          ])),
+          Positioned(right:14,bottom:14,
+            child:JumpToLatestButton(scroll:scroll)),
+        ])),
       if(replyTo!=null) ReplyQuoteBar(quote:replyTo!,
         onCancel:()=>setState(()=>replyTo=null)),
       if(pendingMedia!=null) ChatMediaPreview(media:pendingMedia!,
@@ -2930,7 +3273,8 @@ class _GroupScreenState extends State<GroupScreen> {
       return;
     }
     final scope=await showDeleteMessageDialog(context,
-      own:m['fromMe']==true);
+      own:m['fromMe']==true,
+      canEveryone:canDeleteForEveryone(m));
     if(scope==null||!mounted) return;
     setState((){
       if(scope=='me'){
@@ -2946,7 +3290,10 @@ class _GroupScreenState extends State<GroupScreen> {
         {'messageId':'${m['id']}','scope':scope,
          'groupId':widget.groupId});
     }catch(e){
-      if(mounted){ snack(context,'$e'); await load(silent:true); }
+      if(mounted){
+        snack(context,deleteMessageErrorText(e,scope:scope));
+        await load(silent:true);
+      }
     }
   }
   String clock(dynamic ms){
@@ -3019,7 +3366,8 @@ class _GroupScreenState extends State<GroupScreen> {
               :'Messages will appear here when connection returns.',
               textAlign:TextAlign.center,
               style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))))
-        : RefreshIndicator(onRefresh:load,child:ListView(
+        : Stack(children:[
+          RefreshIndicator(onRefresh:load,child:ListView(
             controller:scroll.controller,
             padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
             for(final m in messages) Builder(builder:(_){
@@ -3079,7 +3427,10 @@ class _GroupScreenState extends State<GroupScreen> {
               return SwipeToReply(
                 swipeKey:ValueKey('swipe-group-${m['id']}'),
                 onReply:()=>replyToMessage(m,plain),child:bubble);
-            })]))),
+            })])),
+          Positioned(right:14,bottom:14,
+            child:JumpToLatestButton(scroll:scroll)),
+        ])),
       if(typingNames.isNotEmpty) Align(alignment:Alignment.centerLeft,
         child:Padding(padding:const EdgeInsets.fromLTRB(14,2,14,4),
           child:Text('${typingNames.first.split(' ').first} is typing...',
@@ -3301,7 +3652,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   textAlign:TextAlign.center,
                   style:TextStyle(color:MsColors.muted,height:1.35,fontSize:12.5)),
               ]))))
-          : ListView(controller:scroll.controller,
+          : Stack(children:[
+            ListView(controller:scroll.controller,
               padding:const EdgeInsets.fromLTRB(14,10,14,6),children:[
               Center(child:Container(
                 padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),
@@ -3386,7 +3738,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   ]),
                 const SizedBox(height:10),
               ],
-            ])),
+            ]),
+            Positioned(right:14,bottom:14,
+            child:JumpToLatestButton(scroll:scroll)),
+          ])),
         if(busy) const LinearProgressIndicator(color:MsColors.yellow),
         Padding(padding:const EdgeInsets.fromLTRB(14,6,14,0),
           child:Wrap(spacing:8,runSpacing:8,children:[

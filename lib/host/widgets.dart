@@ -329,9 +329,17 @@ class MsBellButton extends StatelessWidget {
           Transform.translate(offset:const Offset(0,0.7),
             child:const Icon(ExpoIcons.notifications_none)),
         ]),onPressed:onTap)),
-    Positioned(right:9,top:7,child:Container(width:8,height:8,
-      decoration:BoxDecoration(color:MsColors.red,shape:BoxShape.circle,
-        border:Border.all(color:Colors.white,width:1.5)))),
+    // Red dot only while something is unread: opening
+    // Notifications marks read and the badge clears
+    // (correction 2), it is never a permanent decoration.
+    Positioned(right:9,top:7,child:ValueListenableBuilder<int>(
+      valueListenable:notificationsUnread,
+      builder:(_,count,__)=>count<=0
+        ? const SizedBox.shrink()
+        : Container(width:8,height:8,
+            decoration:BoxDecoration(color:MsColors.red,
+              shape:BoxShape.circle,
+              border:Border.all(color:Colors.white,width:1.5))))),
   ]);
 }
 class MsIconButton extends StatelessWidget {

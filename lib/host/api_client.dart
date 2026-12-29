@@ -241,12 +241,7 @@ class ApiClient {
     if (u == null) { cookie=null; user=null; await _persist(); return null; }
     user = Map<String,dynamic>.from(u as Map); await _persist(); return user;
   }
-  bool get isPremium {
-    final u=user; if(u==null) return false;
-    if(['Zenas Ayansipe','MiddleSchools','MiddleSchools Premium','Ogunyinka Mercy','Promote'].contains('${u['name']}')) return true;
-    final until=u['verifiedUntil'] ?? u['verified_until'];
-    return until is num && until>DateTime.now().millisecondsSinceEpoch;
-  }
+  bool get isPremium => msIsPremiumUser(user);
   /// Multipart upload to R2 via backend /api/upload. Returns key/url.
   /// Lite companions (poster, still, low200/low rendition and
   /// meta_* fields) ride in the SAME request, so a video post
@@ -355,6 +350,75 @@ class ApiClient {
     return '';
   }
 }
+
+/// Premium truth for Settings, the Premium section and every
+/// Premium-only surface (corrections 3 and 5). Admin and
+/// official accounts are Premium, never Free Plan: the old
+/// Settings check only looked at premium/verified flags, so
+/// Zenas Ayansipe with the pink Admin badge showed Free Plan.
+/// A paid subscription is read from verified_until (and the
+/// other spellings the API has used); an expired date beats a
+/// stale verified flag, admin/official always wins.
+const msPremiumAccountNames = {'Zenas Ayansipe', 'MiddleSchools',
+  'MiddleSchools Premium', 'Ogunyinka Mercy', 'Promote',
+  'MiddleSchools Assistant'};
+
+DateTime? msPremiumUntil(Map? u) {
+  if (u == null) return null;
+  for (final key in const ['verifiedUntil', 'verified_until',
+      'premiumUntil', 'premium_until', 'validUntil', 'valid_until',
+      'premiumExpiresAt', 'premium_expires_at']) {
+    final v = u[key];
+    if (v == null || '$v'.isEmpty || '$v' == 'null') continue;
+    if (v is num) {
+      // Seconds or milliseconds since epoch.
+      final ms = v < 100000000000 ? (v * 1000).toInt() : v.toInt();
+      return DateTime.fromMillisecondsSinceEpoch(ms);
+    }
+    final n = num.tryParse('$v');
+    if (n != null) {
+      final ms = n < 100000000000 ? (n * 1000).toInt() : n.toInt();
+      return DateTime.fromMillisecondsSinceEpoch(ms);
+    }
+    final parsed = DateTime.tryParse('$v');
+    if (parsed != null) return parsed;
+  }
+  return null;
+}
+
+bool msIsAdminOrOfficial(Map? u) {
+  if (u == null) return false;
+  if (msPremiumAccountNames.contains('${u['name'] ?? ''}'.trim())) {
+    return true;
+  }
+  final role = '${u['role'] ?? u['accountType'] ?? ''}'.toLowerCase();
+  return u['isAdmin'] == true || u['admin'] == true ||
+      u['isOfficial'] == true || u['official'] == true ||
+      role == 'admin' || role == 'official';
+}
+
+bool msIsPremiumUser(Map? u, {DateTime? now}) {
+  if (u == null) return false;
+  if (msIsAdminOrOfficial(u)) return true;
+  final until = msPremiumUntil(u);
+  if (until != null) return until.isAfter(now ?? DateTime.now());
+  return u['premium'] == true || u['isPremium'] == true ||
+      u['premiumActive'] == true || u['subscribed'] == true ||
+      u['verified'] == true;
+}
+
+/// Whole days of Premium left, rounding a part day up so the
+/// last day still reads as 1 day left, never 0 while active.
+int msPremiumDaysLeft(Map? u, {DateTime? now}) {
+  final until = msPremiumUntil(u);
+  if (until == null) return 0;
+  final diff = until.difference(now ?? DateTime.now());
+  if (diff.isNegative) return 0;
+  return (diff.inMinutes / (24 * 60)).ceil();
+}
+
+String msPlanLabel(Map? u, {DateTime? now}) =>
+    msIsPremiumUser(u, now: now) ? 'Premium Plan' : 'Free Plan';
 
 /// Parse a /api/users/:id/posts answer: {posts: [...]},
 /// {items: [...]}, {data: [...]} or a bare list. Null for

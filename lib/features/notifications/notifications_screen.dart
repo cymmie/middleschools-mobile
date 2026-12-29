@@ -21,9 +21,56 @@ import '../profile/profile_screen.dart';
 bool hasUnreadNotifications(List<dynamic> items)=>
   items.any((e)=>e is Map && e['read']!=true);
 
+int unreadNotificationCount(List<dynamic> items)=>
+  items.where((e)=>e is Map && e['read']!=true).length;
+
+/// Correction 1: Premium profile views arrive as a normal
+/// notification of type profile_view. The kind may ride in
+/// kind or type, and the viewer in actor/from/user/viewer.
+String notificationKind(Map n)=>
+  '${n['kind'] ?? n['type'] ?? ''}'.toLowerCase();
+bool isProfileViewNotification(Map n){
+  final k=notificationKind(n);
+  return k.contains('profile_view')||k.contains('profileview')||
+    k.contains('viewed_profile')||k.contains('profile-view');
+}
+Map<String,dynamic> notificationActor(Map n){
+  for(final key in const ['actor','from','user','viewer','sender']){
+    if(n[key] is Map) {
+      return Map<String,dynamic>.from(n[key] as Map);
+    }
+  }
+  return {
+    'id':n['actorId'] ?? n['actor_id'] ?? n['fromId'] ??
+      n['viewerId'] ?? n['userId'] ?? '',
+    'name':n['actorName'] ?? n['viewerName'] ?? n['name'] ?? '',
+    'avatar':n['actorAvatar'] ?? n['viewerAvatar'] ?? '',
+  };
+}
+/// Row text: a profile view always reads "X viewed your
+/// profile" with the viewer's real name, even when the
+/// server text is empty or generic.
+String notificationBodyText(Map n,String actorName){
+  final text='${n['text'] ?? n['message'] ?? ''}'.trim();
+  if(isProfileViewNotification(n)){
+    if(text.toLowerCase().contains('viewed your profile')) {
+      return text;
+    }
+    return actorName.isEmpty
+      ? 'Someone viewed your profile'
+      : '$actorName viewed your profile';
+  }
+  return text.isEmpty ? notificationKind(n) : text;
+}
+
 String notificationDestination(String kind,{String? postId,
     String? actorId}) {
   final k=kind.toLowerCase();
+  // Correction 1: tapping a profile view opens the viewer.
+  if(k.contains('profile_view')||k.contains('profileview')||
+      k.contains('viewed_profile')||k.contains('profile-view')) {
+    return 'profile';
+  }
   if(k.contains('friend')) return 'profile';
   if(k.contains('call')) return 'chat';
   if(k.contains('badge')||k.contains('premium')) return 'premium';
@@ -130,16 +177,32 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if(!silent) setState((){loading=true;error=null;});
     try{ final r=await ApiClient.instance.getJson('/api/notifications');
       items=((r as Map)['notifications'] as List?) ?? (r['items'] as List?) ?? [];
+      // Correction 2: opening Notifications marks read
+      // server-wide, only when something is unread, and the
+      // bell badge clears. The rows keep their unread
+      // highlight for this viewing so the student can still
+      // tell what was new; the next load shows them read.
+      notificationsUnread.value=unreadNotificationCount(items);
       if(hasUnreadNotifications(items)){
-        try{ await ApiClient.instance.postJson('/api/notifications/read'); }catch(_){}
+        try{
+          await ApiClient.instance.postJson('/api/notifications/read');
+          notificationsUnread.value=0;
+        }catch(_){}
       }
     }catch(e){if(!silent) error='$e';}
     _syncing=false;
     if(mounted) setState(()=>loading=false);
   }
   bool matches(Map<String,dynamic> n){
-    final kind='${n['kind'] ?? ''}'.toLowerCase();
-    final text='${n['text'] ?? ''}'.toLowerCase();
+    final kind=notificationKind(n);
+    // Correction 1: profile views are Premium only. The
+    // backend only creates them for Premium students; a
+    // free student never sees one even if a row arrives.
+    if(isProfileViewNotification(n) &&
+        !ApiClient.instance.isPremium) return false;
+    final actor=notificationActor(n);
+    final text=notificationBodyText(n,'${actor['name'] ?? ''}')
+      .toLowerCase();
     if(query.isNotEmpty && !text.contains(query.toLowerCase())) return false;
     switch(filter){
       case 'Likes': return kind.contains('like')||kind.contains('reaction');
@@ -155,13 +218,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if(k.contains('like')||k.contains('reaction')) return (ExpoIcons.favorite,MsColors.red);
     if(k.contains('comment')) return (ExpoIcons.mode_comment,MsColors.green);
     if(k.contains('friend')) return (ExpoIcons.person_add,MsColors.green);
+    if(k.contains('profile_view')||k.contains('profileview')||
+        k.contains('viewed_profile')) {
+      return (ExpoIcons.visibility_outlined,MsColors.yellow);
+    }
     if(k.contains('call')) return (ExpoIcons.call_rounded,MsColors.green);
     if(k.contains('badge')||k.contains('premium')) return (ExpoIcons.workspace_premium,MsColors.yellow);
     if(k.contains('assignment')) return (ExpoIcons.description,MsColors.red);
     return (ExpoIcons.campaign,MsColors.yellow);
   }
   void open(Map<String,dynamic> n,Map<String,dynamic> actor) {
-    final dest=notificationDestination('${n['kind'] ?? ''}',
+    final dest=notificationDestination(notificationKind(n),
       postId:'${n['postId'] ?? n['post_id'] ?? ''}',
       actorId:'${actor['id'] ?? ''}');
     switch(dest){
@@ -195,7 +262,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
   Future<void> respond(Map<String,dynamic> n,bool accept) async {
-    final actor=n['actor'] is Map?Map<String,dynamic>.from(n['actor'] as Map):{};
+    final actor=notificationActor(n);
     try{
       await ApiClient.instance.postJson('/api/friends/respond',
         {'userId':actor['id'],'accept':accept});
@@ -271,15 +338,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 child:Text('No notifications yet.',textAlign:TextAlign.center,
                   style:TextStyle(color:MsColors.muted))),
               for(final n in shown) ...[Builder(builder:(_){
-                final actor=n['actor'] is Map
-                  ?Map<String,dynamic>.from(n['actor'] as Map):<String,dynamic>{};
-                final name='${actor['name'] ?? 'MiddleSchools'}';
-                final kind='${n['kind'] ?? ''}';
+                final actor=notificationActor(n);
+                final name='${actor['name'] ?? ''}'.isEmpty
+                  ? 'MiddleSchools' : '${actor['name']}';
+                final kind=notificationKind(n);
                 final unread=n['read']!=true;
                 final badge=badgeFor(kind);
                 final actionable=n['actionable']==true;
                 final thumb='${n['image'] ?? n['postImage'] ?? n['thumbnail'] ?? ''}';
-                final bodyText='${n['text'] ?? n['message'] ?? kind}';
+                final bodyText=notificationBodyText(n,
+                  name=='MiddleSchools'?'':name);
                 return InkWell(onTap:()=>open(n,actor),
                   borderRadius:BorderRadius.circular(16),
                   child:Container(
