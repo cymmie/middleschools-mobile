@@ -258,8 +258,15 @@ BoxDecoration msCardDecoration(BuildContext c,{double radius=16,Color? color}) {
 class MsCard extends StatelessWidget {
   final Widget child; final EdgeInsetsGeometry padding; final double radius;
   const MsCard({super.key,required this.child,this.padding=const EdgeInsets.all(12),this.radius=16});
+  // Material ancestor inside the decorated card so ListTile ink
+  // splashes paint visibly (Flutter asserts otherwise) and clip
+  // to the card radius. Visual design unchanged.
   @override Widget build(BuildContext c)=>Container(
-    decoration:msCardDecoration(c,radius:radius),padding:padding,child:child);
+    decoration:msCardDecoration(c,radius:radius),
+    child:Material(type:MaterialType.transparency,
+      borderRadius:BorderRadius.circular(radius),
+      clipBehavior:Clip.antiAlias,
+      child:Padding(padding:padding,child:child)));
 }
 
 /// Approved Login background stripes: pale yellow wash top-left,
