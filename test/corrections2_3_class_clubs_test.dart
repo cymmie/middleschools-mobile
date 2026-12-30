@@ -281,6 +281,9 @@ void main() {
     expect(find.text('Create club / society'), findsOneWidget);
 
     // Official join approves instantly and says so.
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Join'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Join'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -289,6 +292,9 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
 
     // Leave asks first, then leaves.
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Leave').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Leave').first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
