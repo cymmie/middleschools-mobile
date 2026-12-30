@@ -176,8 +176,8 @@ void main() {
       expect(chats, contains("maxBytes:5900000"));
     });
     test('release version bumped', () {
-      expect(read('pubspec.yaml'), contains('version: 0.3.41+44'));
-      expect(read('lib/host/app.dart'), contains('v0.3.41'));
+      expect(read('pubspec.yaml'), contains('version: 0.3.42+45'));
+      expect(read('lib/host/app.dart'), contains('v0.3.42'));
     });
   });
 }

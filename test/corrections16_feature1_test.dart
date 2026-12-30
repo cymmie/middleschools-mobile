@@ -643,14 +643,14 @@ void main() {
     });
   });
 
-  test('version prepared v0.3.41+44 everywhere', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.41+44'));
-    expect(read('lib/host/app.dart'), contains('v0.3.41'));
+  test('version prepared v0.3.42+45 everywhere', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.42+45'));
+    expect(read('lib/host/app.dart'), contains('v0.3.42'));
     expect(read('lib/features/settings/settings_screen.dart'),
-        contains('Version 0.3.41'));
+        contains('Version 0.3.42'));
     final wf = read('.github/workflows/build.yml');
-    expect(wf, contains('v0.3.41'));
-    expect(wf, contains('UI-evidence-v0.3.41.zip'));
+    expect(wf, contains('v0.3.42'));
+    expect(wf, contains('UI-evidence-v0.3.42.zip'));
     expect(wf.contains('0.3.36'), isFalse);
   });
 }

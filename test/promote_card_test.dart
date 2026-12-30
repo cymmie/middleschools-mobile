@@ -1,4 +1,4 @@
-// Promote sponsored card fix (v0.3.41): ONE Promote card with
+// Promote sponsored card fix (v0.3.42): ONE Promote card with
 // a tappable Promote header, real likes/comments/shares
 // counts, Like showing Liked state plus count and toggling
 // the original post reaction from the server response, a
@@ -680,7 +680,7 @@ void main() {
     }
   });
 
-  test('source gates and version v0.3.41+44 everywhere', () {
+  test('source gates and version v0.3.42+45 everywhere', () {
     String read(String path) => File(path).readAsStringSync();
     final feed = read('lib/features/feed/feed_screen.dart');
     expect(feed, contains('promote_account_id'));
@@ -690,13 +690,13 @@ void main() {
     // Smart Link handler is wired only to Learn More.
     expect('onTap:openSmartLink'.allMatches(feed).length, 1);
     expect(feed, contains('Learn More'));
-    expect(read('pubspec.yaml'), contains('version: 0.3.41+44'));
-    expect(read('lib/host/app.dart'), contains('v0.3.41'));
+    expect(read('pubspec.yaml'), contains('version: 0.3.42+45'));
+    expect(read('lib/host/app.dart'), contains('v0.3.42'));
     expect(read('lib/features/settings/settings_screen.dart'),
-        contains('Version 0.3.41'));
+        contains('Version 0.3.42'));
     final workflow = read('.github/workflows/build.yml');
-    expect(workflow, contains('v0.3.41'));
-    expect(workflow, contains('UI-evidence-v0.3.41.zip'));
+    expect(workflow, contains('v0.3.42'));
+    expect(workflow, contains('UI-evidence-v0.3.42.zip'));
     expect(workflow, contains('--no-tree-shake-icons'));
     expect(workflow, contains('test/promote_card_test.dart'));
     for (final path in [

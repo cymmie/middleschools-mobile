@@ -10,6 +10,7 @@ import '../post/post_card.dart';
 import '../stories/stories_screen.dart';
 import '../create_post/create_post_screen.dart';
 import '../profile/profile_screen.dart';
+import '../menu/menu_screens.dart' show PremiumScreen;
 import '../chats/chats_screen.dart' show DmScreen;
 import '../stories/create_story_screen.dart';
 import '../../host/push_calls.dart';
@@ -260,16 +261,25 @@ Map<String,dynamic>? promotedForSlot(List<dynamic> promoted, int slot) =>
   slot<0 || slot>=promoted.length ? null
     : Map<String,dynamic>.from(promoted[slot] as Map);
 
-/// Home loop fix: an internal promotion for a post that is
+/// Home loop fix: a student internal promotion for a post
 /// already in the organic feed must not render that same post
-/// again in the Promote slot. In the exact Mercy video the
-/// creator poster appeared organically and immediately again
-/// as Promote, so scrolling up crossed the same tall poster
-/// twice and looked like a loop. External promotions and
-/// internal promotions for other posts stay eligible. The
-/// eligible list is frozen between explicit pull-refreshes
-/// so a silent sync cannot insert or remove a tall Promote
-/// card under the student's finger and bounce the scroll.
+/// again in the Promote slot. External promotions and internal
+/// promotions for other posts stay eligible. The eligible list
+/// is frozen between explicit pull-refreshes so a silent sync
+/// cannot insert or remove a tall Promote card under the
+/// student's finger and bounce the scroll.
+///
+/// Build153 exception (Zenas): official house promotions - the
+/// Mercy creator post carried by Promote and the MiddleSchools
+/// Premium seed - stay visible in Home even though their pinned
+/// originals are also in the feed. Suppressing them made the
+/// official Promote promotion invisible. Each still appears
+/// once, in its separated Promote slot.
+bool msIsOfficialPromotion(Map raw)=>
+  raw['official_promotion']==true ||
+  '${raw['promo_id'] ?? ''}'=='seed-promote-premium' ||
+  '${raw['name'] ?? ''}'=='MiddleSchools' ||
+  '${raw['name'] ?? ''}'=='MiddleSchools Premium';
 List<dynamic> msEligiblePromoted(List<dynamic> promoted,
     List<dynamic> posts){
   final shown=msDedupePosts(posts);
@@ -292,12 +302,15 @@ List<dynamic> msEligiblePromoted(List<dynamic> promoted,
     final t=msFeedTextKey(raw['text'] ?? raw['promo_text']);
     final content=t.isEmpty?'':'$t|${msFeedMediaKey(raw)}';
     if(content.isNotEmpty && seenContent.contains(content)) continue;
-    // Internal promotion of a post already on this page, by id
-    // or by copy/original content: the original wins, the
-    // sponsored card does not repeat it (correction 4).
-    if('${raw['kind'] ?? ''}'=='internal' &&
+    // Student internal promotion of a post already on this
+    // page, by id or by copy/original content: the original
+    // wins, the sponsored card does not repeat it. Official
+    // house promotions are exempt (build153, see above).
+    if(!msIsOfficialPromotion(raw) &&
+        '${raw['kind'] ?? ''}'=='internal' &&
         postId.isNotEmpty && postIds.contains(postId)) continue;
-    if('${raw['kind'] ?? ''}'=='internal' && t.isNotEmpty &&
+    if(!msIsOfficialPromotion(raw) &&
+        '${raw['kind'] ?? ''}'=='internal' && t.isNotEmpty &&
         (exact.contains(content) || texts.contains(t))) continue;
     if(promoId.isNotEmpty) seenPromos.add(promoId);
     if(postId.isNotEmpty) seenPosts.add(postId);
@@ -1225,6 +1238,9 @@ class _PromotedCardState extends State<PromotedCard> {
   bool _friendSent=false; bool _friendBusy=false;
   Map<String,dynamic> get pr=>widget.promo;
   bool get internal=>'${pr['kind'] ?? ''}'=='internal';
+  bool get premiumPromo=>internal &&
+    ('${pr['name'] ?? ''}'=='MiddleSchools Premium' ||
+     pr['premium_promotion']==true);
   String get purpose{
     final p=msPromoString(pr,const ['purpose']);
     return p.isEmpty?'visibility':p;
@@ -1491,16 +1507,54 @@ class _PromotedCardState extends State<PromotedCard> {
   /// Counts row for the internal original (likes, comments,
   /// shares from /api/promoted, zero when an older payload
   /// omits them). External shows it only when counts arrive.
-  Widget? countsRow(){
+  Widget premiumPromoButton(BuildContext c){
+    final premium=ApiClient.instance.isPremium;
+    return Semantics(button:true,enabled:!premium,
+      label:msPremiumPostButtonLabel(premium),
+      child:Material(color:Colors.transparent,
+        borderRadius:BorderRadius.circular(999),
+        child:InkWell(
+          key:const ValueKey('promote-premium-verified-button'),
+          borderRadius:BorderRadius.circular(999),
+          onTap:premium ? null : ()=>Navigator.push(c,
+            MaterialPageRoute(builder:(_)=>const PremiumScreen())),
+          child:Ink(
+            decoration:BoxDecoration(
+              borderRadius:BorderRadius.circular(999),
+              gradient:const LinearGradient(
+                begin:Alignment.topLeft,end:Alignment.bottomRight,
+                colors:[Color(0xFFF6C453),Color(0xFFD4A017),
+                  Color(0xFFF9E08A)]),
+              boxShadow:const[BoxShadow(
+                color:Color(0x73D4A017),blurRadius:10,
+                offset:Offset(0,2))]),
+            child:Padding(
+              padding:const EdgeInsets.symmetric(
+                horizontal:12,vertical:7),
+              child:Row(mainAxisSize:MainAxisSize.min,children:[
+                const Icon(ExpoIcons.shield_outlined,size:15,
+                  color:Color(0xFF4A3200)),
+                const SizedBox(width:5),
+                Text(msPremiumPostButtonLabel(premium),
+                  maxLines:1,softWrap:false,
+                  style:const TextStyle(fontSize:13,
+                    fontWeight:FontWeight.w800,
+                    color:Color(0xFF4A3200))),
+              ]))))));
+  }
+  Widget? countsRow(BuildContext c){
     if(!internal && _likes==null && _comments==null &&
         _shares==null) { return null; }
     const style=TextStyle(color:MsColors.muted,fontSize:12,
       fontWeight:FontWeight.w700);
     return Padding(key:const ValueKey('promote-counts'),
       padding:const EdgeInsets.only(top:9),
-      child:Wrap(spacing:14,runSpacing:2,children:[
+      child:Wrap(spacing:14,runSpacing:6,
+        crossAxisAlignment:WrapCrossAlignment.center,children:[
         Text(countLabel(likes,'like','likes'),style:style),
-        Text(countLabel(comments,'comment','comments'),style:style),
+        if(premiumPromo) premiumPromoButton(c)
+        else Text(countLabel(comments,'comment','comments'),
+          style:style),
         Text(countLabel(shares,'share','shares'),style:style),
       ]));
   }
@@ -1522,7 +1576,10 @@ class _PromotedCardState extends State<PromotedCard> {
     if(internal){
       final rows=<Widget>[actionRow(c,[
         likeBtn(c),
-        actionBtn(ExpoIcons.mode_comment_outlined,
+        // Official Premium post: Like / Share only, exactly like
+        // the PWA Premium post; Get Verified sits in counts row.
+        if(!premiumPromo) actionBtn(
+          ExpoIcons.mode_comment_outlined,
           'Comment $comments',()=>openComments(c),
           key:const ValueKey('promote-comment')),
         actionBtn(ExpoIcons.share_outlined,
@@ -1594,7 +1651,7 @@ class _PromotedCardState extends State<PromotedCard> {
   @override Widget build(BuildContext c){
     final media=ApiClient.instance
       .mediaUrl(pr['creative'] ?? pr['image']);
-    final counts=countsRow();
+    final counts=countsRow(c);
     return MsCard(padding:const EdgeInsets.fromLTRB(14,11,14,4),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[

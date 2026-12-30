@@ -65,14 +65,29 @@ void main() {
 
   group('promoted eligibility and slots', () {
     final shown = [original, student];
-    test('sponsored card suppressed when original on page', () {
+    test('official Mercy card visible with pinned original', () {
       final eligible = msEligiblePromoted([
         {
           'promo_id': 'p1',
           'kind': 'internal',
           'post_id': 'orig',
+          'name': 'MiddleSchools',
+          'official_promotion': true,
           'text': text,
           'image': '/media/mercy-poster.jpg',
+        },
+      ], shown);
+      expect(eligible.length, 1);
+    });
+    test('student sponsored card suppressed when original on page', () {
+      final eligible = msEligiblePromoted([
+        {
+          'promo_id': 'p-student',
+          'kind': 'internal',
+          'post_id': 's1',
+          'name': 'Kemi Ade',
+          'text': 'Debate practice today was intense!',
+          'image': null,
         },
       ], shown);
       expect(eligible, isEmpty);
