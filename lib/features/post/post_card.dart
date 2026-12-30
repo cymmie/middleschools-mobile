@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'package:flutter/gestures.dart';
@@ -145,6 +146,20 @@ int? msPostViews(Map post){
   if(v is String) return int.tryParse(v.trim());
   return null;
 }
+
+/// Correction 6 (build151 batch): every post by the official
+/// MiddleSchools Premium account carries the PWA gold button in
+/// the counts row, in place of the comments count. A basic
+/// student sees active "Get Verified"; a Premium, admin or
+/// official viewer sees disabled "Verified" (PWA verifiedBtnHTML
+/// + isPremiumMe, postHTML counts row).
+bool msIsPremiumOfficialPost(Map post){
+  final a=post['author'];
+  final name=a is Map ? '${a['name'] ?? ''}' : '${post['name'] ?? ''}';
+  return name.trim()=='MiddleSchools Premium';
+}
+String msPremiumPostButtonLabel(bool viewerPremium)=>
+    viewerPremium ? 'Verified' : 'Get Verified';
 
 /// Correction 6: record one view per post per app session,
 /// like the PWA IntersectionObserver (threshold 0.5, once,
@@ -511,6 +526,49 @@ class _PostCardState extends State<PostCard>
         maxLines:1,overflow:TextOverflow.ellipsis)),
     ]));
 
+  /// Correction 6 (build151 batch): the PWA gold-btn on every
+  /// MiddleSchools Premium post, exact gradient, pill, shield
+  /// and dark-gold text. Basic taps through to the Premium
+  /// screen (the mobile Get Verified checkout, same as the
+  /// Premium profile button); Premium/admin/official sees it
+  /// disabled as "Verified", exactly like the PWA.
+  Widget premiumPostButton(BuildContext c){
+    final premium=ApiClient.instance.isPremium;
+    return Semantics(
+      button:true,enabled:!premium,
+      label:msPremiumPostButtonLabel(premium),
+      child:Material(color:Colors.transparent,
+        borderRadius:BorderRadius.circular(999),
+        child:InkWell(
+          key:const ValueKey('premium-post-verified-button'),
+          borderRadius:BorderRadius.circular(999),
+          onTap:premium ? null : ()=>Navigator.push(c,
+            MaterialPageRoute(builder:(_)=>const PremiumScreen())),
+          child:Ink(
+            decoration:BoxDecoration(
+              borderRadius:BorderRadius.circular(999),
+              gradient:const LinearGradient(
+                begin:Alignment.topLeft,end:Alignment.bottomRight,
+                colors:[Color(0xFFF6C453),Color(0xFFD4A017),
+                  Color(0xFFF9E08A)]),
+              boxShadow:const[BoxShadow(
+                color:Color(0x73D4A017),blurRadius:10,
+                offset:Offset(0,2))]),
+            child:Padding(
+              padding:const EdgeInsets.symmetric(
+                horizontal:12,vertical:7),
+              child:Row(mainAxisSize:MainAxisSize.min,children:[
+                const Icon(ExpoIcons.shield_outlined,size:15,
+                  color:Color(0xFF4A3200)),
+                const SizedBox(width:5),
+                Text(msPremiumPostButtonLabel(premium),
+                  maxLines:1,softWrap:false,
+                  style:const TextStyle(fontSize:13,
+                    fontWeight:FontWeight.w800,
+                    color:Color(0xFF4A3200))),
+              ]))))));
+  }
+
   Widget labelledAction({required Widget icon,required String label,
       String? count,required VoidCallback? onTap})=>Expanded(child:InkWell(
     onTap:onTap,
@@ -543,6 +601,7 @@ class _PostCardState extends State<PostCard>
     final comments='${p['comment_count'] ?? p['comments'] ?? 0}';
     final shares='${msPostShareCount(p)}';
     final views=msPostViews(p);
+    final premiumPost=msIsPremiumOfficialPost(p);
     final scoped=widget.scope=='school' || widget.scope=='class';
     return Container(decoration:msCardDecoration(c),
       child:Material(color:Colors.transparent,
@@ -586,7 +645,8 @@ class _PostCardState extends State<PostCard>
                     // opens the fullscreen viewer; video autoplays
                     // with sound at its own aspect ratio.
                     isVideoMediaUrl(image)
-                      ? PostVideo(url:image,posterUrl:'${p['poster'] ?? ''}')
+                      ? PostVideo(url:image,posterUrl:'${p['poster'] ?? ''}',
+                          resumeId:id.isEmpty?'':'post:$id')
                       : InkWell(
                           onTap:()=>showMsImageViewer(c,image,title:'Post picture'),
                           // One canonical URL, disk-cache
@@ -614,14 +674,21 @@ class _PostCardState extends State<PostCard>
                     size:20,color:liked?MsColors.red:ink),
                   count:likes,onTap:busy?null:()=>act(like)),
                 const SizedBox(width:12),
-                countAction(
+                // PWA counts row: a MiddleSchools Premium post
+                // shows the gold Get Verified / Verified button
+                // where other posts show the comments count.
+                if(premiumPost) premiumPostButton(c)
+                else countAction(
                   icon:Icon(ExpoIcons.mode_comment_outlined,size:20,color:ink),
                   count:comments,onTap:openComments),
                 const SizedBox(width:12),
                 countAction(icon:shareIcon(ink),count:shares,
                   onTap:sharePost),
                 const Spacer(),
-                IconButton(
+                // PWA Premium post bar is Like / Share only; Save
+                // stays in the three-dot menu, and the gold
+                // button needs the width on a 390px card.
+                if(!premiumPost) IconButton(
                   icon:Icon(saved?ExpoIcons.bookmark:ExpoIcons.bookmark_outline,
                     size:20,color:ink),
                   visualDensity:VisualDensity.compact,
@@ -640,7 +707,10 @@ class _PostCardState extends State<PostCard>
                       size:18,color:liked?MsColors.red:ink),
                     label:'Like',count:likes,
                     onTap:busy?null:()=>act(like)),
-                  labelledAction(
+                  // Same PWA rule in School/Class: Premium post
+                  // carries the gold button, no Comment action.
+                  if(premiumPost) premiumPostButton(c)
+                  else labelledAction(
                     icon:Icon(ExpoIcons.mode_comment_outlined,size:18,color:ink),
                     label:'Comment',count:comments,onTap:openComments),
                   labelledAction(icon:shareIcon(ink,18),label:'Share',
@@ -1579,8 +1649,12 @@ class _PollVoteState extends State<PollVote> {
 /// rendition, Data Saver or not (item 10).
 class PostVideo extends StatefulWidget {
   final String url; final String posterUrl; final bool advert;
+  /// Stable post identity for per-student resume
+  /// (Correction 4); empty falls back to the canonical
+  /// URL. Advert videos never resume.
+  final String resumeId;
   const PostVideo({super.key, required this.url,
-    this.posterUrl='', this.advert=false});
+    this.posterUrl='', this.advert=false, this.resumeId=''});
   @override State<PostVideo> createState()=>_PostVideoState();
 }
 class _PostVideoState extends State<PostVideo>
@@ -1596,6 +1670,20 @@ class _PostVideoState extends State<PostVideo>
   bool _playRequested=false; double? scrubbing;
   bool _tapStarted=false;
   MsCacheCancelToken? _downloadToken;
+  // Account and identity captured when this controller
+  // loads, so a save on dispose can never land under a
+  // different student who signed in afterwards.
+  String _resumeAccount=''; String _resumeIdentity='';
+  String get _identity=>widget.advert ? ''
+      : msVideoResumeIdentity(
+          resumeId:widget.resumeId,url:widget.url);
+  void _remember({bool force=false}){
+    final c=ctl; if(c==null) return;
+    unawaited(MsVideoResumeStore.remember(
+      accountId:_resumeAccount,identity:_resumeIdentity,
+      position:c.value.position,duration:c.value.duration,
+      force:force));
+  }
   bool get _saver=>AppSettings.instance.dataSaver;
   // Data Saver ON, or mobile data with the autoplay
   // switch OFF (problem 12): poster plus tap, load
@@ -1628,13 +1716,21 @@ class _PostVideoState extends State<PostVideo>
     _loadGen++; vpDispose(); _disposeController(); super.dispose();
   }
   void _disposeController(){
+    // Scrolling away, covering, backgrounding or a url
+    // change: keep this student's place first. A
+    // controller disposed mid-load sits at zero and
+    // must not clear the place it never reached.
+    if(ready) _remember(force:true);
     MsAudibleArbiter.release(this);
     ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
     ready=false;
   }
   void _tick(){
     final c=ctl;
-    if(c!=null && c.value.isPlaying) _playRequested=false;
+    if(c!=null && c.value.isPlaying){
+      _playRequested=false;
+      _remember();
+    }
     if(c!=null && c.value.hasError && !failed && mounted){
       // Prepared then errored: one automatic retry the other
       // way (cached file -> evict + Range stream) before any
@@ -1675,6 +1771,7 @@ class _PostVideoState extends State<PostVideo>
       if(ctl!=null && ctl!.value.isPlaying){
         MsAudibleArbiter.release(this);
         ctl!.pause();
+        _remember(force:true);
         if(mounted && ready) setState((){});
       }
       return;
@@ -1693,6 +1790,8 @@ class _PostVideoState extends State<PostVideo>
     _loading=true;
     final gen=++_loadGen;
     final url=widget.url;
+    _resumeAccount=ApiClient.instance.myId;
+    _resumeIdentity=_identity;
     final saver=_saver || _tapStarted;
     final token=MsCacheCancelToken();
     _downloadToken=token;
@@ -1738,9 +1837,19 @@ class _PostVideoState extends State<PostVideo>
     }
     _loading=false;
     if(!mounted || ctl!=c) return;
+    // Continue where this student stopped. Under Data
+    // Saver this load only runs after their tap, so the
+    // poster-plus-tap rule is untouched; with Data Saver
+    // OFF autoplay stays unmuted, just from the saved
+    // place instead of the beginning.
+    final resumeAt=await MsVideoResumeStore.restore(
+      accountId:_resumeAccount,identity:_resumeIdentity,
+      duration:c.value.duration);
+    if(!mounted || ctl!=c) return;
     try {
       await c.setLooping(true);
       await c.setVolume(muted?0:1);
+      if(resumeAt!=null) await c.seekTo(resumeAt);
     } catch(_){}
     if(mounted && ctl==c) setState(()=>ready=true);
     vpSchedule();
@@ -1759,6 +1868,7 @@ class _PostVideoState extends State<PostVideo>
     // one leaves and re-enters view (or the student taps play).
     userPaused=true;
     ctl?.pause();
+    _remember(force:true);
     if(mounted && ready) setState((){});
   }
   Future<void> togglePlay() async {
@@ -1784,6 +1894,7 @@ class _PostVideoState extends State<PostVideo>
       userPaused=true;
       MsAudibleArbiter.release(this);
       await c.pause();
+      _remember(force:true);
       if(mounted) setState((){});
     } else {
       userPaused=false; _playRequested=true;
@@ -1799,8 +1910,10 @@ class _PostVideoState extends State<PostVideo>
     // Fullscreen claims the arbiter and covers this surface, so
     // this controller is disposed; on return it reloads from
     // cache and autoplays again if still in view.
+    _remember(force:true);
     await Navigator.push(context,MaterialPageRoute(
-      builder:(_)=>MsFullscreenVideo(url:widget.url,posterUrl:widget.posterUrl)));
+      builder:(_)=>MsFullscreenVideo(url:widget.url,
+        posterUrl:widget.posterUrl,resumeId:_identity)));
     _wasEligible=false;
     if(mounted) vpSchedule();
   }
@@ -1888,6 +2001,7 @@ class _PostVideoState extends State<PostVideo>
                 onChanged:dur==0?null:(x)=>setState(()=>scrubbing=x),
                 onChangeEnd:(x) async {
                   await ctl!.seekTo(Duration(milliseconds:(x*1000).round()));
+                  _remember(force:true);
                   if(mounted) setState(()=>scrubbing=null);
                 }))),
             Text(clock(v.duration),

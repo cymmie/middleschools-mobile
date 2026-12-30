@@ -837,6 +837,22 @@ class _ChatVideoState extends State<_ChatVideo>
       widget.payload.legacyUrl.isNotEmpty
           ? widget.payload.legacyUrl
           : widget.payload.mediaUrl);
+  // Per-student resume (Correction 4): the media key is
+  // the stable identity for plain and encrypted clips
+  // alike; legacy clips fall back to the canonical URL.
+  // Account and identity are captured at load so a save
+  // on dispose never lands under another student.
+  String _resumeAccount=''; String _resumeIdentity='';
+  String get _identity=>widget.payload.mediaKey.isNotEmpty
+      ? 'chat-media:${widget.payload.mediaKey}'
+      : msVideoResumeIdentity(url:_url);
+  void _remember({bool force=false}){
+    final c=controller; if(c==null) return;
+    unawaited(MsVideoResumeStore.remember(
+      accountId:_resumeAccount,identity:_resumeIdentity,
+      position:c.value.position,duration:c.value.duration,
+      force:force));
+  }
   @override void initState(){ super.initState(); vpInit();
     MsNetwork.instance.addListener(_onGate);
     AppSettings.instance.addListener(_onGate);
@@ -853,13 +869,19 @@ class _ChatVideoState extends State<_ChatVideo>
     _loadGen++; vpDispose(); _disposeController(); super.dispose();
   }
   void _disposeController(){
+    // Mid-load dispose sits at zero; never clear the
+    // saved place it never reached.
+    if(ready) _remember(force:true);
     MsAudibleArbiter.release(this);
     controller?.removeListener(_tick);
     controller?.dispose(); controller=null; ready=false;
   }
   void _tick(){
     final c=controller;
-    if(c!=null && c.value.isPlaying) _playRequested=false;
+    if(c!=null && c.value.isPlaying){
+      _playRequested=false;
+      _remember();
+    }
     if(c!=null && c.value.hasError && !failed && mounted){
       if(!_encrypted && !_streamRetried){
         _streamRetried=true; _disposeController();
@@ -893,6 +915,7 @@ class _ChatVideoState extends State<_ChatVideo>
       if(controller!=null && controller!.value.isPlaying){
         MsAudibleArbiter.release(this);
         controller!.pause();
+        _remember(force:true);
         if(mounted && ready) setState((){});
       }
       return;
@@ -911,6 +934,7 @@ class _ChatVideoState extends State<_ChatVideo>
     final c=controller; if(c==null) return;
     MsAudibleArbiter.claim(this,(){
       userPaused=true; controller?.pause();
+      _remember(force:true);
       if(mounted && ready) setState((){});
     });
     try {
@@ -922,6 +946,8 @@ class _ChatVideoState extends State<_ChatVideo>
   Future<void> _load() async {
     _loading=true;
     final gen=++_loadGen;
+    _resumeAccount=ApiClient.instance.myId;
+    _resumeIdentity=_identity;
     VideoPlayerController c;
     if(_encrypted){
       final bytes=await widget.decryptor!(widget.payload);
@@ -978,9 +1004,16 @@ class _ChatVideoState extends State<_ChatVideo>
     }
     _loading=false;
     if(!mounted || controller!=c) return;
+    // Continue where this student stopped; gated clips
+    // only load after the tap, so tap-to-play stands.
+    final resumeAt=await MsVideoResumeStore.restore(
+      accountId:_resumeAccount,identity:_resumeIdentity,
+      duration:c.value.duration);
+    if(!mounted || controller!=c) return;
     try {
       await c.setLooping(true);
       await c.setVolume(1);
+      if(resumeAt!=null) await c.seekTo(resumeAt);
     } catch(_){}
     if(mounted) setState(()=>ready=true);
     vpSchedule();
@@ -1004,6 +1037,7 @@ class _ChatVideoState extends State<_ChatVideo>
       userPaused=true;
       MsAudibleArbiter.release(this);
       await c.pause();
+      _remember(force:true);
       if(mounted) setState((){});
     } else {
       userPaused=false; _playRequested=true;

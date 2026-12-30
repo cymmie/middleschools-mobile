@@ -100,12 +100,12 @@ void main() {
   });
   test('version bumped everywhere current', () {
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 0.3.40+43'));
+        contains('version: 0.3.41+44'));
     final wf = File('.github/workflows/build.yml').readAsStringSync();
-    expect(wf.contains('v0.3.40'), isTrue);
+    expect(wf.contains('v0.3.41'), isTrue);
     expect(wf.contains('0.3.31'), isFalse);
     expect(File('lib/host/app.dart').readAsStringSync(),
-        contains('v0.3.40'));
+        contains('v0.3.41'));
   });
 
   testWidgets('minimise keeps incoming call alive, tap returns',

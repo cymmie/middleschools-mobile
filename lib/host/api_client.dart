@@ -43,6 +43,9 @@ class ApiClient {
   bool get signedIn => cookie != null && cookie!.isNotEmpty;
   String get myId => '${user?['id'] ?? ''}';
   String get myName => '${user?['name'] ?? 'Student'}';
+  /// Correction 5: the backend alone decides free Promote
+  /// (Zenas's own account); clients only read this flag.
+  bool get freePromote => user?['freePromote'] == true;
 
   Future<void> restore() async {
     final p = await SharedPreferences.getInstance();

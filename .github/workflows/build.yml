@@ -193,14 +193,14 @@ jobs:
       - run: pip install pillow && python3 tool/generate_icon.py
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - run: flutter test test/call_join_gate_test.dart test/widget_test.dart test/design_test.dart test/crypto_test.dart test/correction7_media_test.dart test/correction7_chat_test.dart test/correction8_test.dart test/correction9_10_test.dart test/correction11_13_test.dart test/feed_post_rectify_test.dart test/profile_rectify_test.dart test/notification_push_test.dart test/email_linking_test.dart test/chats_unread_test.dart test/lite_delta_test.dart test/comment_reactions_test.dart test/lite_video_test.dart test/video_call_state_test.dart test/lite_call_advert_test.dart test/novabase_call_test.dart test/animated_media_test.dart test/lite_remaining_test.dart test/media_corrections_test.dart test/correction11_poster_test.dart test/official_picture_fix_test.dart test/corrections16_feature1_test.dart test/home_post_loop_test.dart test/corrections2_3_class_clubs_test.dart test/comment_reply_nested_test.dart test/club_invite_comment_tag_test.dart test/correction5_privacy_blocked_test.dart test/club_invite_accept_test.dart test/comment_send_lock_test.dart test/promote_duplicate_test.dart test/comment_sticker_premium_test.dart test/correction7_school_verification_test.dart test/comment_delete_24h_test.dart test/correction6_post_views_test.dart
+      - run: flutter test test/call_join_gate_test.dart test/widget_test.dart test/design_test.dart test/crypto_test.dart test/correction7_media_test.dart test/correction7_chat_test.dart test/correction8_test.dart test/correction9_10_test.dart test/correction11_13_test.dart test/feed_post_rectify_test.dart test/profile_rectify_test.dart test/notification_push_test.dart test/email_linking_test.dart test/chats_unread_test.dart test/lite_delta_test.dart test/comment_reactions_test.dart test/lite_video_test.dart test/video_call_state_test.dart test/lite_call_advert_test.dart test/novabase_call_test.dart test/animated_media_test.dart test/lite_remaining_test.dart test/media_corrections_test.dart test/correction11_poster_test.dart test/official_picture_fix_test.dart test/corrections16_feature1_test.dart test/home_post_loop_test.dart test/corrections2_3_class_clubs_test.dart test/comment_reply_nested_test.dart test/club_invite_comment_tag_test.dart test/correction5_privacy_blocked_test.dart test/club_invite_accept_test.dart test/comment_send_lock_test.dart test/promote_duplicate_test.dart test/comment_sticker_premium_test.dart test/correction7_school_verification_test.dart test/comment_delete_24h_test.dart test/correction6_post_views_test.dart test/promote_card_test.dart test/profile_header_video_resume_test.dart test/promote_free_zenas_test.dart test/premium_post_verified_button_test.dart
       - name: UI screenshot evidence
         run: |
           flutter test --update-goldens test/screenshot_test.dart
           ls -lh test/goldens/
-          zip -j UI-evidence-v0.3.40.zip test/goldens/*.png
+          zip -j UI-evidence-v0.3.41.zip test/goldens/*.png
       - uses: actions/upload-artifact@v4
-        with: { name: middleschools-ui-evidence, path: UI-evidence-v0.3.40.zip }
+        with: { name: middleschools-ui-evidence, path: UI-evidence-v0.3.41.zip }
       - name: Debug APK
         run: flutter build apk --debug --split-per-abi
       - uses: actions/upload-artifact@v4
@@ -231,7 +231,7 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk MiddleSchools-arm64.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk MiddleSchools-armeabi.apk
-          gh release create v0.3.40 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.40.zip --title 'MiddleSchools Mobile v0.3.40' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.40 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.40.zip --clobber
+          gh release create v0.3.41 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.41.zip --title 'MiddleSchools Mobile v0.3.41' --notes 'Download MiddleSchools-arm64.apk for most Android phones. Older phones use MiddleSchools-armeabi.apk.' || gh release upload v0.3.41 MiddleSchools-arm64.apk MiddleSchools-armeabi.apk UI-evidence-v0.3.41.zip --clobber
 
   deploy-backend:
     # Backend deploy from GitHub Actions. Cloudflare token lives ONLY

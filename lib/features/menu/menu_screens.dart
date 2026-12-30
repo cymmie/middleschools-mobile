@@ -2489,6 +2489,7 @@ class _ClubPostCardState extends State<_ClubPostCard> {
                 borderRadius: BorderRadius.circular(14),
                 child: isVideo
                     ? PostVideo(
+                        resumeId: 'club-post:$id',
                         url: mediaUrl,
                         posterUrl: posterKey.isEmpty
                             ? ''
@@ -4034,15 +4035,27 @@ class _PremiumScreenState extends State<PremiumScreen> {
                                         borderRadius:
                                             BorderRadius.circular(2))),
                                 const SizedBox(width: 10),
-                                const Text('\u20a61,000',
-                                    style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 34,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: -0.8)),
-                                const Text(' / 30 days',
-                                    style: TextStyle(
-                                        color: Colors.white70, fontSize: 13.5)),
+                                // Scale down on a narrow phone
+                                // instead of overflowing the card.
+                                const Flexible(
+                                    child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text('\u20a61,000',
+                                                  style: TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 34,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      letterSpacing: -0.8)),
+                                              Text(' / 30 days',
+                                                  style: TextStyle(
+                                                      color: Colors.white70,
+                                                      fontSize: 13.5)),
+                                            ]))),
                               ]),
                             ])),
                   ])),
@@ -4267,7 +4280,9 @@ class _PremiumScreenState extends State<PremiumScreen> {
 /// account button, the PWA Advertise entry) the student first
 /// picks one of their own real posts, then the same purpose,
 /// duration and real /api/promote/checkout flow applies. No mock
-/// checkout: payment is Flutterwave via the backend link.
+/// checkout: payment is Flutterwave via the backend link, except
+/// Zenas's own account (backend freePromote flag), which promotes
+/// free and goes live immediately with no payment link.
 class PromoteScreen extends StatefulWidget {
   final String? postId;
   const PromoteScreen({super.key, this.postId});
@@ -4433,6 +4448,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
     ('message', 'Message', 'assets/art/promote-message.png'),
     ('add_friend', 'Add friend', 'assets/art/promote-addfriend.png'),
   ];
+  bool get freePromote => ApiClient.instance.freePromote;
   Future<void> buy() async {
     final postId = selectedPostId;
     if (postId == null || postId.isEmpty) {
@@ -4444,7 +4460,10 @@ class _PromoteScreenState extends State<PromoteScreen> {
       final r = await ApiClient.instance.postJson('/api/promote/checkout',
           {'postId': postId, 'days': days, 'purpose': purpose}) as Map;
       final link = '${r['link'] ?? ''}';
-      if (link.isEmpty)
+      if (r['free'] == true || r['status'] == 'active')
+        setState(() => status =
+            '${r['message'] ?? 'Promotion is live free for your account.'}');
+      else if (link.isEmpty)
         setState(() => status = '${r['message'] ?? 'Payment opening soon.'}');
       else {
         await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
@@ -4559,11 +4578,13 @@ class _PromoteScreenState extends State<PromoteScreen> {
                   decoration: BoxDecoration(
                       color: const Color(0xFFFFF0C2),
                       borderRadius: BorderRadius.circular(16)),
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(ExpoIcons.auto_awesome,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(ExpoIcons.auto_awesome,
                         size: 13, color: MsColors.black),
-                    SizedBox(width: 4),
-                    Text('Best value on 30 days',
+                    const SizedBox(width: 4),
+                    Text(freePromote
+                        ? 'Free for your account'
+                        : 'Best value on 30 days',
                         style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w900,
@@ -4616,13 +4637,15 @@ class _PromoteScreenState extends State<PromoteScreen> {
                                       fontSize: 15.5,
                                       fontWeight: FontWeight.w900,
                                       height: 1.1)),
-                              Text(notes[d]!,
+                              Text(freePromote
+                                  ? 'Free for your account'
+                                  : notes[d]!,
                                   style: const TextStyle(
                                       color: MsColors.muted,
                                       fontSize: 12,
                                       height: 1.15)),
                             ])),
-                        if (d == 30)
+                        if (d == 30 && !freePromote)
                           Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 4),
@@ -4634,7 +4657,7 @@ class _PromoteScreenState extends State<PromoteScreen> {
                                   style: TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 11))),
-                        Text(money(prices[d]!),
+                        Text(freePromote ? 'Free' : money(prices[d]!),
                             style: const TextStyle(
                                 fontSize: 15.5, fontWeight: FontWeight.w900)),
                         const SizedBox(width: 9),
@@ -4653,14 +4676,16 @@ class _PromoteScreenState extends State<PromoteScreen> {
                 decoration: BoxDecoration(
                     color: const Color(0xFFEAF8EE),
                     borderRadius: BorderRadius.circular(12)),
-                child: const Row(children: [
-                  Icon(ExpoIcons.people_outline,
+                child: Row(children: [
+                  const Icon(ExpoIcons.people_outline,
                       color: MsColors.green, size: 20),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Expanded(
                       child: Text(
-                          'Reach more students in your school and beyond.',
-                          style: TextStyle(
+                          freePromote
+                              ? 'Your account promotes free. No payment needed.'
+                              : 'Reach more students in your school and beyond.',
+                          style: const TextStyle(
                               fontWeight: FontWeight.w700, fontSize: 13)))
                 ])),
             const SizedBox(height: 10),
@@ -4676,22 +4701,28 @@ class _PromoteScreenState extends State<PromoteScreen> {
                     ? const Text('Opening...',
                         style: TextStyle(
                             fontSize: 17, fontWeight: FontWeight.w900))
-                    : const Row(
+                    : Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                            Text('Promote now',
+                            Text(freePromote ? 'Promote free' : 'Promote now',
                                 style: TextStyle(
                                     fontSize: 17, fontWeight: FontWeight.w900)),
-                            SizedBox(width: 8),
-                            Icon(ExpoIcons.arrow_forward_rounded, size: 20)
+                            const SizedBox(width: 8),
+                            const Icon(ExpoIcons.arrow_forward_rounded, size: 20)
                           ])),
             const SizedBox(height: 8),
-            const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(ExpoIcons.verified_user_outlined,
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(ExpoIcons.verified_user_outlined,
                   size: 15, color: MsColors.green),
-              SizedBox(width: 5),
-              Text('You can pause or stop anytime.',
-                  style: TextStyle(color: MsColors.muted, fontSize: 12.5))
+              const SizedBox(width: 5),
+              Flexible(
+                  child: Text(
+                      freePromote
+                          ? 'No payment needed for your account.'
+                          : 'You can pause or stop anytime.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: MsColors.muted, fontSize: 12.5)))
             ]),
             if (status.isNotEmpty)
               Padding(

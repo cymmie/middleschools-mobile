@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'lite_data.dart';
 import 'theme.dart';
 
 /// Video playback rules (item 11): with Data Saver OFF every
@@ -206,5 +208,182 @@ mixin MsVideoVisibility<T extends StatefulWidget>
     final viewport = _vpViewportRect;
     if (rect == null || viewport == null) return 0;
     return viewportFractionOf(rect, viewport);
+  }
+}
+
+/// Per-student video resume (Correction 4, mobile half): a
+/// video remembers where THIS signed-in student stopped and
+/// continues from there when they scroll back, reopen it, or
+/// return from fullscreen. The saved position lives on the
+/// phone only (shared_preferences), keyed by the signed-in
+/// account id plus a stable video/post identity, so one
+/// student's place can never leak into another student's
+/// session on the same phone. Nothing is saved or restored
+/// while signed out. A position near the start restarts
+/// cleanly and a position near the end is cleared, so a
+/// finished video starts again next time instead of resuming
+/// on its last seconds. Looping avatar/cover clips and
+/// stories never use this store; advert videos opt out at
+/// their surface.
+const Duration kVideoResumeMinPosition = Duration(seconds: 2);
+const Duration kVideoResumeEndGuard = Duration(seconds: 3);
+const int kVideoResumeMaxEntriesPerAccount = 200;
+
+/// Stable identity for one video: an explicit post/chat id
+/// when the surface has one, otherwise the canonical media
+/// URL, so the 360/480/720 renditions and cache-bust
+/// parameters of the same clip share one saved position.
+String msVideoResumeIdentity({String resumeId = '',
+    required String url}) {
+  final id = resumeId.trim();
+  if (id.isNotEmpty) return id;
+  final clean = msCanonicalPhotoUrl(url.trim());
+  return clean.isEmpty ? '' : 'url:$clean';
+}
+
+/// Two independent 32-bit FNV-1a hashes, so preference keys
+/// carry no raw account id or media URL and stay stable
+/// across app restarts (String.hashCode does not promise
+/// that).
+String _msResumeHash(String value, int seed) {
+  var hash = seed;
+  for (final unit in value.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return hash.toRadixString(16).padLeft(8, '0');
+}
+
+String _msResumeDigest(String value) =>
+    '${_msResumeHash(value, 0x811C9DC5)}'
+    '${_msResumeHash(value, 0x9E3779B1)}';
+
+/// Preference key for one student's place in one video.
+/// Empty when signed out or the video has no identity:
+/// callers then save and restore nothing.
+String msVideoResumeKey({required String accountId,
+    required String identity}) {
+  final account = accountId.trim();
+  final video = identity.trim();
+  if (account.isEmpty || video.isEmpty) return '';
+  return 'ms_video_resume_v1:${_msResumeDigest(account)}:'
+      '${_msResumeDigest(video)}';
+}
+
+/// True when [position] is close enough to the end of
+/// [duration] that the video counts as finished.
+bool msVideoResumeNearEnd(Duration position, Duration duration) {
+  if (duration <= Duration.zero) return false;
+  final remaining = duration - position;
+  return remaining <= kVideoResumeEndGuard ||
+      position.inMilliseconds * 20 >= duration.inMilliseconds * 19;
+}
+
+/// Where a reopened video should start, or null to start
+/// from the beginning (nothing saved, saved near the start,
+/// or saved near the end of a finished video).
+Duration? msVideoResumeTarget({required Duration saved,
+    required Duration duration}) {
+  if (saved < kVideoResumeMinPosition) return null;
+  if (duration > Duration.zero &&
+      (saved >= duration || msVideoResumeNearEnd(saved, duration))) {
+    return null;
+  }
+  return saved;
+}
+
+class MsVideoResumeStore {
+  MsVideoResumeStore._();
+
+  /// Last position written per key this session, so the
+  /// per-tick save writes at most once per two seconds of
+  /// playback. -1 marks a key already cleared at the end.
+  static final Map<String, int> _lastSavedMs = {};
+
+  static void debugResetThrottle() => _lastSavedMs.clear();
+
+  /// Remember where the student stopped. Called on every
+  /// player tick (throttled here) and forced on pause,
+  /// scrub end and controller dispose, which covers
+  /// scrolling away, covering, backgrounding and leaving
+  /// fullscreen. Near the end or back near the start the
+  /// saved place is cleared instead.
+  static Future<void> remember({required String accountId,
+      required String identity, required Duration position,
+      required Duration duration, bool force = false}) async {
+    final key = msVideoResumeKey(
+        accountId: accountId, identity: identity);
+    if (key.isEmpty) return;
+    if (position < kVideoResumeMinPosition ||
+        msVideoResumeNearEnd(position, duration)) {
+      if (_lastSavedMs[key] == -1) return;
+      _lastSavedMs[key] = -1;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(key);
+      } catch (_) {}
+      return;
+    }
+    final posMs = position.inMilliseconds;
+    final last = _lastSavedMs[key];
+    if (!force && last != null && last >= 0 &&
+        (posMs - last).abs() < 2000) {
+      return;
+    }
+    _lastSavedMs[key] = posMs;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key,
+          '$posMs:${DateTime.now().millisecondsSinceEpoch}');
+      await _prune(prefs, key);
+    } catch (_) {}
+  }
+
+  /// The place to resume from for this student and video,
+  /// or null to start from the beginning. A saved place
+  /// that no longer counts (near start or end) is removed.
+  static Future<Duration?> restore({required String accountId,
+      required String identity,
+      required Duration duration}) async {
+    final key = msVideoResumeKey(
+        accountId: accountId, identity: identity);
+    if (key.isEmpty) return null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      if (raw == null) return null;
+      final savedMs = int.tryParse(raw.split(':').first) ?? 0;
+      final target = msVideoResumeTarget(
+          saved: Duration(milliseconds: savedMs),
+          duration: duration);
+      if (target == null) {
+        _lastSavedMs[key] = -1;
+        await prefs.remove(key);
+        return null;
+      }
+      _lastSavedMs[key] = target.inMilliseconds;
+      return target;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Keep at most [kVideoResumeMaxEntriesPerAccount] saved
+  /// places per student, dropping the oldest first.
+  static Future<void> _prune(
+      SharedPreferences prefs, String justWritten) async {
+    final prefix = justWritten.substring(
+        0, justWritten.lastIndexOf(':') + 1);
+    final mine = prefs.getKeys()
+        .where((k) => k.startsWith(prefix)).toList();
+    if (mine.length <= kVideoResumeMaxEntriesPerAccount) return;
+    int stamp(String k) =>
+        int.tryParse((prefs.getString(k) ?? '').split(':').last) ?? 0;
+    mine.sort((a, b) => stamp(a).compareTo(stamp(b)));
+    for (final k in mine.take(
+        mine.length - kVideoResumeMaxEntriesPerAccount)) {
+      _lastSavedMs.remove(k);
+      await prefs.remove(k);
+    }
   }
 }

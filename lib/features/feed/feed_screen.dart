@@ -10,6 +10,7 @@ import '../post/post_card.dart';
 import '../stories/stories_screen.dart';
 import '../create_post/create_post_screen.dart';
 import '../profile/profile_screen.dart';
+import '../chats/chats_screen.dart' show DmScreen;
 import '../stories/create_story_screen.dart';
 import '../../host/push_calls.dart';
 import '../../host/realtime.dart';
@@ -184,8 +185,6 @@ List<dynamic> msRefreshVisibleFeedData(List<dynamic> visible,
       fresh['${e['id'] ?? ''}'] else e];
 }
 
-/// Promote + Advertisement slot after the 2nd post and then every
-/// 4th post, exactly the PWA Home pattern, now in every scope.
 /// Whether an incoming server sequence replaces the visible order
 /// wholesale instead of merging into it. Silent syncs merge (no
 /// reshuffle while reading) ONLY within the same feed epoch: the
@@ -202,8 +201,56 @@ bool shouldAdoptFeedOrder({required bool silent,
   (incomingEpoch != null && visibleEpoch != null &&
    incomingEpoch != visibleEpoch);
 
-bool feedSlotAfter(int postIndex) =>
-    postIndex == 1 || (postIndex + 1) % 4 == 0;
+/// Promote and Advertisement are separate slots, never the
+/// same slot and never back to back (Zenas 2026-12-30: the
+/// Promote card and an Advertisement card were split adjacent
+/// in School/Class). The old adjacent pair is split apart
+/// with real posts between them, at the same overall density
+/// as before: Promote after the 2nd post, Advertisement
+/// after the 4th, Promote after the 6th, Advertisement
+/// after the 8th, alternating in Home, School and Class
+/// alike. Ads stay ON: when no eligible promotion is left
+/// for a Promote slot, that slot shows the Advertisement
+/// card instead, still separated from the next Advertisement
+/// slot by real posts. A short feed (under 2 posts) gets
+/// exactly one card at the end, Promote when one is
+/// eligible, otherwise Advertisement, never both stacked.
+bool promoteSlotAfter(int postIndex) =>
+    postIndex >= 1 && (postIndex - 1) % 4 == 0;
+bool sponsoredSlotAfter(int postIndex) =>
+    postIndex >= 3 && (postIndex - 3) % 4 == 0;
+/// Back-compat name: the Promote slot.
+bool feedSlotAfter(int postIndex) => promoteSlotAfter(postIndex);
+
+/// The one-card-per-slot plan for a feed page. afterIndex is
+/// the post index the card follows; -1 means the end of a
+/// short feed. kind is 'promote' or 'sponsored'; promoIndex
+/// is the nth eligible promotion for a Promote slot. No two
+/// entries share an afterIndex, and consecutive entries are
+/// always separated by real posts, so a Promote card and an
+/// Advertisement card can never sit adjacent.
+List<({int afterIndex, String kind, int promoIndex})>
+    msFeedCardSlots({required int postCount, required int promoCount}) {
+  if (postCount < 2) {
+    return [
+      (afterIndex: -1,
+       kind: promoCount > 0 ? 'promote' : 'sponsored',
+       promoIndex: 0)
+    ];
+  }
+  final out = <({int afterIndex, String kind, int promoIndex})>[];
+  for (var i = 0; i < postCount; i++) {
+    if (promoteSlotAfter(i)) {
+      final promoIndex = (i - 1) ~/ 4;
+      out.add((afterIndex: i,
+        kind: promoIndex < promoCount ? 'promote' : 'sponsored',
+        promoIndex: promoIndex));
+    } else if (sponsoredSlotAfter(i)) {
+      out.add((afterIndex: i, kind: 'sponsored', promoIndex: -1));
+    }
+  }
+  return out;
+}
 /// Promote sequence for one feed page: slot n shows the nth
 /// eligible promotion and never cycles, so the same promoted
 /// card is not repeated anywhere in the same feed page
@@ -995,16 +1042,11 @@ class _FeedScreenState extends State<FeedScreen> {
     if (loading||error!=null) return Scaffold(body:SafeArea(
       child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     final me=ApiClient.instance.user ?? {};
-    final slotPromos=<int,Map<String,dynamic>?>{};
-    var slotCount=0;
-    for(var i=0;i<posts.length;i++){
-      if(feedSlotAfter(i)){
-        slotPromos[i]=promotedForSlot(visiblePromoted,slotCount);
-        slotCount++;
-      }
-    }
-    final shortFeedPromo=posts.length<2
-      ? promotedForSlot(visiblePromoted,0) : null;
+    // One card per slot, Promote and Advertisement in
+    // separate positions (see msFeedCardSlots).
+    final cardSlots={for(final s in msFeedCardSlots(
+        postCount:posts.length,promoCount:visiblePromoted.length))
+      s.afterIndex:s};
     return Stack(children:[
       // Pull-to-refresh is explicit: adopt the server sequence
       // (current epoch draw), never merge over the old order.
@@ -1064,34 +1106,39 @@ class _FeedScreenState extends State<FeedScreen> {
             ])),
           const SizedBox(height:12),
         ],
-        // Promote + Advertisement cards in Home, School and Class
-        // alike (PWA Home pattern): after the 2nd post, then every
-        // 4th, next eligible Promote (once per page) then Advertisement.
-        // Short feeds still get one slot at the end.
+        // Promote and Advertisement cards in Home, School and
+        // Class alike, in separate slots with real posts
+        // between them, never back to back in one slot:
+        // Promote after the 2nd post, Advertisement after
+        // the 4th, alternating.
+        // Short feeds get exactly one card at the end.
         for (var i=0;i<posts.length;i++) ...[
           PostCard(key:ValueKey('post-${(posts[i] as Map)['id']}'),
             post:Map<String,dynamic>.from(posts[i] as Map),
             onChanged:()=>load(silent:true),scope:widget.scope),
           const SizedBox(height:12),
-          if (feedSlotAfter(i)) ...[
-            if (slotPromos[i]!=null) ...[
+          if (cardSlots[i]!=null) ...[
+            if (cardSlots[i]!.kind=='promote')
               PromotedCard(
                 // Slot in the key: sibling slots must never share a key.
-                key:ValueKey('promo-slot-$i-${slotPromos[i]!['promo_id']}'),
-                promo:slotPromos[i]!,
-                scope:widget.scope),
-              const SizedBox(height:12)],
-            SponsoredCard(key:ValueKey('sponsored-slot-$i')),
+                key:ValueKey('promo-slot-$i-'
+                  '${promotedForSlot(visiblePromoted,cardSlots[i]!.promoIndex)!['promo_id']}'),
+                promo:promotedForSlot(
+                  visiblePromoted,cardSlots[i]!.promoIndex)!,
+                scope:widget.scope)
+            else
+              SponsoredCard(key:ValueKey('sponsored-slot-$i')),
             const SizedBox(height:12)],
         ],
-        if (posts.length<2) ...[
-          if (shortFeedPromo!=null) ...[
+        if (posts.length<2 && cardSlots[-1]!=null) ...[
+          if (cardSlots[-1]!.kind=='promote')
             PromotedCard(
-              key:ValueKey('promo-slot-short-${shortFeedPromo['promo_id']}'),
-              promo:shortFeedPromo,
-              scope:widget.scope),
-            const SizedBox(height:12)],
-          const SponsoredCard(key:ValueKey('sponsored-short'))],
+              key:ValueKey('promo-slot-short-'
+                '${promotedForSlot(visiblePromoted,0)!['promo_id']}'),
+              promo:promotedForSlot(visiblePromoted,0)!,
+              scope:widget.scope)
+          else
+            const SponsoredCard(key:ValueKey('sponsored-short'))],
       ]))),
       // Correction 8 Home bubble: round Create Post button floating
       // bottom-right, above the bottom navigation (circled by
@@ -1111,11 +1158,59 @@ class _FeedScreenState extends State<FeedScreen> {
 
 
 /// Promote card from GET /api/promoted, sequenced through active
-/// promotions in Home, School and Class feeds. Internal promos
-/// show the promoted post with Like/Comment/Share; external
-/// promos show the business creative. Actions follow the promo
-/// purpose exactly like the PWA promotedCardHTML, and every
+/// promotions in Home, School and Class feeds. ONE card: the
+/// Promote header (avatar and name) opens the Promote profile,
+/// an internal promotion shows the original post with its real
+/// likes/comments/shares counts and a Like button that shows
+/// Liked state plus count and toggles the original post
+/// reaction, and every purpose (visibility, like, click,
+/// visit, message, add_friend) has a working action for both
+/// internal and external promotions. The backend returns
+/// promote_account_id, likes, comments, shares and myReaction
+/// for the internal original; every field is optional here, so
+/// an older payload without them still renders with zero
+/// counts and the header still opens Promote by name. Every
 /// view/action reports /api/promote/event.
+
+/// First non-empty string field, never the text "null".
+String msPromoString(Map pr, List<String> keys) {
+  for (final key in keys) {
+    final v = pr[key];
+    if (v == null) continue;
+    final s = '$v'.trim();
+    if (s.isNotEmpty && s != 'null') return s;
+  }
+  return '';
+}
+
+/// The Promote account id for the header tap, when the backend
+/// sends it (promote_account_id, or a nested promote_account).
+String msPromoteAccountId(Map pr) {
+  final direct = msPromoString(
+      pr, const ['promote_account_id', 'promoteAccountId']);
+  if (direct.isNotEmpty) return direct;
+  final nested = pr['promote_account'] ?? pr['promoteAccount'];
+  if (nested is Map) {
+    return msPromoString(nested, const ['id', 'uid', 'user_id']);
+  }
+  return '';
+}
+
+/// A count field as an int, or null when the payload does not
+/// carry it (older backend), so the card can fall back to 0
+/// for an internal original and hide the row for external.
+int? msPromoCount(Map pr, List<String> keys) {
+  for (final key in keys) {
+    final v = pr[key];
+    if (v is num) return v.toInt();
+    if (v is String && v.trim().isNotEmpty) {
+      final parsed = int.tryParse(v.trim());
+      if (parsed != null) return parsed;
+    }
+  }
+  return null;
+}
+
 class PromotedCard extends StatefulWidget {
   final Map<String,dynamic> promo;
   final String scope;
@@ -1125,11 +1220,77 @@ class PromotedCard extends StatefulWidget {
 }
 class _PromotedCardState extends State<PromotedCard> {
   static final _viewed=<String>{};
-  bool liked=false;
+  int? _likes; int? _comments; int? _shares;
+  bool _liked=false; bool _likeBusy=false;
+  bool _friendSent=false; bool _friendBusy=false;
   Map<String,dynamic> get pr=>widget.promo;
   bool get internal=>'${pr['kind'] ?? ''}'=='internal';
-  String get purpose=>'${pr['purpose'] ?? 'visibility'}';
-  @override void initState(){super.initState();event('view');}
+  String get purpose{
+    final p=msPromoString(pr,const ['purpose']);
+    return p.isEmpty?'visibility':p;
+  }
+  String get postId=>msPromoString(pr,const ['post_id','postId']);
+  String get authorId=>
+    msPromoString(pr,const ['author_id','authorId','uid']);
+  bool get _authorIsMe=>
+    authorId.isNotEmpty && authorId==ApiClient.instance.myId;
+  int get likes=>_likes ?? 0;
+  int get comments=>_comments ?? 0;
+  int get shares=>_shares ?? 0;
+
+  void _adopt(Map<String,dynamic> p){
+    _likes=msPromoCount(p,const ['likes','like_count','likeCount']);
+    _comments=msPromoCount(
+      p,const ['comments','comment_count','commentCount']);
+    _shares=msPromoCount(
+      p,const ['shares','share_count','shareCount']);
+    final reaction=msPromoString(
+      p,const ['myReaction','my_reaction']);
+    _liked=reaction.isNotEmpty || p['liked']==true;
+  }
+  @override void initState(){
+    super.initState(); _adopt(widget.promo); event('view');
+  }
+  @override void didUpdateWidget(PromotedCard old){
+    super.didUpdateWidget(old);
+    final samePromo=
+      '${old.promo['promo_id'] ?? ''}'=='${pr['promo_id'] ?? ''}' &&
+      '${old.promo['post_id'] ?? ''}'=='${pr['post_id'] ?? ''}';
+    if(!samePromo){
+      _adopt(pr); _friendSent=false; _friendBusy=false;
+      event('view');
+      return;
+    }
+    // Same promotion, fresher payload (explicit reload): adopt
+    // counts/state only when the payload itself changed, so a
+    // local optimistic Like is never overwritten by stale data.
+    final freshLikes=msPromoCount(
+      pr,const ['likes','like_count','likeCount']);
+    final oldLikes=msPromoCount(
+      old.promo,const ['likes','like_count','likeCount']);
+    if(freshLikes!=null && freshLikes!=oldLikes) _likes=freshLikes;
+    final freshComments=msPromoCount(
+      pr,const ['comments','comment_count','commentCount']);
+    final oldComments=msPromoCount(
+      old.promo,const ['comments','comment_count','commentCount']);
+    if(freshComments!=null && freshComments!=oldComments) {
+      _comments=freshComments;
+    }
+    final freshShares=msPromoCount(
+      pr,const ['shares','share_count','shareCount']);
+    final oldShares=msPromoCount(
+      old.promo,const ['shares','share_count','shareCount']);
+    if(freshShares!=null && freshShares!=oldShares) {
+      _shares=freshShares;
+    }
+    final freshReaction=msPromoString(
+      pr,const ['myReaction','my_reaction']);
+    final oldReaction=msPromoString(
+      old.promo,const ['myReaction','my_reaction']);
+    if(freshReaction!=oldReaction || pr['liked']!=old.promo['liked']) {
+      _liked=freshReaction.isNotEmpty || pr['liked']==true;
+    }
+  }
   void event(String kind){
     final id='${pr['promo_id'] ?? ''}';
     if(id.isEmpty) return;
@@ -1137,124 +1298,329 @@ class _PromotedCardState extends State<PromotedCard> {
     ApiClient.instance.postJson('/api/promote/event',
       {'promo_id':id,'event':kind}).catchError((_)=>null);
   }
-  Map<String,dynamic> get postMap=>{'id':pr['post_id'],
+  Map<String,dynamic> get postMap=>{'id':postId,
     'text':pr['text'],'image':pr['image'],'type':'Promoted',
-    'author':{'id':pr['author_id'],'name':pr['name'],
+    'likes':likes,'like_count':likes,
+    'comments':comments,'comment_count':comments,
+    'shares':shares,'share_count':shares,
+    'liked':_liked,'myReaction':_liked?'love':null,
+    'author':{'id':authorId,'name':pr['name'],
       'avatar':ApiClient.instance.userMedia(pr,'avatar'),'school':pr['school'],
       'class_level':pr['class_level']}};
   Future<void> openLink(String url) async {
     final uri=Uri.tryParse(url);
     if(uri!=null && (uri.scheme=='https' || uri.scheme=='http')){
       await launchUrl(uri,mode:LaunchMode.externalApplication);
-    } else if(mounted) snack(context,'Link is opening soon.');
+    } else if(mounted) { snack(context,'Link is opening soon.'); }
   }
-  Widget actionBtn(IconData icon,String label,VoidCallback onTap)=>
-    Expanded(child:InkWell(onTap:onTap,
+  /// Header tap: the Promote profile itself. The account id
+  /// rides along when the backend sends promote_account_id;
+  /// without it the profile screen resolves Promote by name.
+  void openPromoteProfile(BuildContext c){
+    openUserProfile(c,{'id':msPromoteAccountId(pr),'name':'Promote',
+      'avatar':msPromoString(
+        pr,const ['promote_avatar','promoteAvatar'])});
+  }
+  void openAuthorProfile(BuildContext c){
+    openUserProfile(c,{'id':authorId,'name':pr['name'],
+      'avatar':ApiClient.instance.userMedia(pr,'avatar'),
+      'school':pr['school'],'class_level':pr['class_level']});
+  }
+  String get _link=>msPromoString(pr,const ['link_url','linkUrl','link']);
+  String get _whatsappDigits=>
+    msPromoString(pr,const ['whatsapp','whatsapp_number'])
+      .replaceAll(RegExp(r'[^0-9]'),'');
+  /// External purpose fallback chain: the business link, then
+  /// WhatsApp, then the Promote profile, never a dead tap.
+  void openExternalTarget(BuildContext c,{bool whatsappFirst=false}){
+    final wa=_whatsappDigits;
+    if(whatsappFirst && wa.isNotEmpty){
+      openLink('https://wa.me/$wa'); return;
+    }
+    if(_link.isNotEmpty){ openLink(_link); return; }
+    if(wa.isNotEmpty){ openLink('https://wa.me/$wa'); return; }
+    if(msPromoteAccountId(pr).isNotEmpty){ openPromoteProfile(c); return; }
+    snack(c,'Link is opening soon.');
+  }
+  /// Like toggles the ORIGINAL post reaction (internal), with
+  /// the count and Liked state updating instantly and then
+  /// reconciling from the server response. External Like is
+  /// the promote event plus local Liked state and count when
+  /// the payload carries one. Double taps cannot race.
+  Future<void> toggleLike() async {
+    if(_likeBusy) return;
+    final was=_liked;
+    if(!internal){
+      if(!was) event('like');
+      setState((){
+        _liked=!was;
+        if(_likes!=null) {
+          _likes=(_likes!+(was?-1:1)).clamp(0,1<<30);
+        }
+      });
+      return;
+    }
+    if(postId.isEmpty){
+      snack(context,'This post is opening soon.'); return;
+    }
+    final oldCount=likes;
+    setState((){
+      _likeBusy=true; _liked=!was;
+      _likes=(oldCount+(was?-1:1)).clamp(0,1<<30);
+    });
+    if(!was) event('like');
+    try{
+      final r=await ApiClient.instance.postJson(
+        '/api/posts/$postId/react',{'reaction':'love'});
+      if(mounted && r is Map){
+        setState((){
+          final serverLikes=msPromoCount(
+            Map<String,dynamic>.from(r),
+            const ['likes','like_count','likeCount']);
+          if(serverLikes!=null) _likes=serverLikes;
+          if(r.containsKey('myReaction') ||
+              r.containsKey('my_reaction')){
+            _liked=msPromoString(Map<String,dynamic>.from(r),
+              const ['myReaction','my_reaction']).isNotEmpty;
+          } else if(r['liked'] is bool){
+            _liked=r['liked']==true;
+          }
+          final serverComments=msPromoCount(
+            Map<String,dynamic>.from(r),
+            const ['comments','comment_count','commentCount']);
+          if(serverComments!=null) _comments=serverComments;
+          final serverShares=msPromoCount(
+            Map<String,dynamic>.from(r),
+            const ['shares','share_count','shareCount']);
+          if(serverShares!=null) _shares=serverShares;
+        });
+      }
+    }catch(e){
+      if(mounted){
+        setState((){ _liked=was; _likes=oldCount; });
+        snack(context,'$e');
+      }
+    } finally {
+      if(mounted) setState(()=>_likeBusy=false);
+    }
+  }
+  void openComments(BuildContext c){
+    event('comment');
+    Navigator.push(c,MaterialPageRoute(builder:(_)=>
+      CommentsScreen(postId:postId,post:postMap)));
+  }
+  void sharePromo(BuildContext c){
+    event('share');
+    if(internal){
+      showPostShareSheet(c,postMap,onForwarded:(){
+        if(!mounted) return;
+        final next=msShareCountAfterForward(
+          postMap,msSessionSharedPostIds);
+        msSessionSharedPostIds.add(postId);
+        setState(()=>_shares=next);
+      });
+    } else {
+      copyText(c,'${pr['business'] ?? 'Promote'} - '
+        '${pr['promo_text'] ?? pr['text'] ?? 'See this advert on MiddleSchools.'}'
+        '${_link.isEmpty?'':' $_link'}');
+    }
+  }
+  Future<void> addFriend(BuildContext c) async {
+    if(_friendBusy || _friendSent) return;
+    event('add_friend');
+    if(!internal){ openExternalTarget(c,whatsappFirst:true); return; }
+    if(authorId.isEmpty || _authorIsMe){
+      snack(c,'This is your own post.'); return;
+    }
+    setState(()=>_friendBusy=true);
+    try{
+      await ApiClient.instance.postJson('/api/friends/request',
+        {'userId':authorId});
+      if(mounted){
+        setState(()=>_friendSent=true);
+        snack(context,'Friend request sent.');
+      }
+    }catch(e){ if(mounted) snack(context,'$e'); }
+    finally { if(mounted) setState(()=>_friendBusy=false); }
+  }
+  /// click / visit / message purpose tap, internal and
+  /// external. Internal message opens the DM directly;
+  /// internal click/visit opens the link or the author
+  /// profile; external opens link or WhatsApp.
+  void purposeTap(BuildContext c){
+    event(purpose);
+    if(purpose=='message'){
+      if(internal && authorId.isNotEmpty && !_authorIsMe){
+        Navigator.push(c,MaterialPageRoute(builder:(_)=>DmScreen(
+          userId:authorId,name:'${pr['name'] ?? 'Student'}',
+          avatar:ApiClient.instance.userMedia(pr,'avatar'),
+          verified:hasVerifiedBadge({'name':pr['name']}),
+          pinkBadge:isPinkBadge('${pr['name'] ?? ''}'))));
+      } else if(internal){
+        openAuthorProfile(c);
+      } else {
+        openExternalTarget(c,whatsappFirst:true);
+      }
+      return;
+    }
+    // click and visit
+    if(_link.isNotEmpty){ openLink(_link); return; }
+    if(internal){ openAuthorProfile(c); return; }
+    openExternalTarget(c);
+  }
+  Widget actionBtn(IconData icon,String label,VoidCallback? onTap,
+      {Key? key,Color? color})=>
+    Expanded(child:InkWell(key:key,onTap:onTap,
       child:Padding(padding:const EdgeInsets.symmetric(vertical:8),
         child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-          Icon(icon,size:18),const SizedBox(width:6),
-          Text(label,style:const TextStyle(fontSize:12.5,
-            fontWeight:FontWeight.w800)),
+          Icon(icon,size:18,color:color),const SizedBox(width:6),
+          Flexible(child:FittedBox(fit:BoxFit.scaleDown,
+            child:Text(label,style:TextStyle(fontSize:12.5,
+              fontWeight:FontWeight.w800,color:color)))),
         ]))));
-  Widget? actionRow(BuildContext c){
+  Widget actionRow(BuildContext c,List<Widget> children){
     final dark=Theme.of(c).brightness==Brightness.dark;
-    Widget row(List<Widget> children)=>Column(children:[
+    return Column(children:[
       const SizedBox(height:9),
       Divider(height:1,thickness:1,
         color:dark?const Color(0xFF2A2A2A):MsColors.line),
       Row(children:children)]);
-    if(internal && purpose=='like'){
-      return row([
-        actionBtn(liked?ExpoIcons.favorite:ExpoIcons.favorite_border,
-          'Like',() async {
-            event('like');
-            setState(()=>liked=!liked);
-            try{ await ApiClient.instance.postJson(
-              '/api/posts/${pr['post_id']}/react',{'reaction':'love'});
-            }catch(e){ if(mounted){ setState(()=>liked=!liked);
-              snack(context,'$e'); } }
-          }),
-        actionBtn(ExpoIcons.mode_comment_outlined,'Comment',(){
-          event('comment');
-          Navigator.push(c,MaterialPageRoute(builder:(_)=>
-            CommentsScreen(postId:'${pr['post_id']}',post:postMap)));
-        }),
-        actionBtn(ExpoIcons.share_outlined,'Share',(){
-          event('share'); showPostShareSheet(c,postMap);
-        }),
-      ]);
+  }
+  String countLabel(int n,String singular,String plural)=>
+    '$n ${n==1?singular:plural}';
+  /// Counts row for the internal original (likes, comments,
+  /// shares from /api/promoted, zero when an older payload
+  /// omits them). External shows it only when counts arrive.
+  Widget? countsRow(){
+    if(!internal && _likes==null && _comments==null &&
+        _shares==null) { return null; }
+    const style=TextStyle(color:MsColors.muted,fontSize:12,
+      fontWeight:FontWeight.w700);
+    return Padding(key:const ValueKey('promote-counts'),
+      padding:const EdgeInsets.only(top:9),
+      child:Wrap(spacing:14,runSpacing:2,children:[
+        Text(countLabel(likes,'like','likes'),style:style),
+        Text(countLabel(comments,'comment','comments'),style:style),
+        Text(countLabel(shares,'share','shares'),style:style),
+      ]));
+  }
+  Widget likeBtn(BuildContext c)=>actionBtn(
+    _liked?ExpoIcons.favorite:ExpoIcons.favorite_border,
+    internal || _likes!=null
+      ? '${_liked?'Liked':'Like'} $likes'
+      : (_liked?'Liked':'Like'),
+    _likeBusy?null:toggleLike,
+    key:const ValueKey('promote-like'),
+    color:_liked?MsColors.red:null);
+  /// Every purpose, internal and external, has an action row.
+  /// Internal always carries Like/Comment/Share on the
+  /// original post (visibility and like included), plus its
+  /// purpose button for click/visit/message/add_friend.
+  /// External carries its purpose button plus Share, and
+  /// Like for visibility/like.
+  List<Widget> actionRows(BuildContext c){
+    if(internal){
+      final rows=<Widget>[actionRow(c,[
+        likeBtn(c),
+        actionBtn(ExpoIcons.mode_comment_outlined,
+          'Comment $comments',()=>openComments(c),
+          key:const ValueKey('promote-comment')),
+        actionBtn(ExpoIcons.share_outlined,
+          'Share $shares',()=>sharePromo(c),
+          key:const ValueKey('promote-share')),
+      ])];
+      if(purpose=='click' || purpose=='visit'){
+        rows.add(actionRow(c,[
+          actionBtn(ExpoIcons.campaign_outlined,
+            purpose=='click'?'Click':'Visit',()=>purposeTap(c),
+            key:const ValueKey('promote-purpose')),
+        ]));
+      } else if(purpose=='message'){
+        rows.add(actionRow(c,[
+          actionBtn(ExpoIcons.chat_bubble_outline,'Message',
+            ()=>purposeTap(c),
+            key:const ValueKey('promote-purpose')),
+        ]));
+      } else if(purpose=='add_friend'){
+        rows.add(actionRow(c,[
+          actionBtn(
+            _friendSent?ExpoIcons.check_circle
+              :ExpoIcons.person_add_outlined,
+            _authorIsMe?'Your post'
+              :_friendSent?'Request sent':'Add friend',
+            (_friendBusy || _friendSent || _authorIsMe)
+              ?null:()=>addFriend(c),
+            key:const ValueKey('promote-purpose')),
+        ]));
+      }
+      return rows;
     }
-    if(purpose=='visit' || purpose=='click'){
-      final label=purpose=='click'?'Click':'Visit';
-      return row([actionBtn(ExpoIcons.campaign_outlined,label,(){
-        event(purpose);
-        final link='${pr['link_url'] ?? ''}';
-        if(link.isNotEmpty) openLink(link);
-        else if(internal) openUserProfile(c,
-          {'id':pr['author_id'],'name':pr['name'],
-           'avatar':ApiClient.instance.userMedia(pr,'avatar')});
-      })]);
+    final share=actionBtn(ExpoIcons.share_outlined,'Share',
+      ()=>sharePromo(c),key:const ValueKey('promote-share'));
+    switch(purpose){
+      case 'click':
+      case 'visit':
+        return [actionRow(c,[
+          actionBtn(ExpoIcons.campaign_outlined,
+            purpose=='click'?'Click':'Visit',()=>purposeTap(c),
+            key:const ValueKey('promote-purpose')),
+          share,
+        ])];
+      case 'message':
+        return [actionRow(c,[
+          actionBtn(ExpoIcons.chat_bubble_outline,'Message',
+            ()=>purposeTap(c),
+            key:const ValueKey('promote-purpose')),
+          share,
+        ])];
+      case 'add_friend':
+        return [actionRow(c,[
+          actionBtn(ExpoIcons.person_add_outlined,'Add friend',
+            ()=>addFriend(c),
+            key:const ValueKey('promote-purpose')),
+          share,
+        ])];
+      default: // visibility, like, and any unknown purpose
+        return [actionRow(c,[
+          likeBtn(c),
+          share,
+          if(_link.isNotEmpty)
+            actionBtn(ExpoIcons.campaign_outlined,'Visit',
+              (){ event('visit'); openLink(_link); },
+              key:const ValueKey('promote-purpose')),
+        ])];
     }
-    if(internal && purpose=='add_friend' &&
-        '${pr['author_id'] ?? ''}'!=ApiClient.instance.myId){
-      return row([actionBtn(ExpoIcons.person_add_outlined,
-        'Add friend',() async {
-          event('add_friend');
-          try{ await ApiClient.instance.postJson('/api/friends/request',
-              {'userId':pr['author_id']});
-            if(mounted) snack(context,'Friend request sent.');
-          }catch(e){ if(mounted) snack(context,'$e'); }
-        })]);
-    }
-    if(purpose=='message'){
-      return row([actionBtn(ExpoIcons.chat_bubble_outline,'Message',(){
-        event('message');
-        if(internal){
-          openUserProfile(c,{'id':pr['author_id'],'name':pr['name'],
-            'avatar':ApiClient.instance.userMedia(pr,'avatar')});
-        } else {
-          final wa='${pr['whatsapp'] ?? ''}'
-            .replaceAll(RegExp(r'[^0-9]'),'');
-          if(wa.isNotEmpty) openLink('https://wa.me/$wa');
-        }
-      })]);
-    }
-    if(!internal && purpose=='like'){
-      return row([
-        actionBtn(liked?ExpoIcons.favorite:ExpoIcons.favorite_border,
-          'Like',(){ event('like'); setState(()=>liked=!liked); }),
-        actionBtn(ExpoIcons.share_outlined,'Share',() async {
-          event('share');
-          final link='${pr['link_url'] ?? ''}';
-          copyText(c,'${pr['business'] ?? 'Promote'} - '
-            '${pr['promo_text'] ?? 'See this advert on MiddleSchools.'}'
-            '${link.isEmpty?'':' $link'}');
-        }),
-      ]);
-    }
-    return null;
   }
   @override Widget build(BuildContext c){
     final media=ApiClient.instance
       .mediaUrl(pr['creative'] ?? pr['image']);
-    final actions=actionRow(c);
+    final counts=countsRow();
     return MsCard(padding:const EdgeInsets.fromLTRB(14,11,14,4),
       child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
-          // Advert profile picture: bundled logo, always
-          // displays, zero student data (the network avatar
-          // was blank on Lite, same fix as SponsoredCard).
-          ClipOval(child:Image.asset('assets/icon/icon-512.png',
-            width:36,height:36,fit:BoxFit.cover,cacheWidth:108)),
-          const SizedBox(width:9),
-          Expanded(child:Column(
-            crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const VerifiedName(name:'Promote',size:14.5,
-              badge:true,pink:true),
-            const Text('Admin - Sponsored',style:TextStyle(
-              color:MsColors.muted,fontSize:11.5,
-              fontWeight:FontWeight.w600)),
-          ])),
+          // Promote header: avatar and name open the Promote
+          // profile. Bundled logo always displays, zero
+          // student data (the network avatar was blank on
+          // Lite, same fix as SponsoredCard).
+          Expanded(child:Semantics(button:true,
+            label:'Open Promote profile',
+            child:InkWell(key:const ValueKey('promote-profile-header'),
+              onTap:()=>openPromoteProfile(c),
+              borderRadius:BorderRadius.circular(12),
+              child:Row(children:[
+                ClipOval(child:Image.asset('assets/icon/icon-512.png',
+                  width:36,height:36,fit:BoxFit.cover,cacheWidth:108)),
+                const SizedBox(width:9),
+                const Expanded(child:Column(
+                  crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  VerifiedName(name:'Promote',size:14.5,
+                    badge:true,pink:true),
+                  Text('Admin - Sponsored',style:TextStyle(
+                    color:MsColors.muted,fontSize:11.5,
+                    fontWeight:FontWeight.w600)),
+                ])),
+              ])))),
+          const SizedBox(width:8),
           Container(padding:const EdgeInsets.symmetric(
               horizontal:8,vertical:3),
             decoration:BoxDecoration(color:MsColors.grey,
@@ -1265,10 +1631,7 @@ class _PromotedCardState extends State<PromotedCard> {
         const SizedBox(height:9),
         if(internal) ...[
           InkWell(
-            onTap:()=>openUserProfile(c,{'id':pr['author_id'],
-              'name':pr['name'],'avatar':ApiClient.instance.userMedia(pr,'avatar'),
-              'school':pr['school'],
-              'class_level':pr['class_level']}),
+            onTap:()=>openAuthorProfile(c),
             child:Row(children:[
               MsAvatar(name:'${pr['name'] ?? 'Student'}',
                 imageUrl:ApiClient.instance.userMedia(pr,'avatar'),radius:15),
@@ -1293,9 +1656,9 @@ class _PromotedCardState extends State<PromotedCard> {
           if('${pr['business'] ?? ''}'.isNotEmpty)
             Text('${pr['business']}',style:const TextStyle(
               fontSize:14.5,fontWeight:FontWeight.w900)),
-          if('${pr['promo_text'] ?? ''}'.isNotEmpty) ...[
+          if('${pr['promo_text'] ?? pr['text'] ?? ''}'.isNotEmpty) ...[
             const SizedBox(height:3),
-            Text('${pr['promo_text']}',style:const TextStyle(
+            Text('${pr['promo_text'] ?? pr['text']}',style:const TextStyle(
               fontSize:13.5,height:1.38,fontWeight:FontWeight.w600))],
         ],
         if(media.isNotEmpty) ...[const SizedBox(height:9),
@@ -1326,7 +1689,8 @@ class _PromotedCardState extends State<PromotedCard> {
                     fit:BoxFit.contain,
                     width:double.infinity,
                     height:double.infinity)))],
-        if(actions!=null) actions else const SizedBox(height:8),
+        if(counts!=null) counts,
+        ...actionRows(c),
       ]));
   }
 }

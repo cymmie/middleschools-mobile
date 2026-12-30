@@ -93,9 +93,15 @@ void main() {
   });
 
   group('promote and advertisement slots', () {
-    test('slot after 2nd post then every 4th', () {
+    test('promote and advertisement in separate slots', () {
+      // One card slot every 4 posts, alternating, never the
+      // same slot and never back to back.
+      expect([for (var i = 0; i < 14; i++) if (promoteSlotAfter(i)) i],
+          [1, 5, 9, 13]);
+      expect([for (var i = 0; i < 14; i++) if (sponsoredSlotAfter(i)) i],
+          [3, 7, 11]);
       expect([for (var i = 0; i < 10; i++) if (feedSlotAfter(i)) i],
-          [1, 3, 7]);
+          [1, 5, 9]);
     });
     test('sequence is preserved and never repeats in one page', () {
       // Correction 4: slot 2 used to wrap back to p1, repeating

@@ -101,8 +101,8 @@ void main() {
       expect(msCacheBytesOk(MsCacheKind.photo, [0x89, 0x50, 0x4e, 0x47]),
           isTrue);
     });
-    test('version stays prepared v0.3.40', () {
-      expect(read('pubspec.yaml'), contains('version: 0.3.40+43'));
+    test('version stays prepared v0.3.41', () {
+      expect(read('pubspec.yaml'), contains('version: 0.3.41+44'));
     });
   });
 }

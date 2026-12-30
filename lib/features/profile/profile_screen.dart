@@ -45,6 +45,74 @@ Map<String,dynamic> mergeProfileUser(Map<String,dynamic> base,
   return out;
 }
 
+/// Correction 2: the profile header is four separate lines,
+/// full name, then school alone, then class alone, then
+/// city and state alone, because a long school name needs
+/// the whole line and must never squeeze the class onto it.
+/// The badge stays beside the name, the Admin pill stays
+/// beside the name on the student's own profile, and the
+/// crown on the picture, stats and buttons are untouched.
+/// An empty school or class (official accounts) drops only
+/// its own line.
+class MsProfileHeaderLines extends StatelessWidget {
+  final String name; final bool badge; final bool pink;
+  final String school; final String klass; final bool admin;
+  const MsProfileHeaderLines({super.key,required this.name,
+    this.badge=false,this.pink=false,this.school='',
+    this.klass='',this.admin=false});
+  @override Widget build(BuildContext c)=>Column(
+    crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Row(children:[
+      Flexible(child:VerifiedName(name:name,size:27,
+        badge:badge,pink:pink)),
+      if(admin) ...[
+        const SizedBox(width:8),
+        Container(padding:const EdgeInsets.symmetric(
+            horizontal:9,vertical:4),
+          decoration:BoxDecoration(color:MsColors.black,
+            borderRadius:BorderRadius.circular(12)),
+          child:const Row(mainAxisSize:MainAxisSize.min,children:[
+            Icon(ExpoIcons.workspace_premium_rounded,
+              color:MsColors.pink,size:13),
+            SizedBox(width:4),
+            Text('Admin',style:TextStyle(color:Colors.white,
+              fontSize:11,fontWeight:FontWeight.w900))])),
+      ],
+    ]),
+    if(school.trim().isNotEmpty) ...[
+      const SizedBox(height:7),
+      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Icon(ExpoIcons.school_outlined,size:16,
+          color:MsColors.muted),
+        const SizedBox(width:5),
+        Expanded(child:Text(school.trim(),
+          style:const TextStyle(fontWeight:FontWeight.w800,
+            fontSize:13.5))),
+      ]),
+    ],
+    if(klass.trim().isNotEmpty) ...[
+      const SizedBox(height:7),
+      Row(children:[
+        const Icon(ExpoIcons.groups_outlined,size:16,
+          color:MsColors.muted),
+        const SizedBox(width:5),
+        Expanded(child:Text(klass.trim(),
+          style:const TextStyle(fontWeight:FontWeight.w800,
+            fontSize:13.5))),
+      ]),
+    ],
+    const SizedBox(height:7),
+    const Row(children:[
+      Icon(ExpoIcons.location_on_rounded,size:15,
+        color:MsColors.yellow),
+      SizedBox(width:4),
+      Text('Saki, Oyo State',
+        style:TextStyle(color:MsColors.muted,fontSize:12.5,
+          fontWeight:FontWeight.w600)),
+    ]),
+  ]);
+}
+
 /// PWA watchword: Edit Bio edits the bio only (POST /api/profile
 /// {bio}, 160 characters max). Name and school/class can never
 /// be changed here; picture/cover live in the three-dots menu.
@@ -267,33 +335,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       const SizedBox(height:50),
       Padding(padding:const EdgeInsets.symmetric(horizontal:18),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-        VerifiedName(name:'${u['name'] ?? 'Student'}',size:27,
-          badge:hasVerifiedBadge(u)||isAdmin,pink:isPinkBadge('${u['name']}')||isAdmin),
-        const SizedBox(height:7),
-        Wrap(spacing:8,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
-          if(isAdmin) Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:4),
-            decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(12)),
-            child:const Row(mainAxisSize:MainAxisSize.min,children:[
-              Icon(ExpoIcons.workspace_premium_rounded,color:MsColors.pink,size:13),
-              SizedBox(width:4),
-              Text('Admin',style:TextStyle(color:Colors.white,
-                fontSize:11,fontWeight:FontWeight.w900))])),
-          Row(mainAxisSize:MainAxisSize.min,children:[
-            const Icon(ExpoIcons.school_outlined,size:16,color:MsColors.muted),
-            const SizedBox(width:5),
-            Text('${u['school'] ?? ''}'
-              '${'${u['class_level'] ?? u['classLevel'] ?? ''}'.isNotEmpty
-                ? '  \u2022  ${u['class_level'] ?? u['classLevel']}' : ''}',
-              style:const TextStyle(fontWeight:FontWeight.w800,fontSize:13.5)),
-          ]),
-        ]),
-        const SizedBox(height:7),
-        const Row(children:[
-          Icon(ExpoIcons.location_on_rounded,size:15,color:MsColors.yellow),
-          SizedBox(width:4),
-          Text('Saki, Oyo State',
-            style:TextStyle(color:MsColors.muted,fontSize:12.5,fontWeight:FontWeight.w600)),
-        ]),
+        MsProfileHeaderLines(name:'${u['name'] ?? 'Student'}',
+          badge:hasVerifiedBadge(u)||isAdmin,
+          pink:isPinkBadge('${u['name']}')||isAdmin,
+          school:'${u['school'] ?? ''}',
+          klass:'${u['class_level'] ?? u['classLevel'] ?? ''}',
+          admin:isAdmin),
         if('${u['bio'] ?? ''}'.isNotEmpty) Padding(
           padding:const EdgeInsets.only(top:8),child:Text('${u['bio']}')),
         const SizedBox(height:18),
@@ -746,26 +793,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
           Padding(padding:const EdgeInsets.symmetric(horizontal:18),
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,
               children:[
-            VerifiedName(name:name,size:27,
-              badge:hasVerifiedBadge(u),pink:isPinkBadge(name)),
-            const SizedBox(height:7),
-            if('${u['school'] ?? ''}'.isNotEmpty) Row(children:[
-              const Icon(ExpoIcons.school_outlined,size:16,
-                color:MsColors.muted),
-              const SizedBox(width:5),
-              Expanded(child:Text(
-                '${u['school']}${klass.isNotEmpty?'  \u2022  $klass':''}',
-                style:const TextStyle(fontWeight:FontWeight.w800,
-                  fontSize:13.5))),
-            ]),
-            const SizedBox(height:7),
-            const Row(children:[
-              Icon(ExpoIcons.location_on_rounded,size:15,
-                color:MsColors.yellow),
-              SizedBox(width:4),
-              Text('Saki, Oyo State',style:TextStyle(color:MsColors.muted,
-                fontSize:12.5,fontWeight:FontWeight.w600)),
-            ]),
+            MsProfileHeaderLines(name:name,
+              badge:hasVerifiedBadge(u),pink:isPinkBadge(name),
+              school:'${u['school'] ?? ''}',klass:klass),
             if('${u['bio'] ?? ''}'.isNotEmpty) Padding(
               padding:const EdgeInsets.only(top:8),
               child:Text('${u['bio']}')),

@@ -1,4 +1,5 @@
 
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'expo_icons.dart';
@@ -637,9 +638,12 @@ class MsVideoPlayer extends StatefulWidget {
   final bool fullscreen;
   final String posterUrl;
   final bool explicitIntent;
+  /// Stable post/video identity for per-student resume
+  /// (Correction 4); empty falls back to the canonical URL.
+  final String resumeId;
   const MsVideoPlayer({super.key,required this.url,this.autoplay=true,
     this.initialVolume=1,this.fullscreen=false,this.posterUrl='',
-    this.explicitIntent=false});
+    this.explicitIntent=false,this.resumeId=''});
   @override State<MsVideoPlayer> createState()=>_MsVideoPlayerState();
 }
 class _MsVideoPlayerState extends State<MsVideoPlayer>
@@ -650,6 +654,19 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
   bool _userPaused=false; int _loadGen=0; bool _playRequested=false;
   bool _tapStarted=false;
   MsCacheCancelToken? _downloadToken;
+  // Account and identity captured when this controller
+  // loads, so a save on dispose can never land under a
+  // different student who signed in afterwards.
+  String _resumeAccount=''; String _resumeIdentity='';
+  String get _identity=>msVideoResumeIdentity(
+      resumeId:widget.resumeId,url:widget.url);
+  void _remember({bool force=false}){
+    final c=ctl; if(c==null) return;
+    unawaited(MsVideoResumeStore.remember(
+      accountId:_resumeAccount,identity:_resumeIdentity,
+      position:c.value.position,duration:c.value.duration,
+      force:force));
+  }
   bool get _saver=>AppSettings.instance.dataSaver;
   bool get _awaitingTap=>(_saver ||
       MsNetwork.instance.mobileAutoplayGateActive) &&
@@ -677,6 +694,11 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     }
   }
   void _disposeController(){
+    // Leaving, covering, backgrounding or a url change:
+    // keep this student's place before the decoder goes.
+    // A controller disposed mid-load sits at zero and
+    // must not clear the place it never reached.
+    if(ready) _remember(force:true);
     MsAudibleArbiter.release(this);
     ctl?.removeListener(_tick); ctl?.dispose(); ctl=null;
     ready=false;
@@ -713,12 +735,15 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
   void _pauseFromArbiter(){
     _userPaused=true;
     ctl?.pause();
+    _remember(force:true);
     if(mounted && ready) setState((){});
   }
   Future<void> _load() async {
     _loading=true;
     final gen=++_loadGen;
     final url=widget.url;
+    _resumeAccount=ApiClient.instance.myId;
+    _resumeIdentity=_identity;
     final saver=_saver || _tapStarted;
     final token=MsCacheCancelToken();
     _downloadToken=token;
@@ -765,16 +790,27 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     }
     _loading=false;
     if(!mounted || ctl!=c) return;
+    // Continue where this student stopped. Under Data
+    // Saver this load only runs after their tap, so the
+    // poster-plus-tap rule is untouched.
+    final resumeAt=await MsVideoResumeStore.restore(
+      accountId:_resumeAccount,identity:_resumeIdentity,
+      duration:c.value.duration);
+    if(!mounted || ctl!=c) return;
     try {
       await c.setLooping(true);
       await c.setVolume(muted?0:1);
+      if(resumeAt!=null) await c.seekTo(resumeAt);
     } catch(_){}
     if(mounted && ctl==c) setState(()=>ready=true);
     if(!_userPaused && vpSurfaceVisible) await _play();
   }
   void _tick(){
     final c=ctl;
-    if(c!=null && c.value.isPlaying) _playRequested=false;
+    if(c!=null && c.value.isPlaying){
+      _playRequested=false;
+      _remember();
+    }
     if(c!=null && c.value.hasError && !failed && mounted){
       if(!_streamRetried){
         _streamRetried=true; _disposeController();
@@ -816,6 +852,7 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
       _userPaused=true;
       MsAudibleArbiter.release(this);
       await c.pause();
+      _remember(force:true);
     } else {
       _userPaused=false; _playRequested=true;
       await _play();
@@ -834,8 +871,10 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
     // surface is covered, so vpEvaluate disposes this controller;
     // on return it reloads from cache and resumes if it was
     // playing. No second audible copy ever runs.
+    _remember(force:true);
     await Navigator.push(context,MaterialPageRoute(
-      builder:(_)=>MsFullscreenVideo(url:widget.url,posterUrl:widget.posterUrl)));
+      builder:(_)=>MsFullscreenVideo(url:widget.url,
+        posterUrl:widget.posterUrl,resumeId:_identity)));
     if(mounted) vpSchedule();
   }
   Widget ctlButton(Widget icon,String tip,VoidCallback onTap)=>IconButton(
@@ -913,6 +952,7 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
                 onChanged:dur==0?null:(x)=>setState(()=>scrubbing=x),
                 onChangeEnd:(x) async {
                   await ctl!.seekTo(Duration(milliseconds:(x*1000).round()));
+                  _remember(force:true);
                   if(mounted) setState(()=>scrubbing=null);
                 }))),
             Text(_msClock(v.duration),
@@ -932,12 +972,16 @@ class _MsVideoPlayerState extends State<MsVideoPlayer>
 /// Fullscreen video surface with the same player controls.
 class MsFullscreenVideo extends StatelessWidget {
   final String url; final String posterUrl;
+  /// Same resume identity as the inline surface, so
+  /// fullscreen continues where inline stopped and the
+  /// inline surface continues where fullscreen stopped.
+  final String resumeId;
   const MsFullscreenVideo({super.key,required this.url,
-    this.posterUrl=''});
+    this.posterUrl='',this.resumeId=''});
   @override Widget build(BuildContext c)=>Scaffold(
     backgroundColor:Colors.black,
     body:SafeArea(child:Stack(children:[
-      Center(child:MsVideoPlayer(url:url,fullscreen:true,explicitIntent:true,posterUrl:posterUrl)),
+      Center(child:MsVideoPlayer(url:url,fullscreen:true,explicitIntent:true,posterUrl:posterUrl,resumeId:resumeId)),
       Positioned(left:6,top:6,child:Material(
         color:const Color(0x66000000),shape:const CircleBorder(),
         child:IconButton(icon:const Icon(ExpoIcons.arrow_back,
