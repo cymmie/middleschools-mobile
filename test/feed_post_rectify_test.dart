@@ -97,14 +97,16 @@ void main() {
       expect([for (var i = 0; i < 10; i++) if (feedSlotAfter(i)) i],
           [1, 3, 7]);
     });
-    test('rotating sequence is preserved and wraps', () {
+    test('sequence is preserved and never repeats in one page', () {
+      // Correction 4: slot 2 used to wrap back to p1, repeating
+      // the same promoted card in the same feed page.
       final promoted = [
         {'promo_id': 'p1'},
         {'promo_id': 'p2'},
       ];
       expect(promotedForSlot(promoted, 0)!['promo_id'], 'p1');
       expect(promotedForSlot(promoted, 1)!['promo_id'], 'p2');
-      expect(promotedForSlot(promoted, 2)!['promo_id'], 'p1');
+      expect(promotedForSlot(promoted, 2), isNull);
       expect(promotedForSlot(const [], 0), isNull);
     });
   });

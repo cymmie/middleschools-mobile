@@ -55,6 +55,13 @@ class MsCachedImage extends StatefulWidget {
   /// by itself; a cached picture always shows at zero
   /// data, and the tap always downloads.
   final bool autoDownloadGate;
+  /// Feed media: reserve the picture's own remembered
+  /// aspect while loading/error instead of a fixed tall
+  /// frame. A fixed 4/5 placeholder collapsing to the
+  /// real aspect on every scroll-back (offscreen cards
+  /// are disposed and recreated) trapped the feed in a
+  /// loop at any post in Home, School and Class.
+  final bool reserveAspect;
   final Widget Function()? loadingBuilder;
   final Widget Function()? errorBuilder;
 
@@ -71,6 +78,7 @@ class MsCachedImage extends StatefulWidget {
     this.gaplessPlayback = false,
     this.cacheKind = MsCacheKind.photo,
     this.autoDownloadGate = false,
+    this.reserveAspect = false,
     this.loadingBuilder,
     this.errorBuilder,
   });
@@ -84,6 +92,20 @@ bool _isAnimatedUrl(String url) {
   return RegExp(r'\.(gif|webp)$', caseSensitive: false).hasMatch(u);
 }
 
+/// Remembered intrinsic aspect per canonical picture URL,
+/// learned once the picture first decodes. Scrolling back
+/// recreates the card; its placeholder then reserves the
+/// exact final height, so loading-to-loaded cannot move
+/// the scroll position. Session memory only, no data cost.
+final _msKnownImageAspects = <String, double>{};
+double? msKnownImageAspect(String url) =>
+    _msKnownImageAspects[url.split('?').first];
+void msRememberImageAspect(String url, double aspect) {
+  if (aspect > 0.2 && aspect < 5) {
+    _msKnownImageAspects[url.split('?').first] = aspect;
+  }
+}
+
 class _MsCachedImageState extends State<MsCachedImage> {
   Future<File?>? _future;
   String _loadedFor = '';
@@ -92,6 +114,27 @@ class _MsCachedImageState extends State<MsCachedImage> {
   bool _tapDownload = false;
   String _jpegCheckedFor = '';
   bool _fileIsJpeg = false;
+  String _aspectLearnedFor = '';
+
+  void _learnAspect(File file) {
+    final key = _canonical;
+    if (_aspectLearnedFor == key ||
+        msKnownImageAspect(key) != null) {
+      _aspectLearnedFor = key;
+      return;
+    }
+    _aspectLearnedFor = key;
+    final stream = FileImage(file).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener((info, _) {
+      stream.removeListener(listener);
+      if (info.image.height > 0) {
+        msRememberImageAspect(
+            key, info.image.width / info.image.height);
+      }
+    }, onError: (_, __) => stream.removeListener(listener));
+    stream.addListener(listener);
+  }
 
   bool get _gated =>
       widget.autoDownloadGate &&
@@ -205,6 +248,21 @@ class _MsCachedImageState extends State<MsCachedImage> {
   }
 
   Widget _fallback(bool failed) {
+    if (widget.reserveAspect) {
+      final aspect = msKnownImageAspect(_canonical) ?? 4 / 5;
+      return AspectRatio(
+        aspectRatio: aspect,
+        child: failed && widget.errorBuilder != null
+            ? widget.errorBuilder!()
+            : Center(
+                child: failed
+                    ? const Icon(ExpoIcons.broken_image_outlined,
+                        size: 34, color: MsColors.muted)
+                    : const CircularProgressIndicator(
+                        color: MsColors.black),
+              ),
+      );
+    }
     final custom = failed ? widget.errorBuilder : widget.loadingBuilder;
     if (custom != null) return custom();
     return SizedBox(width: widget.width, height: widget.height);
@@ -242,6 +300,7 @@ class _MsCachedImageState extends State<MsCachedImage> {
       future: _future,
       builder: (c, snap) {
         final file = snap.data;
+        if (file != null && widget.reserveAspect) _learnAspect(file);
         if (file == null) {
           if (_gated &&
               snap.connectionState == ConnectionState.done) {

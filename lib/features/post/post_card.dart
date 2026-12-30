@@ -134,6 +134,50 @@ int msShareCountAfterForward(Map post,
     (msAlreadyShared(post,sessionShared) ? 0 : 1);
 final msSessionSharedPostIds=<String>{};
 
+/// Correction 6: post views, exactly like the PWA. The
+/// server sends views (the count) only to the post author
+/// and null to everyone else, so a non-null value here is
+/// the owner's own count. Absent or unparseable stays null
+/// and nothing renders.
+int? msPostViews(Map post){
+  final v=post['views'];
+  if(v is num) return v.toInt();
+  if(v is String) return int.tryParse(v.trim());
+  return null;
+}
+
+/// Correction 6: record one view per post per app session,
+/// like the PWA IntersectionObserver (threshold 0.5, once,
+/// seed posts skipped, own posts recorded too, failures
+/// silent, no retry). Keyed by viewer so signing in as a
+/// different student in the same app session records that
+/// student's views afresh. The displayed count is never
+/// incremented locally; it refreshes on the next fetch,
+/// exactly like the PWA.
+final msSessionViewedPostIds=<String>{};
+bool msRecordPostViewOnce(String postId,
+    {String? viewerId,
+     Future<dynamic> Function(String path)? poster}){
+  final id=postId.trim();
+  if(id.isEmpty || id.startsWith('seed')) return false;
+  final viewer=viewerId ?? ApiClient.instance.myId;
+  if(viewer.isEmpty) return false;
+  if(!msSessionViewedPostIds.add('$viewer:$id')) return false;
+  final send=poster ??
+      ((path)=>ApiClient.instance.postJson(path, const {}));
+  // Fire and forget: never block scroll, never retry.
+  send('/api/posts/$id/view').catchError((_)=>null);
+  return true;
+}
+
+/// At least half the card in view, or a tall card covering
+/// at least half the viewport (half of itself can be
+/// unreachable for a tall picture post, the same rule the
+/// looping-video visibility uses).
+bool msPostViewEligible(double fraction,
+        [double viewportFraction=0]) =>
+    fraction>=0.5 || viewportFraction>=0.5;
+
 /// Share sheet used by the Like/Comment/Share row (and the
 /// three-dot Share option): Copy link, or Forward to a friend
 /// inside MiddleSchools as a preview card.
@@ -230,10 +274,12 @@ class PostCard extends StatefulWidget {
     this.scope='home'});
   @override State<PostCard> createState()=>_PostCardState();
 }
-class _PostCardState extends State<PostCard> {
+class _PostCardState extends State<PostCard>
+    with WidgetsBindingObserver, MsVideoVisibility {
   late Map<String,dynamic> p;
   bool busy=false; bool saved=false;
-  @override void initState(){super.initState();p=Map.of(widget.post);saved=p['saved']==true;
+  @override void initState(){super.initState();vpInit();
+    p=Map.of(widget.post);saved=p['saved']==true;
     // Owner backfill, opportunistic and local-only: an own
     // or official post whose media is already cached on this
     // phone gets its low200/poster/still companions generated
@@ -244,11 +290,27 @@ class _PostCardState extends State<PostCard> {
         (p['image_key']!=null?'/media/${p['image_key']}':null));
       if(img.isNotEmpty) MsLiteBackfill.maybeBackfillUrl(img);
     }}
+  @override void didChangeDependencies(){
+    super.didChangeDependencies(); vpDeps();
+  }
   @override void didUpdateWidget(covariant PostCard old){
     super.didUpdateWidget(old);
     // Silent background merge: adopt fresher server counts in
     // place (same card, same scroll position, no refresh blink).
     p=Map.of(widget.post);
+    vpSchedule();
+  }
+  @override void dispose(){ vpDispose(); super.dispose(); }
+  /// Correction 6: the shared video visibility tracking
+  /// (scroll, covered route, hidden tab, app lifecycle)
+  /// drives view recording too. One tiny POST per distinct
+  /// post per session, deduped across every list this card
+  /// renders in; nothing is recorded while covered/hidden.
+  @override void vpEvaluate(){
+    if(!mounted || !vpSurfaceVisible) return;
+    if(msPostViewEligible(vpFraction, vpViewportFraction)){
+      msRecordPostViewOnce(id);
+    }
   }
   String get id=>'${p['id'] ?? ''}';
   Map<String,dynamic> get author {
@@ -428,20 +490,48 @@ class _PostCardState extends State<PostCard> {
   Widget shareIcon(Color color,[double size=20])=>
     Icon(ExpoIcons.share_outlined,size:size,color:color);
 
+  /// Correction 6: owner-only views, PWA counts-row text
+  /// after shares. It wraps onto its own line under the
+  /// counts/action row so the exact text fits a 390px card
+  /// in full with no overflow and no ellipsis.
+  Widget viewsLine(int views,Color ink)=>Padding(
+    padding:const EdgeInsets.fromLTRB(4,1,4,5),
+    child:Row(mainAxisSize:MainAxisSize.min,children:[
+      Icon(ExpoIcons.visibility_outlined,size:15,color:ink),
+      const SizedBox(width:4),
+      Flexible(child:Text.rich(
+        TextSpan(children:[
+          TextSpan(text:'$views',style:const TextStyle(
+            fontSize:12.5,fontWeight:FontWeight.w800)),
+          const TextSpan(text:' views \u00b7 only you can see this',
+            style:TextStyle(fontSize:12.5,
+              fontWeight:FontWeight.w600,color:MsColors.muted)),
+        ]),
+        key:const ValueKey('post-views'),
+        maxLines:1,overflow:TextOverflow.ellipsis)),
+    ]));
+
   Widget labelledAction({required Widget icon,required String label,
       String? count,required VoidCallback? onTap})=>Expanded(child:InkWell(
     onTap:onTap,
     child:Padding(padding:const EdgeInsets.symmetric(vertical:8),
       child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
         icon,const SizedBox(width:6),
-        Text(label,style:const TextStyle(fontSize:12.5,
-          fontWeight:FontWeight.w800)),
+        // Flexible so the labelled row never overflows a
+        // narrow (390px) card.
+        Flexible(child:Text(label,maxLines:1,
+          overflow:TextOverflow.ellipsis,
+          style:const TextStyle(fontSize:12.5,
+            fontWeight:FontWeight.w800))),
         if(count!=null) ...[const SizedBox(width:6),
           Text(count,style:const TextStyle(fontSize:12,
             fontWeight:FontWeight.w600,color:MsColors.muted))],
       ]))));
 
   @override Widget build(BuildContext c){
+    // Layout shifts (silent sync merging posts above) can
+    // bring this card into view without a scroll.
+    vpSchedule();
     final a=author;
     final name='${a['name'] ?? 'Student'}';
     final meta=metaLine(a);
@@ -452,6 +542,7 @@ class _PostCardState extends State<PostCard> {
     final likes='${p['like_count'] ?? p['likes'] ?? 0}';
     final comments='${p['comment_count'] ?? p['comments'] ?? 0}';
     final shares='${msPostShareCount(p)}';
+    final views=msPostViews(p);
     final scoped=widget.scope=='school' || widget.scope=='class';
     return Container(decoration:msCardDecoration(c),
       child:Material(color:Colors.transparent,
@@ -505,19 +596,12 @@ class _PostCardState extends State<PostCard> {
                             decodeWidth:720,
                             animatedDecodeWidth:kAnimatedAdvertDecodeWidth,
                             shrinkAnimated:true,stillWhenDataSaver:true,
-                            // Reserve portrait poster height so
-                            // loading-to-loaded cannot jump the
-                            // scroll position around a tall post.
-                            loadingBuilder:()=>const AspectRatio(
-                              aspectRatio:4/5,
-                              child:Center(
-                                child:CircularProgressIndicator(
-                                  color:MsColors.black))),
-                            errorBuilder:()=>const AspectRatio(
-                              aspectRatio:4/5,
-                              child:Center(child:Icon(
-                                ExpoIcons.broken_image_outlined,size:34,
-                                color:MsColors.muted))))),
+                            // Reserve this picture's own
+                            // remembered aspect: a fixed tall
+                            // placeholder collapsing to the
+                            // real shape on scroll-back looped
+                            // the feed at any post.
+                            reserveAspect:true)),
                     Positioned.fill(child:IgnorePointer(child:DecoratedBox(
                       decoration:BoxDecoration(
                       borderRadius:BorderRadius.circular(14),
@@ -544,7 +628,9 @@ class _PostCardState extends State<PostCard> {
                   constraints:const BoxConstraints(minWidth:30,minHeight:30),
                   padding:EdgeInsets.zero,
                   onPressed:busy?null:()=>act(save,'Saved')),
-              ]) else ...[
+              ]),
+              if(!scoped && views!=null) viewsLine(views,ink),
+              if(scoped) ...[
                 const SizedBox(height:9),
                 Divider(height:1,thickness:1,
                   color:dark?const Color(0xFF2A2A2A):MsColors.line),
@@ -560,6 +646,7 @@ class _PostCardState extends State<PostCard> {
                   labelledAction(icon:shareIcon(ink,18),label:'Share',
                     count:shares,onTap:sharePost),
                 ]),
+                if(views!=null) viewsLine(views,ink),
               ],
             ])))));
   }
@@ -681,6 +768,26 @@ int _commentTime(Map m){
   final n=v is num ? v.toInt() : int.tryParse('$v') ?? 0;
   return n>0 && n<100000000000 ? n*1000 : n;
 }
+/// Feature 5: own comment/reply deletable only within
+/// 24 hours. The worker sends canDelete and enforces the
+/// same rule (410 after 24 hours); the local computation
+/// only covers older payloads without the flag. Works for
+/// post comments (author map, createdAt) and club comments
+/// (user_id, created_at) alike.
+const commentDeleteWindowMs=24*3600*1000;
+bool commentCanDelete(Map m,String myId,{int? nowMs}){
+  final flag=m['canDelete'];
+  if(flag is bool) return flag;
+  if(myId.isEmpty) return false;
+  final author=m['author'];
+  final authorId=author is Map ? '${author['id'] ?? ''}'
+    : '${m['user_id'] ?? m['uid'] ?? ''}';
+  if(authorId.isEmpty || authorId!=myId) return false;
+  final created=_commentTime(m);
+  if(created<=0) return false;
+  final at=nowMs ?? DateTime.now().millisecondsSinceEpoch;
+  return at-created<=commentDeleteWindowMs;
+}
 int _commentScore(Map m){
   int numOf(dynamic v)=>v is num ? v.toInt()
     : int.tryParse('$v') ?? 0;
@@ -799,6 +906,16 @@ class _CommentsScreenState extends State<CommentsScreen> {
   final commentFocus=FocusNode();
   String? replyParentId;
   String? replyToName;
+  // Correction 3: one comment send at a time. Text comment,
+  // text reply and sticker comment/reply all post to the same
+  // endpoint, so they share this lock: a double-tap on Send
+  // (or Send then a sticker, or a sticker twice) can never
+  // post the same comment twice. Set synchronously before
+  // any await, cleared in finally on success and on failure.
+  bool sendingComment=false;
+  // Feature 5: comment ids with a delete in flight, so a
+  // double-tap can never send the delete twice.
+  final Set<String> deletingCommentIds={};
   // The exact post above the comments. Callers that already
   // hold it (feed, chat preview) pass it in; a notification
   // tap only carries the postId, so the post itself is
@@ -857,28 +974,139 @@ class _CommentsScreenState extends State<CommentsScreen> {
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
+  // Takes the send lock, or returns false when a comment is
+  // already in flight and this tap must be ignored. The flag
+  // flips before the first await, so a second tap in the same
+  // frame already sees it taken.
+  bool _beginCommentSend(){
+    if(sendingComment) return false;
+    sendingComment=true;
+    if(mounted) setState((){});
+    return true;
+  }
+  void _endCommentSend(){
+    sendingComment=false;
+    if(mounted) setState((){});
+  }
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty) return;
+    if(!_beginCommentSend()) return;
+    final parentId=replyParentId;
     try{
       await ApiClient.instance.postJson(
         '/api/posts/${widget.postId}/comments',
-        {'text':text,'parentId':replyParentId});
-      ctl.clear();
-      if(mounted) cancelReply();
+        {'text':text,'parentId':parentId});
+      // Draft clears only once the post lands, so a failed
+      // send keeps the student's words for another try. If
+      // they kept typing while it sent, their new words stay.
+      if(ctl.text.trim()==text) ctl.clear();
+      if(mounted && replyParentId==parentId) cancelReply();
       await load();
     }catch(e){if(mounted) snack(context,'$e');}
+    finally{_endCommentSend();}
   }
   Future<void> sendSticker(String sticker) async {
+    // Correction 5: animated comment stickers are Premium
+    // only. The sheet already locks them for free/basic
+    // students; this guard keeps every other path to here
+    // from posting one, and the worker refuses it too.
+    // Premium, admin and official accounts pass isPremium.
+    if(!ApiClient.instance.isPremium){
+      if(mounted){
+        Navigator.push(context,MaterialPageRoute(
+          builder:(_)=>const PremiumScreen()));
+      }
+      return;
+    }
+    if(!_beginCommentSend()) return;
+    final parentId=replyParentId;
     try{
       await ApiClient.instance.postJson(
         '/api/posts/${widget.postId}/comments',
         {'text':commentStickerText(sticker),
-         'parentId':replyParentId});
-      if(mounted) cancelReply();
+         'parentId':parentId});
+      if(mounted && replyParentId==parentId) cancelReply();
       await load();
     }catch(e){ if(mounted) snack(context,'$e'); }
+    finally{_endCommentSend();}
   }
 
+  /// Feature 5: delete own comment/reply within 24 hours.
+  /// Confirm first, one delete in flight per comment, then
+  /// remove it (a top comment takes its replies) and fix
+  /// the counts in place, no reload. A 410 means the
+  /// 24 hours passed while reading: hide Delete and say so.
+  Future<void> deleteComment(Map<String,dynamic> m) async {
+    final id='${m['id'] ?? ''}';
+    if(id.isEmpty || deletingCommentIds.contains(id)) return;
+    final isTop=commentRootIdOf(comments,m)==null;
+    final replyCount=isTop
+      ? comments.where((raw)=>raw is Map &&
+          commentRootIdOf(comments,raw)==id).length : 0;
+    final ok=await showDialog<bool>(context:context,
+      builder:(d)=>AlertDialog(
+        title:const Text('Delete comment?',
+          style:TextStyle(fontWeight:FontWeight.w900)),
+        content:Text(replyCount>0
+          ? 'This deletes your comment and its replies. '
+            'This cannot be undone.'
+          : 'This cannot be undone.'),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(d,false),
+            child:const Text('Cancel')),
+          FilledButton(
+            style:FilledButton.styleFrom(
+              backgroundColor:MsColors.red,
+              foregroundColor:Colors.white),
+            onPressed:()=>Navigator.pop(d,true),
+            child:const Text('Delete')),
+        ]));
+    if(ok!=true || !mounted) return;
+    if(deletingCommentIds.contains(id)) return;
+    setState(()=>deletingCommentIds.add(id));
+    try{
+      final r=await ApiClient.instance
+        .deleteJson('/api/comments/$id');
+      final serverIds=r is Map && r['deletedIds'] is List
+        ? (r['deletedIds'] as List).map((e)=>'$e').toSet()
+        : <String>{};
+      final removeIds=serverIds.isNotEmpty ? serverIds : {
+        id,
+        if(isTop)
+          for(final raw in comments)
+            if(raw is Map && commentRootIdOf(comments,raw)==id)
+              '${raw['id']}',
+      };
+      if(!mounted) return;
+      setState((){
+        final before=comments.length;
+        comments.removeWhere((raw)=>raw is Map &&
+          removeIds.contains('${raw['id']}'));
+        final removed=before-comments.length;
+        final post=_post;
+        if(post!=null && removed>0){
+          for(final key in ['comments','comment_count']){
+            final n=int.tryParse('${post[key] ?? ''}');
+            if(n!=null) post[key]=n-removed<0 ? 0 : n-removed;
+          }
+        }
+        if(replyParentId!=null &&
+            removeIds.contains(replyParentId)){
+          replyParentId=null;
+          replyToName=null;
+        }
+      });
+      snack(context,'Comment deleted.');
+    }catch(e){
+      if(!mounted) return;
+      if(e is ApiException && e.status==410){
+        setState(()=>m['canDelete']=false);
+      }
+      snack(context,'$e');
+    }finally{
+      if(mounted) setState(()=>deletingCommentIds.remove(id));
+    }
+  }
   Future<void> reactComment(Map<String,dynamic> m,String reaction) async {
     final was=m['myReaction']?.toString();
     final old=int.tryParse('${m['like_count'] ?? m['likes'] ?? 0}') ?? 0;
@@ -1180,6 +1408,23 @@ class _CommentsScreenState extends State<CommentsScreen> {
                           child:Text('Reply',style:TextStyle(
                             color:MsColors.muted,fontSize:12,
                             fontWeight:FontWeight.w700)))),
+                      if(commentCanDelete(m,ApiClient.instance.myId))
+                        InkWell(
+                          key:ValueKey('comment-delete-${m['id']}'),
+                          onTap:deletingCommentIds.contains('${m['id']}')
+                            ? null : ()=>deleteComment(m),
+                          child:Padding(
+                            padding:const EdgeInsets.symmetric(
+                              horizontal:6,vertical:5),
+                            child:Text(
+                              deletingCommentIds.contains('${m['id']}')
+                                ? 'Deleting...' : 'Delete',
+                              style:TextStyle(
+                                color:deletingCommentIds
+                                    .contains('${m['id']}')
+                                  ? MsColors.muted : MsColors.red,
+                                fontSize:12,
+                                fontWeight:FontWeight.w700)))),
                       const SizedBox(width:4),
                       if(commentReactionMeta(m['myReaction'])!=null)
                         ReactionFace(id:'${m['myReaction']}',size:14)
@@ -1241,8 +1486,10 @@ class _CommentsScreenState extends State<CommentsScreen> {
             ]))),
           const SizedBox(width:7),
           Material(color:MsColors.black,shape:const CircleBorder(),
-            child:IconButton(icon:const Icon(ExpoIcons.send,color:Colors.white,size:17),
-              tooltip:'Send comment',onPressed:send)),
+            child:IconButton(key:const ValueKey('comment-send'),
+              icon:const Icon(ExpoIcons.send,color:Colors.white,size:17),
+              tooltip:'Send comment',
+              onPressed:sendingComment?null:send)),
         ])),
           ]))),
     ]));
@@ -1338,6 +1585,11 @@ class PostVideo extends StatefulWidget {
 }
 class _PostVideoState extends State<PostVideo>
     with WidgetsBindingObserver, MsVideoVisibility {
+  // Remembered video aspect per URL: the 16/9 poster frame
+  // expanding to a portrait video on scroll-back moved
+  // the feed the same way fixed photo placeholders did.
+  static final _knownAspects=<String,double>{};
+  double get _frameAspect=>_knownAspects[widget.url] ?? 16/9;
   VideoPlayerController? ctl; bool ready=false; bool failed=false;
   bool muted=false; bool userPaused=false; bool _wasEligible=false;
   bool _loading=false; bool _streamRetried=false; int _loadGen=0;
@@ -1564,7 +1816,7 @@ class _PostVideoState extends State<PostVideo>
   }
   @override Widget build(BuildContext c){
     vpSchedule();
-    if(failed) return AspectRatio(aspectRatio:16/9,
+    if(failed) return AspectRatio(aspectRatio:_frameAspect,
       child:ColoredBox(color:Colors.black,child:GestureDetector(
         onTap:togglePlay,behavior:HitTestBehavior.opaque,
         child:const Center(child:Column(mainAxisSize:MainAxisSize.min,
@@ -1575,7 +1827,7 @@ class _PostVideoState extends State<PostVideo>
               fontSize:12,fontWeight:FontWeight.w700))])))));
     // Data Saver ON: poster plus tap-to-play. The poster
     // itself is disk-cache-once at the canonical URL.
-    if(_awaitingTap) return AspectRatio(aspectRatio:16/9,
+    if(_awaitingTap) return AspectRatio(aspectRatio:_frameAspect,
       child:Stack(fit:StackFit.expand,children:[
         MsVideoPoster(videoUrl:widget.url,
           posterUrl:widget.posterUrl,fit:BoxFit.cover),
@@ -1593,7 +1845,7 @@ class _PostVideoState extends State<PostVideo>
                 fontWeight:FontWeight.w700))]))),
       ]));
     // Loading: poster (or black for legacy) plus spinner.
-    if(!ready || ctl==null) return AspectRatio(aspectRatio:16/9,
+    if(!ready || ctl==null) return AspectRatio(aspectRatio:_frameAspect,
       child:Stack(fit:StackFit.expand,children:[
         MsVideoPoster(videoUrl:widget.url,
           posterUrl:widget.posterUrl,fit:BoxFit.cover),
@@ -1601,6 +1853,7 @@ class _PostVideoState extends State<PostVideo>
           color:MsColors.yellow)),
       ]));
     final v=ctl!.value;
+    if(v.aspectRatio>0) _knownAspects[widget.url]=v.aspectRatio;
     final dur=v.duration.inMilliseconds/1000.0;
     final pos=(scrubbing ?? v.position.inMilliseconds/1000.0)
       .clamp(0.0,dur==0?0.0:dur);

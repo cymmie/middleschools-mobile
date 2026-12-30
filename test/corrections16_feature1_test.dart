@@ -1,4 +1,4 @@
-// Corrections 1-16 + Feature 1 (v0.3.39): premium profile
+// Corrections 1-16 + Feature 1 (v0.3.40): premium profile
 // views, notifications mark-read, Premium subscribed state,
 // chat latest + jump button, plan label, feed scroll
 // stability, invite @username, delete window, chat list
@@ -643,14 +643,14 @@ void main() {
     });
   });
 
-  test('version prepared v0.3.39+42 everywhere', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.39+42'));
-    expect(read('lib/host/app.dart'), contains('v0.3.39'));
+  test('version prepared v0.3.40+43 everywhere', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.40+43'));
+    expect(read('lib/host/app.dart'), contains('v0.3.40'));
     expect(read('lib/features/settings/settings_screen.dart'),
-        contains('Version 0.3.39'));
+        contains('Version 0.3.40'));
     final wf = read('.github/workflows/build.yml');
-    expect(wf, contains('v0.3.39'));
-    expect(wf, contains('UI-evidence-v0.3.39.zip'));
+    expect(wf, contains('v0.3.40'));
+    expect(wf, contains('UI-evidence-v0.3.40.zip'));
     expect(wf.contains('0.3.36'), isFalse);
   });
 }

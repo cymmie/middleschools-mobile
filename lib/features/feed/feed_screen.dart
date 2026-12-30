@@ -76,6 +76,11 @@ List<dynamic> mergeDeltaFeed(List<dynamic> visible, Map delta) {
     old['poster'] = u['poster']; old['pinned'] = u['pinned'];
     old['likes'] = u['likes']; old['comments'] = u['comments'];
     old['liked'] = u['liked']; old['myReaction'] = u['myReaction'];
+    // Correction 6: owner-only view count rides the delta.
+    if (u.containsKey('views')) old['views'] = u['views'];
+    if (u.containsKey('shares')) {
+      old['shares'] = u['shares']; old['shareCount'] = u['shareCount'];
+    }
     if (u['authorAvatar'] != null && old['author'] is Map) {
       (old['author'] as Map)['avatar'] = u['authorAvatar'];
     }
@@ -87,16 +92,76 @@ List<dynamic> mergeDeltaFeed(List<dynamic> visible, Map delta) {
   return msDedupePosts([...pinned, ...fresh, ...rest]);
 }
 
+/// Correction 4 Promote duplicate helpers, mirroring the
+/// worker/PWA: text identity ignores a leading "Promoted:"
+/// prefix, case and punctuation; media identity ignores the
+/// /media/ prefix, query and Lite variant suffix.
+String msFeedTextKey(dynamic text)=>'${text ?? ''}'.toLowerCase()
+  .replaceFirst(RegExp(r'^\s*promoted\s*[:\-]\s*'),'')
+  .replaceAll(RegExp(r'[^a-z0-9]+'),' ').trim()
+  .replaceAll(RegExp(r'\s+'),' ');
+String msFeedMediaKey(Map e){
+  final raw='${e['creative'] ?? e['image'] ?? ''}';
+  return raw.split('?').first.replaceFirst(RegExp(r'^/media/'),'')
+    .replaceFirst(RegExp(r'\.lite-[a-z0-9]+\.[a-z0-9]+$',
+      caseSensitive:false),'');
+}
+String msFeedAuthorName(Map e){
+  final author=e['author'];
+  return '${e['name'] ?? (author is Map ? author['name'] : null) ?? ''}';
+}
+bool msIsPromoteCopyPost(Map e)=>msFeedAuthorName(e)=='Promote' &&
+  RegExp(r'^\s*promoted\s*:',caseSensitive:false)
+    .hasMatch('${e['text'] ?? ''}');
+
 /// Correction 6: one card per post id, first server
 /// occurrence wins. Duplicate rows (algorithm draw, cache
 /// plus delta) shared one ValueKey and made the list jump
 /// and loop around post 3 instead of scrolling to the top.
+/// Correction 4: a separate Promote copy post never shows in
+/// a feed - the pinned MiddleSchools original shows once and
+/// the Promote sponsored card promotes that original. Exact
+/// official duplicates keep the pinned one, then MiddleSchools
+/// over Premium over Promote. Student posts are never deduped
+/// against each other, and no post data is deleted.
 List<dynamic> msDedupePosts(List<dynamic> posts){
+  const officials=['MiddleSchools','MiddleSchools Premium','Promote'];
+  final rows=[for(final e in posts) if(e is Map && '${e['id'] ?? ''}'.isNotEmpty) e];
+  final originalText=<String>{}, originalExact=<String>{};
+  for(final e in rows){
+    if(msFeedAuthorName(e)=='Promote') continue;
+    final t=msFeedTextKey(e['text']);
+    if(t.isEmpty) continue;
+    if(t.length>=30) originalText.add(t);
+    originalExact.add('$t|${msFeedMediaKey(e)}');
+  }
+  final officialBest=<String,Map>{};
+  int rankOf(Map e)=>(e['pinned']==true?0:10)+
+    officials.indexOf(msFeedAuthorName(e));
+  for(final e in rows){
+    if(!officials.contains(msFeedAuthorName(e))) continue;
+    final t=msFeedTextKey(e['text']);
+    if(t.isEmpty) continue;
+    final key='$t|${msFeedMediaKey(e)}';
+    final prev=officialBest[key];
+    if(prev==null || rankOf(e)<rankOf(prev)) officialBest[key]=e;
+  }
   final seen=<String>{}; final out=<dynamic>[];
   for(final e in posts){
     if(e is! Map){ out.add(e); continue; }
     final id='${e['id'] ?? ''}';
-    if(id.isNotEmpty && !seen.add(id)) continue;
+    if(id.isNotEmpty && seen.contains(id)) continue;
+    final name=msFeedAuthorName(e), t=msFeedTextKey(e['text']);
+    final exact='$t|${msFeedMediaKey(e)}';
+    if(name=='Promote' && (msIsPromoteCopyPost(e) ||
+        (t.isNotEmpty &&
+          (originalExact.contains(exact) ||
+           originalText.contains(t))))) continue;
+    if(t.isNotEmpty && officials.contains(name)){
+      final best=officialBest[exact];
+      if(best!=null && !identical(best,e)) continue;
+    }
+    if(id.isNotEmpty) seen.add(id);
     out.add(e);
   }
   return out;
@@ -139,12 +204,14 @@ bool shouldAdoptFeedOrder({required bool silent,
 
 bool feedSlotAfter(int postIndex) =>
     postIndex == 1 || (postIndex + 1) % 4 == 0;
-/// Rotating Promote sequence: slot n shows promoted[n % length],
-/// so the sequence is preserved across silent syncs (the list is
-/// fetched once, never reshuffled or refetched in background).
+/// Promote sequence for one feed page: slot n shows the nth
+/// eligible promotion and never cycles, so the same promoted
+/// card is not repeated anywhere in the same feed page
+/// (correction 4). The sequence is preserved across silent
+/// syncs (fetched once, never reshuffled in background).
 Map<String,dynamic>? promotedForSlot(List<dynamic> promoted, int slot) =>
-  promoted.isEmpty ? null
-    : Map<String,dynamic>.from(promoted[slot % promoted.length] as Map);
+  slot<0 || slot>=promoted.length ? null
+    : Map<String,dynamic>.from(promoted[slot] as Map);
 
 /// Home loop fix: an internal promotion for a post that is
 /// already in the organic feed must not render that same post
@@ -158,17 +225,36 @@ Map<String,dynamic>? promotedForSlot(List<dynamic> promoted, int slot) =>
 /// card under the student's finger and bounce the scroll.
 List<dynamic> msEligiblePromoted(List<dynamic> promoted,
     List<dynamic> posts){
-  final postIds={for(final e in posts)
+  final shown=msDedupePosts(posts);
+  final postIds={for(final e in shown)
     if(e is Map) '${e['id'] ?? ''}'};
-  final seenPromos=<String>{};
+  final texts={for(final e in shown)
+    if(e is Map && msFeedTextKey(e['text']).length>=30)
+      msFeedTextKey(e['text'])};
+  final exact={for(final e in shown)
+    if(e is Map) '${msFeedTextKey(e['text'])}|${msFeedMediaKey(e)}'};
+  final seenPromos=<String>{}, seenPosts=<String>{},
+    seenContent=<String>{};
   final out=<dynamic>[];
   for(final raw in promoted){
     if(raw is! Map) continue;
     final promoId='${raw['promo_id'] ?? ''}';
-    if(promoId.isNotEmpty && !seenPromos.add(promoId)) continue;
+    if(promoId.isNotEmpty && seenPromos.contains(promoId)) continue;
     final postId='${raw['post_id'] ?? ''}';
+    if(postId.isNotEmpty && seenPosts.contains(postId)) continue;
+    final t=msFeedTextKey(raw['text'] ?? raw['promo_text']);
+    final content=t.isEmpty?'':'$t|${msFeedMediaKey(raw)}';
+    if(content.isNotEmpty && seenContent.contains(content)) continue;
+    // Internal promotion of a post already on this page, by id
+    // or by copy/original content: the original wins, the
+    // sponsored card does not repeat it (correction 4).
     if('${raw['kind'] ?? ''}'=='internal' &&
         postId.isNotEmpty && postIds.contains(postId)) continue;
+    if('${raw['kind'] ?? ''}'=='internal' && t.isNotEmpty &&
+        (exact.contains(content) || texts.contains(t))) continue;
+    if(promoId.isNotEmpty) seenPromos.add(promoId);
+    if(postId.isNotEmpty) seenPosts.add(postId);
+    if(content.isNotEmpty) seenContent.add(content);
     out.add(raw);
   }
   return out;
@@ -980,7 +1066,7 @@ class _FeedScreenState extends State<FeedScreen> {
         ],
         // Promote + Advertisement cards in Home, School and Class
         // alike (PWA Home pattern): after the 2nd post, then every
-        // 4th, Promote rotating in sequence then Advertisement.
+        // 4th, next eligible Promote (once per page) then Advertisement.
         // Short feeds still get one slot at the end.
         for (var i=0;i<posts.length;i++) ...[
           PostCard(key:ValueKey('post-${(posts[i] as Map)['id']}'),
@@ -990,8 +1076,7 @@ class _FeedScreenState extends State<FeedScreen> {
           if (feedSlotAfter(i)) ...[
             if (slotPromos[i]!=null) ...[
               PromotedCard(
-                // Slot in the key: one promotion rotating into
-                // several slots must never share a sibling key.
+                // Slot in the key: sibling slots must never share a key.
                 key:ValueKey('promo-slot-$i-${slotPromos[i]!['promo_id']}'),
                 promo:slotPromos[i]!,
                 scope:widget.scope),
@@ -1025,7 +1110,7 @@ class _FeedScreenState extends State<FeedScreen> {
 }
 
 
-/// Promote card from GET /api/promoted, rotating through active
+/// Promote card from GET /api/promoted, sequenced through active
 /// promotions in Home, School and Class feeds. Internal promos
 /// show the promoted post with Like/Comment/Share; external
 /// promos show the business creative. Actions follow the promo
@@ -1227,22 +1312,20 @@ class _PromotedCardState extends State<PromotedCard> {
                   decodeWidth:720,
                   animatedDecodeWidth:kAnimatedAdvertDecodeWidth,
                   shrinkAnimated:true,stillWhenDataSaver:true,
-                  // Reserve the portrait poster height while
-                  // loading: a zero-height placeholder expanding
-                  // to a tall poster mid-scroll bounces the feed.
-                  loadingBuilder:()=>const AspectRatio(
-                    aspectRatio:4/5,
-                    child:Center(child:CircularProgressIndicator(
-                      color:MsColors.black))),
-                  // Advert banner must display: bundled artwork
-                  // fallback, never a blank gap, zero extra data.
-                  errorBuilder:()=>const AspectRatio(
-                    aspectRatio:4/5,
-                    child:Image(
-                      image:AssetImage(
-                        'assets/art/promote-visibility.png'),
-                      fit:BoxFit.contain,
-                      width:double.infinity))))],
+                  // Reserve this creative's own remembered
+                  // aspect while loading: a fixed tall frame
+                  // collapsing to the real shape on
+                  // scroll-back looped the feed.
+                  reserveAspect:true,
+                  // Advert banner must display: bundled
+                  // artwork fallback inside the reserved
+                  // frame, never a blank gap, zero data.
+                  errorBuilder:()=>const Image(
+                    image:AssetImage(
+                      'assets/art/promote-visibility.png'),
+                    fit:BoxFit.contain,
+                    width:double.infinity,
+                    height:double.infinity)))],
         if(actions!=null) actions else const SizedBox(height:8),
       ]));
   }

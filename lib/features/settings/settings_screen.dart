@@ -371,6 +371,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               builder: (_) => const PrivacyScreen()));
                     }),
                     divider(),
+                    row(ExpoIcons.school_outlined, 'School verification',
+                        'Confirm you truly belong to your school', () {
+                      Navigator.push(
+                          c,
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  const SchoolVerificationScreen()));
+                    }, color: MsColors.green),
+                    divider(),
                     row(ExpoIcons.notifications_none, 'Notifications',
                         'Messages, updates & reminders', null,
                         color: MsColors.green,
@@ -497,7 +506,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ]))),
               const SizedBox(height: 12),
               const Center(
-                  child: Text('MiddleSchools\nVersion 0.3.39',
+                  child: Text('MiddleSchools\nVersion 0.3.40',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: MsColors.muted, fontSize: 11))),
             ]));
@@ -979,7 +988,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                   ])),
               const SizedBox(height: 11),
               const Center(
-                  child: Text('MiddleSchools v0.3.39 - Storage & Data',
+                  child: Text('MiddleSchools v0.3.40 - Storage & Data',
                       style: TextStyle(color: MsColors.muted, fontSize: 11))),
             ]));
   }
@@ -1451,6 +1460,295 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
                           ],
                         ])),
               ])));
+}
+
+/// Correction 7: mobile Settings School verification carries
+/// the PWA section exactly: own status, request button, and
+/// the awaiting list with Verify/Reject for those who can.
+class SchoolVerificationScreen extends StatefulWidget {
+  const SchoolVerificationScreen({super.key});
+  @override
+  State<SchoolVerificationScreen> createState() =>
+      _SchoolVerificationScreenState();
+}
+
+class _SchoolVerificationScreenState extends State<SchoolVerificationScreen> {
+  Map<String, dynamic>? data;
+  String? error;
+  bool requesting = false;
+  final Set<String> deciding = {};
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final d = await ApiClient.instance.getJson('/api/school-verify/pending');
+      if (mounted) {
+        setState(() {
+          data = d is Map ? Map<String, dynamic>.from(d) : {};
+          error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    }
+  }
+
+  Future<void> retry() async {
+    setState(() => error = null);
+    await load();
+  }
+
+  Future<void> requestVerification() async {
+    if (requesting) return;
+    setState(() => requesting = true);
+    try {
+      await ApiClient.instance.postJson('/api/school-verify/request', {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).clearSnackBars();
+        snack(context,
+            'Verification requested. A teacher or class rep of your school will confirm you.');
+      }
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      requesting = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> decide(Map<String, dynamic> student, bool approve) async {
+    final id = '${student['id'] ?? ''}';
+    if (id.isEmpty || deciding.contains(id)) return;
+    setState(() => deciding.add(id));
+    try {
+      await ApiClient.instance.postJson(
+          '/api/school-verify/$id/${approve ? 'approve' : 'reject'}', {});
+      if (mounted) {
+        ScaffoldMessenger.of(context).clearSnackBars();
+        snack(context, approve ? 'Student verified.' : 'Request rejected.');
+      }
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      deciding.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Widget goldButton(String label, VoidCallback? onTap, {bool small = false}) =>
+      Semantics(
+          button: true,
+          enabled: onTap != null,
+          label: label,
+          child: InkWell(
+              borderRadius: BorderRadius.circular(small ? 11 : 13),
+              onTap: onTap,
+              child: Opacity(
+                  opacity: onTap == null ? 0.55 : 1,
+                  child: Container(
+                      padding: EdgeInsets.symmetric(
+                          horizontal: small ? 14 : 18,
+                          vertical: small ? 8 : 12),
+                      decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(small ? 11 : 13),
+                          gradient: const LinearGradient(
+                              begin: Alignment(-0.87, -0.5),
+                              end: Alignment(0.87, 0.5),
+                              colors: [
+                                Color(0xFFA87400),
+                                Color(0xFFF6C453),
+                                Color(0xFFD4A017)
+                              ],
+                              stops: [
+                                0,
+                                0.55,
+                                1
+                              ])),
+                      child: Text(label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: small ? 13 : 14.5,
+                              color: MsColors.black))))));
+
+  Widget pendingRow(Map<String, dynamic> student, bool canVerify) {
+    final name = '${student['name'] ?? 'Student'}';
+    final school = '${student['school'] ?? ''}';
+    final adminAffil = (name == 'Zenas Ayansipe' || name == 'Promote') &&
+        (school == 'Baptist Medical Centre Secondary School, Saki' ||
+            school == 'MiddleSchools');
+    final detail = adminAffil
+        ? 'Admin · MiddleSchools'
+        : [
+            '${student['classLevel'] ?? student['class_level'] ?? ''}',
+            school.replaceFirst(RegExp(r', Saki.*$'), '')
+          ].where((x) => x.isNotEmpty).join(' · ');
+    final id = '${student['id'] ?? ''}';
+    final busy = deciding.contains(id);
+    return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(children: [
+          MsAvatar(
+              name: name, imageUrl: '${student['avatar'] ?? ''}', radius: 22),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 14)),
+                if (detail.isNotEmpty)
+                  Text(detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          const TextStyle(color: MsColors.muted, fontSize: 12)),
+              ])),
+          if (canVerify) ...[
+            const SizedBox(width: 8),
+            goldButton('Verify', busy ? null : () => decide(student, true),
+                small: true),
+            const SizedBox(width: 6),
+            OutlinedButton(
+                onPressed: busy ? null : () => decide(student, false),
+                style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: MsColors.line),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11))),
+                child: const Text('Reject',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w900, fontSize: 13))),
+          ],
+        ]));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final pending = <Map<String, dynamic>>[
+      if (data?['pending'] is List)
+        for (final u in data!['pending'] as List)
+          if (u is Map) Map<String, dynamic>.from(u),
+    ];
+    final myStatus = '${data?['myStatus'] ?? 'none'}';
+    final canVerify = data?['canVerify'] == true;
+    const bodyStyle = TextStyle(height: 1.4, fontSize: 14);
+    const boldStyle =
+        TextStyle(height: 1.4, fontSize: 14, fontWeight: FontWeight.w900);
+    return Scaffold(
+        appBar: AppBar(
+            leading: IconButton(
+                icon: const Icon(ExpoIcons.arrow_back_ios_new, size: 18),
+                onPressed: () => Navigator.maybePop(c)),
+            title:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('School verification',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w900, fontSize: 22, height: 1.1)),
+              Container(width: 36, height: 2.5, color: MsColors.yellow),
+            ])),
+        body: RefreshIndicator(
+            onRefresh: load,
+            child: ListView(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  MsCard(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                      color: MsColors.yellow
+                                          .withValues(alpha: 0.24),
+                                      borderRadius: BorderRadius.circular(10)),
+                                  child: const Icon(ExpoIcons.school_outlined,
+                                      color: MsColors.black, size: 19)),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                  child: Text('School verification',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 16))),
+                            ]),
+                            const SizedBox(height: 10),
+                            if (error != null && data == null) ...[
+                              Text(error!,
+                                  style: const TextStyle(
+                                      color: MsColors.red, height: 1.35)),
+                              const SizedBox(height: 8),
+                              OutlinedButton(
+                                  onPressed: retry,
+                                  child: const Text('Try again')),
+                            ] else if (data == null)
+                              const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Center(
+                                      child: CircularProgressIndicator()))
+                            else ...[
+                              if (myStatus == 'verified')
+                                const Text.rich(TextSpan(children: [
+                                  TextSpan(
+                                      text: 'School verified.',
+                                      style: boldStyle),
+                                  TextSpan(
+                                      text: ' Your school has confirmed you.',
+                                      style: bodyStyle),
+                                ]))
+                              else if (myStatus == 'pending')
+                                const Text.rich(TextSpan(children: [
+                                  TextSpan(
+                                      text: 'Your school verification is ',
+                                      style: bodyStyle),
+                                  TextSpan(text: 'pending', style: boldStyle),
+                                  TextSpan(
+                                      text:
+                                          ' - a teacher or class rep of your school will confirm you.',
+                                      style: bodyStyle),
+                                ]))
+                              else ...[
+                                const Text(
+                                    'Confirm you truly belong to your school.',
+                                    style: bodyStyle),
+                                const SizedBox(height: 10),
+                                goldButton('Request school verification',
+                                    requesting ? null : requestVerification),
+                              ],
+                              if (pending.isNotEmpty) ...[
+                                const SizedBox(height: 14),
+                                const Text('Students awaiting verification',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 15)),
+                                const SizedBox(height: 4),
+                                for (var i = 0; i < pending.length; i++) ...[
+                                  if (i > 0)
+                                    const Divider(
+                                        height: 1, color: MsColors.line),
+                                  pendingRow(pending[i], canVerify),
+                                ],
+                              ],
+                            ],
+                          ])),
+                ])));
+  }
 }
 
 class SafetyScreen extends StatelessWidget {

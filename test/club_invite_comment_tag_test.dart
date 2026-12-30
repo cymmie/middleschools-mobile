@@ -1,4 +1,4 @@
-// Held v0.3.39 batch: Club Invite friend (member only,
+// Held v0.3.40 batch: Club Invite friend (member only,
 // friend picker, existing /api/clubs/:id/invite), comment
 // @tag clickable (plain and bracket form, club comments
 // too), notification tap opens the exact post, and comment
@@ -91,7 +91,10 @@ void main() {
       expect(post, contains('onLongPress:()=>pickCommentReaction(m)'));
       // Reply threading from the held batch stays untouched.
       expect(post, contains('commentReplyParentId(comments,m)'));
-      expect(post, contains("'parentId':replyParentId"));
+      // Correction 3 send lock captures the reply target
+      // before the await, then sends that captured parentId.
+      expect(post, contains('final parentId=replyParentId;'));
+      expect(post, contains("'parentId':parentId"));
       final menu = File('lib/features/menu/menu_screens.dart')
           .readAsStringSync();
       expect(menu, contains('/invite'));

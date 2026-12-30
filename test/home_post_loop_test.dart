@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/features/feed/feed_screen.dart';
+import 'package:middleschools/host/cached_image.dart';
 
 String read(String path) => File(path).readAsStringSync();
 
@@ -109,24 +110,45 @@ void main() {
       );
     });
 
-    test('tall poster placeholders reserve portrait height', () {
+    test('no fixed tall placeholder collapses on scroll-back', () {
+      // Regression v0.3.39: every photo reserved 4/5 while
+      // loading, then collapsed to its real aspect when the
+      // recreated card loaded from disk, looping anywhere.
       final feed = read('lib/features/feed/feed_screen.dart');
       final post = read('lib/features/post/post_card.dart');
-      expect(feed, contains('aspectRatio:4/5'));
-      expect(post, contains('aspectRatio:4/5'));
+      final cached = read('lib/host/cached_image.dart');
+      expect(post, isNot(contains('aspectRatio:4/5')));
+      expect(feed, isNot(contains('aspectRatio:4/5')));
+      expect(post, contains('reserveAspect:true'));
+      expect(feed, contains('reserveAspect:true'));
+      expect(cached, contains('msKnownImageAspect(_canonical) ?? 4 / 5'));
+      expect(cached, contains('msRememberImageAspect('));
+      // Video poster frame uses the remembered aspect too.
+      expect(post, contains('_knownAspects[widget.url]'));
+      expect(post, contains('aspectRatio:_frameAspect'));
+    });
+
+    test('remembered aspect registry round-trips per picture', () {
+      msRememberImageAspect('https://x/media/a.jpg?v=feed', 16 / 9);
+      expect(msKnownImageAspect('https://x/media/a.jpg?v=thumb'),
+          closeTo(16 / 9, 0.001));
+      msRememberImageAspect('https://x/media/b.jpg', 0.8);
+      expect(msKnownImageAspect('https://x/media/b.jpg'), 0.8);
+      msRememberImageAspect('https://x/media/c.jpg', 99);
+      expect(msKnownImageAspect('https://x/media/c.jpg'), isNull);
     });
   });
 
-  test('version prepared v0.3.39+42 everywhere', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.39+42'));
-    expect(read('lib/host/app.dart'), contains('v0.3.39'));
+  test('version prepared v0.3.40+43 everywhere', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.40+43'));
+    expect(read('lib/host/app.dart'), contains('v0.3.40'));
     expect(
       read('lib/features/settings/settings_screen.dart'),
-      contains('Version 0.3.39'),
+      contains('Version 0.3.40'),
     );
     final workflow = read('.github/workflows/build.yml');
-    expect(workflow, contains('v0.3.39'));
-    expect(workflow, contains('UI-evidence-v0.3.39.zip'));
+    expect(workflow, contains('v0.3.40'));
+    expect(workflow, contains('UI-evidence-v0.3.40.zip'));
     expect(workflow, contains('test/home_post_loop_test.dart'));
     expect(workflow, contains('--no-tree-shake-icons'));
   });
