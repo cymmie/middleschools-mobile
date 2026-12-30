@@ -207,6 +207,14 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 100));
 }
 
+/// Route pop transition can outlast [settle] on slower CI runners;
+/// wait it out fully before asserting the screen is gone.
+Future<void> settleBack(WidgetTester tester) async {
+  await settle(tester);
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
 Future<void> expireSnack(WidgetTester tester) async {
   for (var i = 0; i < 60; i++) {
     await tester.pump(const Duration(milliseconds: 100));
@@ -404,7 +412,7 @@ void main() {
     expect(find.byType(UserProfileScreen), findsOneWidget);
     expect(h.to('/api/users/promote-1').isNotEmpty, isTrue);
     await tester.pageBack();
-    await settle(tester);
+    await settleBack(tester);
     expect(find.byType(UserProfileScreen), findsNothing);
   });
 
@@ -483,7 +491,7 @@ void main() {
     expect(find.byType(DmScreen), findsOneWidget);
     expect(h.events('message').length, 1);
     await tester.pageBack();
-    await settle(tester);
+    await settleBack(tester);
     expect(find.byType(DmScreen), findsNothing);
   });
 
