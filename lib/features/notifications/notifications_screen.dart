@@ -63,24 +63,44 @@ String notificationBodyText(Map n,String actorName){
   return text.isEmpty ? notificationKind(n) : text;
 }
 
+/// The exact post a notification points at, in every shape
+/// the server sends it: postId (PWA), post_id, or a nested
+/// post row. Empty when the notification has no post.
+String notificationPostId(Map n){
+  for(final key in const ['postId','post_id','targetPostId',
+      'target_post_id']){
+    final v='${n[key] ?? ''}'.trim();
+    if(v.isNotEmpty && v!='null') return v;
+  }
+  if(n['post'] is Map){
+    final v='${(n['post'] as Map)['id'] ?? ''}'.trim();
+    if(v.isNotEmpty && v!='null') return v;
+  }
+  return '';
+}
+
 String notificationDestination(String kind,{String? postId,
     String? actorId}) {
   final k=kind.toLowerCase();
+  final hasPost=(postId??'').isNotEmpty;
   // Correction 1: tapping a profile view opens the viewer.
   if(k.contains('profile_view')||k.contains('profileview')||
       k.contains('viewed_profile')||k.contains('profile-view')) {
     return 'profile';
   }
-  if(k.contains('friend')) return 'profile';
   if(k.contains('call')) return 'chat';
+  // A like, comment, reaction or @tag on a post opens that
+  // exact post, even when the kind also names a club or a
+  // friend. The post screen fetches the post itself.
+  if(hasPost && (k.contains('like')||k.contains('reaction')||
+      k.contains('comment')||k.contains('mention')||
+      k.contains('tag'))) return 'post';
+  if(k.contains('friend')) return 'profile';
   if(k.contains('badge')||k.contains('premium')) return 'premium';
   if(k.contains('giveaway')) return 'giveaway';
   if(k.contains('event')) return 'events';
   if(k.contains('club')) return 'clubs';
-  if((k.contains('like')||k.contains('reaction')||
-      k.contains('comment')||k.contains('mention')) &&
-      (postId??'').isNotEmpty) return 'post';
-  if((postId??'').isNotEmpty) return 'post';
+  if(hasPost) return 'post';
   if((actorId??'').isNotEmpty) return 'profile';
   return 'none';
 }
@@ -206,7 +226,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if(query.isNotEmpty && !text.contains(query.toLowerCase())) return false;
     switch(filter){
       case 'Likes': return kind.contains('like')||kind.contains('reaction');
-      case 'Comments': return kind.contains('comment');
+      case 'Comments': return kind.contains('comment')||
+        kind.contains('mention')||kind.contains('tag');
       case 'Friends': return kind.contains('friend');
       case 'School': return kind.contains('school')||kind.contains('announce')
         ||kind.contains('event')||kind.contains('assignment')||kind.contains('badge');
@@ -216,7 +237,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   (IconData,Color) badgeFor(String kind){
     final k=kind.toLowerCase();
     if(k.contains('like')||k.contains('reaction')) return (ExpoIcons.favorite,MsColors.red);
-    if(k.contains('comment')) return (ExpoIcons.mode_comment,MsColors.green);
+    if(k.contains('comment')||k.contains('mention')||
+        k.contains('tag')) {
+      return (ExpoIcons.mode_comment,MsColors.green);
+    }
     if(k.contains('friend')) return (ExpoIcons.person_add,MsColors.green);
     if(k.contains('profile_view')||k.contains('profileview')||
         k.contains('viewed_profile')) {
@@ -228,8 +252,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return (ExpoIcons.campaign,MsColors.yellow);
   }
   void open(Map<String,dynamic> n,Map<String,dynamic> actor) {
+    final postId=notificationPostId(n);
     final dest=notificationDestination(notificationKind(n),
-      postId:'${n['postId'] ?? n['post_id'] ?? ''}',
+      postId:postId,
       actorId:'${actor['id'] ?? ''}');
     switch(dest){
       case 'profile': openUserProfile(context,actor); break;
@@ -242,9 +267,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             pinkBadge:isPinkBadge('${actor['name'] ?? ''}'))));
         break;
       case 'post':
+        // Exact post: CommentsScreen fetches /api/posts/:id
+        // itself when only the id is known, so the student
+        // lands on that post with its comments, not a bare
+        // comment list.
         Navigator.push(context,MaterialPageRoute(builder:(_)=>
-          CommentsScreen(
-            postId:'${n['postId'] ?? n['post_id']}')));
+          CommentsScreen(postId:postId)));
         break;
       case 'premium':
         Navigator.push(context,MaterialPageRoute(builder:(_)=>

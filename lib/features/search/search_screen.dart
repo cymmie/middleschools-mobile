@@ -217,7 +217,8 @@ class _SearchScreenState extends State<SearchScreen> {
           final members=club['memberCount'] ?? club['members'];
           return Padding(padding:const EdgeInsets.only(bottom:8),
             child:InkWell(onTap:()=>Navigator.push(c,MaterialPageRoute(
-                builder:(_)=>const ClubsScreen())),
+                builder:(_)=>ClubDetailScreen(
+                  clubId:'${club['id']}',initialClub:club))),
               borderRadius:BorderRadius.circular(16),
               child:MsCard(padding:const EdgeInsets.all(11),child:Row(children:[
                 Container(width:42,height:42,

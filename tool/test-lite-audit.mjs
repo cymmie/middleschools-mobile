@@ -112,7 +112,7 @@ ok((feed.match(/openSmartLink/g) || []).length === 2,
   "smart link only defined + Learn More tap");
 ok(feed.includes("onTap:openSmartLink"),
   "smart link opens only from tap");
-ok(feed.includes("const SponsoredCard()"),
+ok(feed.includes("SponsoredCard(key:ValueKey('sponsored-slot-"),
   "sponsored advert always in feed slot, ads ON");
 
 // Notifications: token, channels, killed handler, no duplicate.

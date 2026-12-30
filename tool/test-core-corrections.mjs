@@ -54,8 +54,8 @@ ok(chats.includes("chatReadReceiptNeeded"),
 // 4. Communities refresh loop fixed.
 ok(api.includes("Future<Map<String,dynamic>> communities"),
    "shared cached communities");
-ok(menu.includes("_future=ApiClient.instance.communities();"),
-   "My Classes future created once, not in build");
+ok(menu.includes("community = await ApiClient.instance.communities(force: force);"),
+   "My Classes loads communities once in initState, not in build");
 ok(!menu.includes("future:ApiClient.instance.getJson('/api/communities')"),
    "no communities fetch in build");
 ok(feed.includes("ApiClient.instance.communities()"),

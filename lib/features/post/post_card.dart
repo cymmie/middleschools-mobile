@@ -408,59 +408,10 @@ class _PostCardState extends State<PostCard> {
     return Text.rich(TextSpan(style:base,children:spans));
   }
 
-  /// Resolve a tapped tag/@mention to a real profile: an id in
-  /// @[Name](id) opens directly; a plain @tag first matches any
-  /// tagged students carried on the post, then /api/search.
-  Future<void> openMention(BuildContext c,MsTextSegment seg) async {
-    if(seg.mentionId!=null && seg.mentionId!.isNotEmpty){
-      Navigator.push(c,MaterialPageRoute(builder:(_)=>UserProfileScreen(
-        userId:seg.mentionId,name:seg.mentionName)));
-      return;
-    }
-    final tag=(seg.mentionTag ?? '').toLowerCase();
-    if(tag.isEmpty) return;
-    for(final key in ['tags','tagged','mentions','taggedUsers']){
-      final raw=p[key];
-      if(raw is List){
-        for(final e in raw){
-          if(e is Map){
-            final u=Map<String,dynamic>.from(e);
-            if(msTagForName('${u['name'] ?? ''}')==tag ||
-               '${u['tag'] ?? ''}'.toLowerCase()==tag){
-              Navigator.push(c,MaterialPageRoute(builder:(_)=>
-                UserProfileScreen(user:u,userId:'${u['id'] ?? ''}',
-                  name:'${u['name'] ?? ''}')));
-              return;
-            }
-          }
-        }
-      }
-    }
-    try{
-      final q=tag.replaceAll(RegExp(r'[._]+'),' ');
-      final r=await ApiClient.instance.getJson(
-        '/api/search?q=${Uri.encodeQueryComponent(q)}') as Map;
-      final students=(r['students'] as List?) ??
-        (r['users'] as List?) ?? (r['results'] as List?) ?? [];
-      Map<String,dynamic>? match;
-      for(final e in students){
-        if(e is Map){
-          final u=Map<String,dynamic>.from(e);
-          if(msTagForName('${u['name'] ?? ''}')==tag){ match=u; break; }
-          match ??= u;
-        }
-      }
-      if(!c.mounted) return;
-      final found=match;
-      if(found!=null && msTagForName('${found['name'] ?? ''}')==tag){
-        Navigator.push(c,MaterialPageRoute(builder:(_)=>UserProfileScreen(
-          user:found,userId:'${found['id'] ?? ''}',
-          name:'${found['name'] ?? ''}')));
-      } else {
-        snack(c,'Could not find @$tag');
-      }
-    }catch(e){ if(c.mounted) snack(c,'$e'); }
-  }
+  /// Resolve a tapped tag/@mention to a real profile (shared
+  /// with comments, see openMsMention below).
+  Future<void> openMention(BuildContext c,MsTextSegment seg) =>
+    openMsMention(c,seg,source:p);
 
   Widget countAction({required Widget icon,required String count,
       required VoidCallback? onTap})=>InkWell(
@@ -554,10 +505,16 @@ class _PostCardState extends State<PostCard> {
                             decodeWidth:720,
                             animatedDecodeWidth:kAnimatedAdvertDecodeWidth,
                             shrinkAnimated:true,stillWhenDataSaver:true,
-                            loadingBuilder:()=>const SizedBox(height:220,
-                              child:Center(child:CircularProgressIndicator(
-                                color:MsColors.black))),
-                            errorBuilder:()=>const SizedBox(height:160,
+                            // Reserve portrait poster height so
+                            // loading-to-loaded cannot jump the
+                            // scroll position around a tall post.
+                            loadingBuilder:()=>const AspectRatio(
+                              aspectRatio:4/5,
+                              child:Center(
+                                child:CircularProgressIndicator(
+                                  color:MsColors.black))),
+                            errorBuilder:()=>const AspectRatio(
+                              aspectRatio:4/5,
                               child:Center(child:Icon(
                                 ExpoIcons.broken_image_outlined,size:34,
                                 color:MsColors.muted))))),
@@ -735,8 +692,77 @@ int _commentScore(Map m){
     ? repliesRaw.length : numOf(repliesRaw);
   return likes + replies*2;
 }
+/// Nested comment replies are one level deep, same as PWA:
+/// a reply to a reply attaches under the top comment, and a
+/// reply whose parent is missing still shows (as a top
+/// comment) instead of disappearing.
+String? commentParentIdOf(Map m){
+  final v=m['parentId'] ?? m['parent_id'];
+  final s=v==null ? '' : '$v'.trim();
+  return s.isEmpty || s=='null' ? null : s;
+}
+Map<String,Map> _commentsById(List<dynamic> comments)=>{
+  for(final raw in comments)
+    if(raw is Map && raw['id']!=null) '${raw['id']}':raw,
+};
+/// Top comment id for [m], or null when [m] itself is a top
+/// comment (including a reply whose parent is not in the list).
+String? commentRootIdOf(List<dynamic> comments,Map m){
+  final byId=_commentsById(comments);
+  Map cur=m;
+  final seen=<String>{};
+  while(true){
+    final parentId=commentParentIdOf(cur);
+    if(parentId==null || !byId.containsKey(parentId)) break;
+    if(!seen.add('${cur['id']}')) break;
+    cur=byId[parentId]!;
+  }
+  return identical(cur,m) ? null : '${cur['id']}';
+}
+/// The parentId to send when replying to [m]: the top comment,
+/// so reply-to-a-reply nests in the same thread.
+String commentReplyParentId(List<dynamic> comments,Map m)=>
+  commentRootIdOf(comments,m) ?? '${m['id']}';
+/// Display order: top comments in their given (sorted) order,
+/// each followed by its replies oldest first.
+List<({Map<String,dynamic> comment,bool isReply,String? rootId})>
+    threadedComments(List<dynamic> comments){
+  final repliesByRoot=<String,List<Map<String,dynamic>>>{};
+  final tops=<Map<String,dynamic>>[];
+  for(final raw in comments){
+    if(raw is! Map) continue;
+    final m=raw.cast<String,dynamic>();
+    final rootId=commentRootIdOf(comments,m);
+    if(rootId==null){ tops.add(m); continue; }
+    repliesByRoot.putIfAbsent(rootId,()=>[]).add(m);
+  }
+  for(final replies in repliesByRoot.values){
+    replies.sort((a,b){
+      final r=_commentTime(a).compareTo(_commentTime(b));
+      return r!=0 ? r : '${a['id']}'.compareTo('${b['id']}');
+    });
+  }
+  return [
+    for(final top in tops) ...[
+      (comment:top,isReply:false,rootId:null),
+      for(final reply in repliesByRoot['${top['id']}'] ?? const [])
+        (comment:reply,isReply:true,rootId:'${top['id']}'),
+    ],
+  ];
+}
 List<dynamic> sortComments(List<dynamic> comments,String label){
-  final indexed=[for(var i=0;i<comments.length;i++) (i,comments[i])];
+  // Only top comments take part in the chosen sort; replies
+  // stay oldest-first inside their thread (threadedComments).
+  final replyCounts=<String,int>{};
+  for(final raw in comments){
+    if(raw is! Map) continue;
+    final rootId=commentRootIdOf(comments,raw);
+    if(rootId!=null) replyCounts[rootId]=(replyCounts[rootId]??0)+1;
+  }
+  int score(Map m)=>_commentScore(m)+(replyCounts['${m['id']}']??0)*2;
+  final tops=[for(final raw in comments)
+    if(raw is Map && commentRootIdOf(comments,raw)==null) raw];
+  final indexed=[for(var i=0;i<tops.length;i++) (i,tops[i])];
   int cmp((int,dynamic) a,(int,dynamic) b){
     final ma=a.$2 is Map ? a.$2 as Map : const {};
     final mb=b.$2 is Map ? b.$2 as Map : const {};
@@ -747,7 +773,7 @@ List<dynamic> sortComments(List<dynamic> comments,String label){
       case 'Oldest':
         r=_commentTime(ma).compareTo(_commentTime(mb)); break;
       default:
-        r=_commentScore(mb).compareTo(_commentScore(ma));
+        r=score(mb).compareTo(score(ma));
         if(r==0) {
           r=_commentTime(mb).compareTo(_commentTime(ma));
         }
@@ -755,7 +781,10 @@ List<dynamic> sortComments(List<dynamic> comments,String label){
     return r!=0 ? r : a.$1.compareTo(b.$1);
   }
   indexed.sort(cmp);
-  return [for(final e in indexed) e.$2];
+  final sortedTops=[for(final e in indexed) e.$2];
+  final replies=[for(final raw in comments)
+    if(raw is Map && commentRootIdOf(comments,raw)!=null) raw];
+  return [...sortedTops,...replies];
 }
 
 class CommentsScreen extends StatefulWidget {
@@ -767,29 +796,85 @@ class _CommentsScreenState extends State<CommentsScreen> {
   List<dynamic> comments=[]; bool loading=true; String? error;
   String sortLabel='Most relevant';
   final ctl=TextEditingController();
-  @override void initState(){super.initState();load();}
+  final commentFocus=FocusNode();
+  String? replyParentId;
+  String? replyToName;
+  // The exact post above the comments. Callers that already
+  // hold it (feed, chat preview) pass it in; a notification
+  // tap only carries the postId, so the post itself is
+  // fetched once from /api/posts/:id, same as the PWA
+  // openSharedPost and the chat preview card.
+  Map<String,dynamic>? _post;
+  bool _postFetchTried=false;
+  @override void initState(){
+    super.initState();
+    _post=widget.post;
+    load();
+  }
+  @override void didUpdateWidget(covariant CommentsScreen old){
+    super.didUpdateWidget(old);
+    if(old.postId!=widget.postId){
+      _post=widget.post;
+      _postFetchTried=false;
+      load();
+    }
+  }
+  @override void dispose(){ctl.dispose();commentFocus.dispose();super.dispose();}
+  void startReply(Map<String,dynamic> m,String name){
+    setState((){
+      replyParentId=commentReplyParentId(comments,m);
+      replyToName=name;
+    });
+    commentFocus.requestFocus();
+  }
+  void cancelReply()=>setState((){
+    replyParentId=null;
+    replyToName=null;
+  });
   Future<void> load() async {
     setState((){loading=true;error=null;});
+    // Fetch the exact post once, beside the comments, only
+    // when the caller did not already hand it over. A failed
+    // post fetch never hides the comments.
+    final needPost=_post==null && !_postFetchTried &&
+      widget.postId.isNotEmpty;
+    if(needPost) _postFetchTried=true;
     try{
-      final r=await ApiClient.instance.getJson(
-        '/api/posts/${widget.postId}/comments'
-        '?sort=${commentSortParam(sortLabel)}');
+      final results=await Future.wait<dynamic>([
+        ApiClient.instance.getJson(
+          '/api/posts/${widget.postId}/comments'
+          '?sort=${commentSortParam(sortLabel)}'),
+        if(needPost)
+          ApiClient.instance.getJson('/api/posts/${widget.postId}')
+            .then<dynamic>((v)=>v,onError:(_)=>null),
+      ]);
       comments=sortComments(
-        ((r as Map)['comments'] as List?)??[],sortLabel);
+        ((results[0] as Map)['comments'] as List?)??[],sortLabel);
+      if(needPost && results.length>1 && results[1] is Map){
+        final post=(results[1] as Map)['post'];
+        if(post is Map) _post=Map<String,dynamic>.from(post);
+      }
     }catch(e){error='$e';}
     if(mounted) setState(()=>loading=false);
   }
   Future<void> send() async {
     final text=ctl.text.trim(); if(text.isEmpty) return;
     try{
-      await ApiClient.instance.postJson('/api/posts/${widget.postId}/comments',{'text':text});
-      ctl.clear(); await load();
+      await ApiClient.instance.postJson(
+        '/api/posts/${widget.postId}/comments',
+        {'text':text,'parentId':replyParentId});
+      ctl.clear();
+      if(mounted) cancelReply();
+      await load();
     }catch(e){if(mounted) snack(context,'$e');}
   }
   Future<void> sendSticker(String sticker) async {
     try{
-      await ApiClient.instance.postJson('/api/posts/${widget.postId}/comments',
-        {'text':commentStickerText(sticker)});
+      await ApiClient.instance.postJson(
+        '/api/posts/${widget.postId}/comments',
+        {'text':commentStickerText(sticker),
+         'parentId':replyParentId});
+      if(mounted) cancelReply();
       await load();
     }catch(e){ if(mounted) snack(context,'$e'); }
   }
@@ -933,7 +1018,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
       }));
   }
   @override Widget build(BuildContext c){
-    final p=widget.post??{};
+    final p=_post??{};
     final dark=Theme.of(c).brightness==Brightness.dark;
     return Scaffold(
     bottomNavigationBar:const MsBottomNav(selected:0),
@@ -989,14 +1074,49 @@ class _CommentsScreenState extends State<CommentsScreen> {
             if(comments.isEmpty) const Padding(padding:EdgeInsets.all(14),
               child:Text('No comments yet. Be first.',
                 style:TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))),
-            for(final raw in comments) Builder(builder:(_){
-              final m=(raw as Map).cast<String,dynamic>();
+            for(final entry in threadedComments(comments))
+              Builder(builder:(_){
+              final m=entry.comment;
+              final isReply=entry.isReply;
               final author=m['author'] is Map
                 ? Map<String,dynamic>.from(m['author'] as Map)
                 : const <String,dynamic>{};
               final name='${author['name'] ?? m['name'] ?? m['author_name'] ?? 'Student'}';
               final likes=m['likes'] ?? m['like_count'] ?? 0;
-              return Padding(padding:const EdgeInsets.only(bottom:12),child:Row(
+              final stickerId=msStickerIdFromValue(
+                    m['sticker'] ?? m['stickerId']) ??
+                  commentStickerId('${m['text'] ?? ''}');
+              // Comment body: sticker, legacy sticker, or
+              // text with clickable @tags. Never selectable:
+              // long press here is the reaction picker (the
+              // same Premium gate as long-press Like), with
+              // no text selection and no copy/download
+              // toolbar in the way.
+              final Widget commentBody=stickerId!=null
+                // Correction 16: animated sticker,
+                // never raw MS_STICKER text.
+                ? MsAnimatedSticker(id:stickerId,size:96)
+                : '${m['text'] ?? ''}'.startsWith('MS_STICKER:')
+                  // Legacy emoji sticker, or an unknown
+                  // marker shown as a sticker, not text.
+                  ? ('${m['text']}'.substring(11).trim().length<=2
+                    ? Text('${m['text']}'.substring(11),
+                        style:const TextStyle(fontSize:44))
+                    : const Row(mainAxisSize:MainAxisSize.min,
+                        children:[
+                          Icon(ExpoIcons.emoji_emotions_outlined,
+                            size:28,color:MsColors.muted),
+                          SizedBox(width:6),
+                          Text('Sticker',style:TextStyle(
+                            color:MsColors.muted,
+                            fontWeight:FontWeight.w700)),
+                        ]))
+                  : MsMentionText('${m['text'] ?? ''}',
+                      source:m,
+                      style:const TextStyle(fontSize:13,height:1.35,
+                        fontWeight:FontWeight.w600));
+              return Padding(padding:EdgeInsets.only(bottom:12,
+                  left:isReply?36:0),child:Row(
                 crossAxisAlignment:CrossAxisAlignment.start,children:[
                 InkWell(onTap:()=>openUserProfile(c,{
                     ...author,
@@ -1004,7 +1124,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                     'name':name,
                     'avatar':ApiClient.instance.mediaUrl(author['avatar'] ?? author['avatar_key'] ?? m['avatar'] ?? m['avatar_key'])}),
                   customBorder:const CircleBorder(),
-                  child:MsAvatar(name:name,imageUrl:ApiClient.instance.mediaUrl(author['avatar'] ?? author['avatar_key'] ?? m['avatar'] ?? m['avatar_key']),radius:17)),
+                  child:MsAvatar(name:name,imageUrl:ApiClient.instance.mediaUrl(author['avatar'] ?? author['avatar_key'] ?? m['avatar'] ?? m['avatar_key']),radius:isReply?14:17)),
                 const SizedBox(width:8),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Container(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),
@@ -1027,35 +1147,12 @@ class _CommentsScreenState extends State<CommentsScreen> {
                             fontWeight:FontWeight.w600)),
                       ]),
                       const SizedBox(height:2),
-                      if(msStickerIdFromValue(
-                            m['sticker'] ?? m['stickerId'])!=null ||
-                          commentStickerId('${m['text'] ?? ''}')!=null)
-                        // Correction 16: animated sticker,
-                        // never raw MS_STICKER text.
-                        MsAnimatedSticker(
-                          id:(msStickerIdFromValue(
-                                m['sticker'] ?? m['stickerId']) ??
-                              commentStickerId(
-                                '${m['text'] ?? ''}'))!,size:96)
-                      else if('${m['text'] ?? ''}'.startsWith('MS_STICKER:'))
-                        // Legacy emoji sticker, or an unknown
-                        // marker shown as a sticker, not text.
-                        '${m['text']}'.substring(11).trim().length<=2
-                          ? Text('${m['text']}'.substring(11),
-                              style:const TextStyle(fontSize:44))
-                          : const Row(mainAxisSize:MainAxisSize.min,
-                              children:[
-                                Icon(ExpoIcons.emoji_emotions_outlined,
-                                  size:28,color:MsColors.muted),
-                                SizedBox(width:6),
-                                Text('Sticker',style:TextStyle(
-                                  color:MsColors.muted,
-                                  fontWeight:FontWeight.w700)),
-                              ])
-                      else
-                        SelectableText('${m['text'] ?? ''}',
-                          style:const TextStyle(fontSize:13,height:1.35,
-                            fontWeight:FontWeight.w600)),
+                      GestureDetector(
+                        key:ValueKey('comment-body-${m['id']}'),
+                        behavior:HitTestBehavior.opaque,
+                        onLongPress:()=>pickCommentReaction(m),
+                        child:SelectionContainer.disabled(
+                          child:commentBody)),
                     ])),
                   Padding(padding:const EdgeInsets.only(left:6,top:2),
                     child:Row(children:[
@@ -1075,7 +1172,9 @@ class _CommentsScreenState extends State<CommentsScreen> {
                                 color:commentReactionMeta(m['myReaction'])?.color ?? MsColors.muted,
                                 fontSize:12,fontWeight:FontWeight.w700)),
                           ]))),
-                      InkWell(onTap:()=>setState(()=>ctl.text='@$name '),
+                      InkWell(
+                        key:ValueKey('comment-reply-${m['id']}'),
+                        onTap:()=>startReply(m,name),
                         child:const Padding(
                           padding:EdgeInsets.symmetric(horizontal:6,vertical:5),
                           child:Text('Reply',style:TextStyle(
@@ -1101,7 +1200,21 @@ class _CommentsScreenState extends State<CommentsScreen> {
           color:dark?const Color(0xFF111111):Colors.white,
           border:Border(top:BorderSide(
             color:dark?const Color(0xFF2A2A2A):MsColors.line))),
-        child:SafeArea(top:false,child:Padding(
+        child:SafeArea(top:false,child:Column(
+          mainAxisSize:MainAxisSize.min,children:[
+          if(replyToName!=null) Padding(
+            padding:const EdgeInsets.fromLTRB(16,8,8,0),
+            child:Row(children:[
+              Expanded(child:Text('Replying to $replyToName',
+                style:const TextStyle(fontSize:12.5,
+                  fontWeight:FontWeight.w800,color:MsColors.muted),
+                overflow:TextOverflow.ellipsis)),
+              TextButton(
+                key:const ValueKey('comment-reply-cancel'),
+                onPressed:cancelReply,
+                child:const Text('Cancel')),
+            ])),
+          Padding(
           padding:const EdgeInsets.fromLTRB(12,8,12,10),child:Row(children:[
           MsAvatar(name:ApiClient.instance.myName,
             imageUrl:ApiClient.instance.userMedia(ApiClient.instance.user,'avatar'),radius:16),
@@ -1112,12 +1225,16 @@ class _CommentsScreenState extends State<CommentsScreen> {
               borderRadius:BorderRadius.circular(23)),
             child:Row(children:[
               Expanded(child:TextField(controller:ctl,
+                focusNode:commentFocus,
                 style:const TextStyle(fontSize:13.5,fontWeight:FontWeight.w600),
-                decoration:const InputDecoration(hintText:'Write a comment...',
+                decoration:InputDecoration(
+                  hintText:replyToName==null
+                    ? 'Write a comment...'
+                    : 'Reply to $replyToName...',
                   filled:false,border:InputBorder.none,
                   enabledBorder:InputBorder.none,
                   focusedBorder:InputBorder.none,
-                  contentPadding:EdgeInsets.fromLTRB(14,9,4,9)),
+                  contentPadding:const EdgeInsets.fromLTRB(14,9,4,9)),
                 onSubmitted:(_)=>send())),
               IconButton(icon:const Icon(ExpoIcons.emoji_emotions_outlined,size:20),
                 tooltip:'Emoji and premium stickers',onPressed:emojiSheet),
@@ -1126,7 +1243,8 @@ class _CommentsScreenState extends State<CommentsScreen> {
           Material(color:MsColors.black,shape:const CircleBorder(),
             child:IconButton(icon:const Icon(ExpoIcons.send,color:Colors.white,size:17),
               tooltip:'Send comment',onPressed:send)),
-        ])))),
+        ])),
+          ]))),
     ]));
   }
 }
@@ -1579,4 +1697,117 @@ List<MsTextSegment> parseMsMentions(String text){
   }
   if(last<text.length) out.add(MsTextSegment(text.substring(last)));
   return out;
+}
+
+/// Resolve a tapped tag/@mention to a real profile, exactly
+/// like the PWA linkifyMentions/openUsername: an id in
+/// @[Name](id) opens directly; a plain @first.last first
+/// matches any tagged students carried on the source post or
+/// comment, then /api/search for that exact tag. A tag that
+/// matches nobody says so, it never opens a wrong student.
+Future<void> openMsMention(BuildContext c,MsTextSegment seg,
+    {Map<String,dynamic>? source}) async {
+  if(seg.mentionId!=null && seg.mentionId!.isNotEmpty){
+    Navigator.push(c,MaterialPageRoute(builder:(_)=>UserProfileScreen(
+      userId:seg.mentionId,name:seg.mentionName)));
+    return;
+  }
+  final tag=(seg.mentionTag ?? '').toLowerCase();
+  if(tag.isEmpty) return;
+  for(final key in ['tags','tagged','mentions','taggedUsers']){
+    final raw=source?[key];
+    if(raw is List){
+      for(final e in raw){
+        if(e is Map){
+          final u=Map<String,dynamic>.from(e);
+          if(msTagForName('${u['name'] ?? ''}')==tag ||
+             '${u['tag'] ?? ''}'.toLowerCase()==tag ||
+             '${u['username'] ?? ''}'.toLowerCase()==tag){
+            Navigator.push(c,MaterialPageRoute(builder:(_)=>
+              UserProfileScreen(user:u,userId:'${u['id'] ?? ''}',
+                name:'${u['name'] ?? ''}')));
+            return;
+          }
+        }
+      }
+    }
+  }
+  try{
+    final q=tag.replaceAll(RegExp(r'[._]+'),' ');
+    final r=await ApiClient.instance.getJson(
+      '/api/search?q=${Uri.encodeQueryComponent(q)}') as Map;
+    final students=(r['students'] as List?) ??
+      (r['users'] as List?) ?? (r['results'] as List?) ?? [];
+    Map<String,dynamic>? match;
+    for(final e in students){
+      if(e is Map){
+        final u=Map<String,dynamic>.from(e);
+        if(msTagForName('${u['name'] ?? ''}')==tag ||
+           '${u['username'] ?? ''}'.toLowerCase()==tag){
+          match=u; break;
+        }
+      }
+    }
+    if(!c.mounted) return;
+    final found=match;
+    if(found!=null){
+      Navigator.push(c,MaterialPageRoute(builder:(_)=>UserProfileScreen(
+        user:found,userId:'${found['id'] ?? ''}',
+        name:'${found['name'] ?? ''}')));
+    } else {
+      snack(c,'Could not find @$tag');
+    }
+  }catch(e){ if(c.mounted) snack(c,'$e'); }
+}
+
+/// Comment text with clickable @tags, like the PWA comment
+/// body. Plain rich text on purpose, never SelectableText:
+/// a long press on a comment opens the reaction picker, it
+/// must not start text selection or a copy/download toolbar.
+/// Owns its tap recognizers and disposes them with the row.
+class MsMentionText extends StatefulWidget {
+  final String text;
+  final TextStyle? style;
+  final Map<String,dynamic>? source;
+  const MsMentionText(this.text,{super.key,this.style,this.source});
+  @override State<MsMentionText> createState()=>_MsMentionTextState();
+}
+class _MsMentionTextState extends State<MsMentionText> {
+  List<MsTextSegment> _segments=[];
+  List<TapGestureRecognizer> _recognizers=[];
+  @override void initState(){super.initState();_rebuild();}
+  @override void didUpdateWidget(covariant MsMentionText old){
+    super.didUpdateWidget(old);
+    if(old.text!=widget.text) _rebuild();
+  }
+  @override void dispose(){
+    for(final r in _recognizers) r.dispose();
+    super.dispose();
+  }
+  void _rebuild(){
+    for(final r in _recognizers) r.dispose();
+    _segments=parseMsMentions(widget.text);
+    _recognizers=[
+      for(final seg in _segments)
+        if(seg.isMention)
+          TapGestureRecognizer()
+            ..onTap=()=>openMsMention(context,seg,
+              source:widget.source),
+    ];
+  }
+  @override Widget build(BuildContext c){
+    var next=0;
+    return Text.rich(TextSpan(style:widget.style,children:[
+      for(final seg in _segments)
+        if(seg.isMention)
+          TextSpan(text:seg.text,
+            style:const TextStyle(fontWeight:FontWeight.w900),
+            recognizer:_recognizers[next++])
+        else if(seg.isHashtag)
+          TextSpan(text:seg.text,
+            style:const TextStyle(fontWeight:FontWeight.w900))
+        else
+          TextSpan(text:seg.text),
+    ]));
+  }
 }

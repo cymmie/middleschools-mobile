@@ -11,6 +11,10 @@ import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../post/post_card.dart';
 import '../notifications/notifications_screen.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../host/lite_media.dart';
+import '../class/timetable.dart';
+import '../profile/profile_screen.dart';
 
 
 /// Premium helpers shared by the approved menu sections: soft-shadow
@@ -217,134 +221,2112 @@ class _GenericListScreenState extends State<GenericListScreen> {
     ])));
 }
 
+/// Correction 3 (Zenas, 2026-12-30): Clubs and Societies
+/// must actually work. Tapping a club opens that club (posts,
+/// members, post inside), with a back button, a create-club
+/// entry, correct artwork per club, a truthful join message,
+/// honest count wording and a leave option. The backend
+/// already supports all of it: GET /api/clubs, POST /api/clubs,
+/// GET /api/clubs/:id (club, posts, members, memberCount,
+/// myStatus, myRole), join, leave, posts, review, and
+/// /api/club-posts/:id like, comments, save, report, edit.
+
+/// Filter category for a club name. Coding and the exam club
+/// are Academic, Art is Arts, Music and Choir are Music.
+String msClubCategory(String name) {
+  final n = name.toLowerCase();
+  if (RegExp(r'football|sport|athletic|basketball|volleyball').hasMatch(n)) {
+    return 'Sports';
+  }
+  if (RegExp(r'choir|music|band').hasMatch(n)) return 'Music';
+  if (RegExp(r'drama|cultural|dance|press').hasMatch(n) ||
+      n.split(RegExp(r'[^a-z]+')).contains('art')) {
+    return 'Arts';
+  }
+  return 'Academic';
+}
+
+/// Bundled artwork that truly belongs to this club, or null.
+/// Coding, Art, Music and the JAMB, WAEC, NECO club have no
+/// bundled picture, so they must never borrow the JETS or
+/// Choir artwork; they use their server picture or an icon.
+String? msClubLocalArt(String name) {
+  final n = name.toLowerCase();
+  if (n.contains('science')) return 'assets/art/club-science.png';
+  if (n.contains('press')) return 'assets/art/club-press.png';
+  if (n.contains('drama')) return 'assets/art/club-drama.png';
+  if (n.contains('football') || n.contains('sport')) {
+    return 'assets/art/club-football.png';
+  }
+  if (n.contains('debate')) return 'assets/art/club-debate.png';
+  if (n.contains('cultural')) return 'assets/art/club-cultural.png';
+  if (n.contains('choir')) return 'assets/art/club-choir.png';
+  if (n.contains('jets')) return 'assets/art/club-jets.png';
+  return null;
+}
+
+/// Server picture for a club: official clubs carry
+/// cover_url/avatar_url (/clubs/<slug>.jpg, the exact PWA
+/// artwork), student clubs may carry their own. Empty when
+/// the server sent none.
+String msClubArtworkUrl(Map club) {
+  for (final key in const ['cover_url', 'avatar_url', 'cover', 'avatar']) {
+    final url = ApiClient.instance.mediaUrl(club[key]);
+    if (url.isNotEmpty) return url;
+  }
+  return '';
+}
+
+/// Icon fallback per club, never another club's artwork.
+(IconData, Color) msClubIcon(String name) {
+  final n = name.toLowerCase();
+  if (n.contains('coding') || n.contains('computer')) {
+    return (ExpoIcons.computer_outlined, MsColors.green);
+  }
+  if (n.contains('jamb') || n.contains('waec') || n.contains('neco')) {
+    return (ExpoIcons.menu_book_outlined, MsColors.red);
+  }
+  if (n.contains('music') || n.contains('choir')) {
+    return (ExpoIcons.music_note, MsColors.red);
+  }
+  if (n.split(RegExp(r'[^a-z]+')).contains('art')) {
+    return (ExpoIcons.palette_outlined, MsColors.yellow);
+  }
+  if (n.contains('science')) return (ExpoIcons.science_outlined, MsColors.green);
+  if (n.contains('football') || n.contains('sport')) {
+    return (ExpoIcons.sports_soccer, MsColors.red);
+  }
+  if (n.contains('press')) return (ExpoIcons.newspaper_outlined, MsColors.red);
+  if (n.contains('drama')) {
+    return (ExpoIcons.theater_comedy_outlined, MsColors.green);
+  }
+  if (n.contains('debate')) return (ExpoIcons.forum_outlined, MsColors.yellow);
+  if (n.contains('cultural')) return (ExpoIcons.public_outlined, MsColors.green);
+  if (n.contains('jets')) return (ExpoIcons.bolt_outlined, MsColors.yellow);
+  return (ExpoIcons.groups_outlined, MsColors.yellow);
+}
+
+/// Club artwork at any size: server picture cached once on
+/// disk, else the club's own bundled art, else its icon tile.
+Widget msClubArtwork(Map club, {double width = 42, double height = 24}) {
+  final url = msClubArtworkUrl(club);
+  final name = '${club['name'] ?? ''}';
+  final local = msClubLocalArt(name);
+  Widget fallback() => local != null
+      ? Image.asset(local, width: width, height: height, fit: BoxFit.cover)
+      : _artTile(msClubIcon(name).$1, msClubIcon(name).$2,
+          w: width, h: height, iconSize: height * 0.62);
+  if (url.isEmpty) return fallback();
+  return MsCachedImage(
+    url: url,
+    width: width,
+    height: height,
+    fit: BoxFit.cover,
+    decodeWidth: 480,
+    loadingBuilder: fallback,
+    errorBuilder: fallback,
+  );
+}
+
+/// Truthful join wording from the server answer: official
+/// clubs approve instantly, student clubs wait for review.
+String msClubJoinMessage(dynamic status) =>
+    '$status' == 'approved'
+        ? 'Welcome to the club!'
+        : 'Request sent for admin review.';
+
+/// Invite friend, matching the PWA club page: only an
+/// approved member sees it (the PWA checks
+/// myStatus === "approved"), picks from their real friends
+/// and posts to the existing /api/clubs/:id/invite.
+bool msCanInviteToClub(String? myStatus) => myStatus == 'approved';
+
+/// Why a friend cannot be invited again, from the members
+/// the club page already loaded: already a member, or a
+/// join request is already pending. Null means invitable.
+/// The members list is privacy filtered, so a friend who is
+/// not shown here can still be invited and the server has
+/// the final word.
+String? msClubInviteState(String userId, List<dynamic> members) {
+  for (final raw in members) {
+    if (raw is! Map) continue;
+    if ('${raw['user_id'] ?? raw['id'] ?? ''}' != userId) continue;
+    if (raw['status'] == 'approved') return 'member';
+    if (raw['status'] == 'pending') return 'pending';
+    return null;
+  }
+  return null;
+}
+
 class ClubsScreen extends StatefulWidget {
   const ClubsScreen({super.key});
-  @override State<ClubsScreen> createState()=>_ClubsScreenState();
+  @override
+  State<ClubsScreen> createState() => _ClubsScreenState();
 }
+
 class _ClubsScreenState extends State<ClubsScreen> {
-  List<dynamic> clubs=[]; bool loading=true; String? error;
-  String query=''; String filter='All';
-  static const filters=['All','Academic','Sports','Arts','Music'];
-  @override void initState(){super.initState();load();}
+  List<dynamic> clubs = [];
+  bool loading = true;
+  String? error;
+  String query = '';
+  String filter = 'All';
+  final Set<String> _busy = {};
+  static const filters = ['All', 'Academic', 'Sports', 'Arts', 'Music'];
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
   Future<void> load() async {
-    setState((){loading=true;error=null;});
-    try{ final r=await ApiClient.instance.getJson('/api/clubs');
-      clubs=((r as Map)['clubs'] as List?)??[];
-    }catch(e){error='$e';}
-    if(mounted) setState(()=>loading=false);
+    if (mounted) {
+      setState(() {
+        loading = clubs.isEmpty;
+        error = null;
+      });
+    }
+    try {
+      final r = await ApiClient.instance.getJson('/api/clubs');
+      clubs = ((r as Map)['clubs'] as List?) ?? [];
+    } catch (e) {
+      error = '$e';
+    }
+    if (mounted) setState(() => loading = false);
   }
-  String categoryOf(String name){
-    final n=name.toLowerCase();
-    if(RegExp(r'football|sport|athletic|basketball|volleyball').hasMatch(n)) return 'Sports';
-    if(RegExp(r'drama|art|cultural|dance|press|debate').hasMatch(n)) return 'Arts';
-    if(RegExp(r'choir|music|band').hasMatch(n)) return 'Music';
-    return 'Academic';
+
+  Future<void> _join(Map<String, dynamic> club) async {
+    final id = '${club['id']}';
+    if (!_busy.add(id)) return;
+    setState(() {});
+    try {
+      final r = await ApiClient.instance.postJson('/api/clubs/$id/join') as Map;
+      if (mounted) snack(context, msClubJoinMessage(r['status']));
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    _busy.remove(id);
+    if (mounted) setState(() {});
   }
-  String artOf(String name){
-    final n=name.toLowerCase();
-    if(n.contains('science')) return 'assets/art/club-science.png';
-    if(n.contains('press')) return 'assets/art/club-press.png';
-    if(n.contains('drama')) return 'assets/art/club-drama.png';
-    if(n.contains('football')||n.contains('sport')) return 'assets/art/club-football.png';
-    if(n.contains('debate')) return 'assets/art/club-debate.png';
-    if(n.contains('cultural')) return 'assets/art/club-cultural.png';
-    if(n.contains('choir')||n.contains('music')) return 'assets/art/club-choir.png';
-    return 'assets/art/club-jets.png';
+
+  Future<void> _leave(Map<String, dynamic> club, {bool withdraw = false}) async {
+    final name = '${club['name'] ?? 'this club'}';
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+              title: Text(withdraw ? 'Withdraw request?' : 'Leave $name?',
+                  style: const TextStyle(fontWeight: FontWeight.w900)),
+              content: Text(withdraw
+                  ? 'Your join request to $name will be removed.'
+                  : 'You will stop seeing $name posts as a member. '
+                      'You can join again later.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(d, false),
+                    child: const Text('Cancel')),
+                FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: MsColors.red,
+                        foregroundColor: Colors.white),
+                    onPressed: () => Navigator.pop(d, true),
+                    child: Text(withdraw ? 'Withdraw' : 'Leave')),
+              ],
+            ));
+    if (ok != true || !mounted) return;
+    final id = '${club['id']}';
+    if (!_busy.add(id)) return;
+    setState(() {});
+    try {
+      await ApiClient.instance.postJson('/api/clubs/$id/leave');
+      if (mounted) {
+        snack(context,
+            withdraw ? 'Join request withdrawn' : 'You left $name');
+      }
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    _busy.remove(id);
+    if (mounted) setState(() {});
   }
-  @override Widget build(BuildContext c){
-    final shown=[for(final raw in clubs) if(raw is Map)
-      Map<String,dynamic>.from(raw)].where((club){
-        final name='${club['name'] ?? ''}';
-        return (filter=='All'||categoryOf(name)==filter)
-          && name.toLowerCase().contains(query.toLowerCase());
-      }).toList();
+
+  Future<void> _createClub() async {
+    final nameCtl = TextEditingController();
+    final descCtl = TextEditingController();
+    var visibility = 'public';
+    var busy = false;
+    final createdId = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (sheet) => StatefulBuilder(
+            builder: (sheet, setSheet) => SafeArea(
+                child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        16, 2, 16, 16 + MediaQuery.of(sheet).viewInsets.bottom),
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Create club / society',
+                              style: TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 3),
+                          const Text(
+                              'You become the club admin. Students ask to join and you approve them.',
+                              style: TextStyle(
+                                  color: MsColors.muted, fontSize: 12.5)),
+                          const SizedBox(height: 12),
+                          TextField(
+                              controller: nameCtl,
+                              maxLength: 60,
+                              textCapitalization: TextCapitalization.words,
+                              decoration: const InputDecoration(
+                                  hintText: 'Club / society name',
+                                  isDense: true)),
+                          const SizedBox(height: 8),
+                          TextField(
+                              controller: descCtl,
+                              maxLength: 200,
+                              maxLines: 2,
+                              decoration: const InputDecoration(
+                                  hintText: 'Short description',
+                                  isDense: true)),
+                          const SizedBox(height: 4),
+                          Row(children: [
+                            for (final v in const ['public', 'private'])
+                              Expanded(
+                                  child: Padding(
+                                      padding: EdgeInsets.only(
+                                          right: v == 'public' ? 8 : 0),
+                                      child: InkWell(
+                                          onTap: () =>
+                                              setSheet(() => visibility = v),
+                                          borderRadius:
+                                              BorderRadius.circular(13),
+                                          child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      vertical: 10),
+                                              decoration: BoxDecoration(
+                                                  color: visibility == v
+                                                      ? MsColors.black
+                                                      : MsColors.grey,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          13)),
+                                              child: Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    Icon(
+                                                        v == 'public'
+                                                            ? ExpoIcons
+                                                                .public_outlined
+                                                            : ExpoIcons
+                                                                .lock_outline,
+                                                        size: 16,
+                                                        color: visibility == v
+                                                            ? MsColors.yellow
+                                                            : MsColors.black),
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                        v == 'public'
+                                                            ? 'Public'
+                                                            : 'Private',
+                                                        style: TextStyle(
+                                                            fontWeight:
+                                                                FontWeight.w900,
+                                                            color:
+                                                                visibility == v
+                                                                    ? Colors
+                                                                        .white
+                                                                    : MsColors
+                                                                        .black)),
+                                                  ]))))),
+                          ]),
+                          const SizedBox(height: 6),
+                          Text(
+                              visibility == 'public'
+                                  ? 'Any student can find it and ask to join.'
+                                  : 'Only invited students can join.',
+                              style: const TextStyle(
+                                  color: MsColors.muted, fontSize: 12)),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                              width: double.infinity,
+                              height: 46,
+                              child: FilledButton(
+                                  style: FilledButton.styleFrom(
+                                      backgroundColor: MsColors.yellow,
+                                      foregroundColor: MsColors.black,
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(14))),
+                                  onPressed: busy
+                                      ? null
+                                      : () async {
+                                          final name = nameCtl.text.trim();
+                                          if (name.isEmpty) {
+                                            snack(sheet,
+                                                'Give your club a name.');
+                                            return;
+                                          }
+                                          setSheet(() => busy = true);
+                                          try {
+                                            final r = await ApiClient.instance
+                                                .postJson('/api/clubs', {
+                                              'name': name,
+                                              'description':
+                                                  descCtl.text.trim(),
+                                              'visibility': visibility,
+                                            }) as Map;
+                                            if (sheet.mounted) {
+                                              Navigator.pop(
+                                                  sheet, '${r['id'] ?? ''}');
+                                            }
+                                          } catch (e) {
+                                            if (sheet.mounted) {
+                                              snack(sheet, '$e');
+                                              setSheet(() => busy = false);
+                                            }
+                                          }
+                                        },
+                                  child: Text(
+                                      busy ? 'Creating...' : 'Create club',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w900)))),
+                        ])))));
+    // Dispose after the sheet exit animation finishes;
+    // disposing now crashes the still-building TextFields.
+    Future.delayed(const Duration(milliseconds: 400), () {
+      nameCtl.dispose();
+      descCtl.dispose();
+    });
+    if (createdId == null || !mounted) return;
+    snack(context, 'Club created. You are admin.');
+    await load();
+    if (createdId.isNotEmpty && mounted) {
+      await Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) => ClubDetailScreen(clubId: createdId)));
+      if (mounted) load();
+    }
+  }
+
+  Future<void> _open(Map<String, dynamic> club) async {
+    await Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (_) => ClubDetailScreen(
+                clubId: '${club['id']}', initialClub: club)));
+    if (mounted) load();
+  }
+
+  Widget _actionRow(Map<String, dynamic> club) {
+    final status = '${club['my_status'] ?? ''}';
+    final id = '${club['id']}';
+    final busy = _busy.contains(id);
+    final isCreator =
+        '${club['creator_id'] ?? ''}' == ApiClient.instance.myId &&
+            ApiClient.instance.myId.isNotEmpty;
+    ButtonStyle style(Color bg, Color fg) => FilledButton.styleFrom(
+        backgroundColor: bg,
+        foregroundColor: fg,
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, 24),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)));
+    if (status == 'approved') {
+      return Row(children: [
+        Expanded(
+            child: SizedBox(
+                height: 24,
+                child: FilledButton(
+                    style: style(MsColors.black, Colors.white),
+                    onPressed: () => _open(club),
+                    child: const Text('Open',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w900, fontSize: 13))))),
+        if (!isCreator) ...[
+          const SizedBox(width: 6),
+          SizedBox(
+              height: 24,
+              child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: MsColors.red,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 24),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      side: const BorderSide(color: MsColors.red),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(11))),
+                  onPressed: busy ? null : () => _leave(club),
+                  child: const Text('Leave',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w900, fontSize: 12.5)))),
+        ],
+      ]);
+    }
+    if (status == 'pending') {
+      return Row(children: [
+        Expanded(
+            child: Container(
+                height: 24,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                    color: MsColors.grey,
+                    borderRadius: BorderRadius.circular(11)),
+                child: const Text('Pending',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: MsColors.muted,
+                        fontSize: 12.5)))),
+        const SizedBox(width: 6),
+        SizedBox(
+            height: 24,
+            child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: MsColors.black,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 24),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11))),
+                onPressed:
+                    busy ? null : () => _leave(club, withdraw: true),
+                child: const Text('Withdraw',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 12.5)))),
+      ]);
+    }
+    return SizedBox(
+        width: double.infinity,
+        height: 24,
+        child: FilledButton(
+            style: style(MsColors.yellow, MsColors.black),
+            onPressed: busy ? null : () => _join(club),
+            child: Text(busy ? 'Joining...' : 'Join',
+                style:
+                    const TextStyle(fontWeight: FontWeight.w900, fontSize: 14))));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final q = query.trim().toLowerCase();
+    final shown = [
+      for (final raw in clubs)
+        if (raw is Map) Map<String, dynamic>.from(raw)
+    ].where((club) {
+      final name = '${club['name'] ?? ''}';
+      final desc = '${club['description'] ?? ''}';
+      return (filter == 'All' || msClubCategory(name) == filter) &&
+          (q.isEmpty ||
+              name.toLowerCase().contains(q) ||
+              desc.toLowerCase().contains(q));
+    }).toList();
     return Scaffold(
-      bottomNavigationBar:const MsBottomNav(selected:1),
-      body:SafeArea(child:RefreshIndicator(onRefresh:load,
-        child:ListView(padding:const EdgeInsets.fromLTRB(14,6,14,14),children:[
-        _compactHeader(spiral:true,action:_bell(c)),
-        const SizedBox(height:6),
-        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Expanded(child:_sectionTitle('Clubs and Societies')),
-          Padding(padding:const EdgeInsets.only(top:4),child:_confetti()),
-        ]),
-        const SizedBox(height:4),
-        const Text('Find your people. Join a club today.',
-          style:TextStyle(fontSize:14,fontWeight:FontWeight.w600)),
-        const SizedBox(height:3),
-        Row(children:[const Icon(ExpoIcons.circle,size:10,color:MsColors.green),
-          const SizedBox(width:7),
-          Text('${clubs.length} clubs',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13.5)),
-          const Text(' at your school',style:TextStyle(color:MsColors.muted,fontSize:13.5))]),
-        const SizedBox(height:9),
-        _searchBox(c,'Search clubs',
-          Container(margin:const EdgeInsets.all(5),width:46,
-            decoration:BoxDecoration(color:MsColors.black,borderRadius:BorderRadius.circular(10)),
-            child:const Icon(ExpoIcons.tune,color:Colors.white,size:19)),
-          (v)=>setState(()=>query=v)),
-        const SizedBox(height:8),
-        Row(children:[
-          for(final f in filters) Expanded(flex:f=='Academic'?4:f=='All'?2:3,child:_filterChip(c,f,filter==f,
-            f=='Sports'?MsColors.red:f=='Arts'?MsColors.yellow
-              :f=='Music'?MsColors.black:MsColors.green,
-            ()=>setState(()=>filter=f),expand:true)),
-        ]),
-        const SizedBox(height:9),
-        if(loading||error!=null) LoadState(loading:loading,error:error,onRetry:load)
-        else if(shown.isEmpty) const Padding(padding:EdgeInsets.all(32),
-          child:Text('No clubs match yet.',textAlign:TextAlign.center,
-            style:TextStyle(color:MsColors.muted)))
-        else GridView.builder(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
-          gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount:2,crossAxisSpacing:10,mainAxisSpacing:8,childAspectRatio:1.49),
-          itemCount:shown.length,
-          itemBuilder:(_,i){
-            final club=shown[i];
-            final status='${club['my_status'] ?? ''}';
-            final art=artOf('${club['name'] ?? ''}');
-            return MsCard(padding:const EdgeInsets.all(6),radius:16,child:
-              Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                ClipRRect(borderRadius:BorderRadius.circular(11),child:Image.asset(art,width:42,height:24,fit:BoxFit.cover)),
-                const SizedBox(height:3),
-                _fitText('${club['name']}',
-                  const TextStyle(fontSize:15,fontWeight:FontWeight.w900,letterSpacing:-0.3,height:1.1)),
-                const SizedBox(height:1),
-                _fitText('${club['description'] ?? ''}',
-                  const TextStyle(color:MsColors.muted,fontSize:11,height:1.15)),
-                const SizedBox(height:2),
-                Row(children:[const Icon(ExpoIcons.people_alt_outlined,size:14),
-                  const SizedBox(width:4),
-                  Text('${club['members'] ?? 0} members',
-                    style:const TextStyle(color:MsColors.muted,fontSize:12,height:1.1,fontWeight:FontWeight.w600))]),
-                const Spacer(),
-                SizedBox(width:double.infinity,height:22,child:
-                  status=='approved'
-                    ? Container(decoration:BoxDecoration(color:const Color(0xFFD9F2E2),
-                          borderRadius:BorderRadius.circular(11)),
-                        child:const Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-                          Icon(ExpoIcons.check_circle_outline,size:15,color:Color(0xFF159947)),
-                          SizedBox(width:5),
-                          Text('Joined',style:TextStyle(color:Color(0xFF159947),
-                            fontWeight:FontWeight.w900,fontSize:13.5))]))
-                    : status=='pending'
-                      ? Container(decoration:BoxDecoration(color:MsColors.grey,
-                            borderRadius:BorderRadius.circular(11)),
-                          child:const Center(child:Text('Pending',
-                            style:TextStyle(fontWeight:FontWeight.w900,color:MsColors.muted))))
-                      : FilledButton(
-                          style:FilledButton.styleFrom(backgroundColor:MsColors.yellow,
-                            foregroundColor:MsColors.black,padding:EdgeInsets.zero,minimumSize:const Size(0,22),tapTargetSize:MaterialTapTargetSize.shrinkWrap,
-                            shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(11))),
-                          onPressed:() async {
-                            try{ await ApiClient.instance.postJson('/api/clubs/${club['id']}/join');
-                              if(c.mounted) snack(c,'Join request sent'); load();
-                            }catch(e){ if(c.mounted) snack(c,'$e'); }
-                          },child:const Text('Join',
-                            style:TextStyle(fontWeight:FontWeight.w900,fontSize:14)))),
-              ]));
-          }),
-      ]))));
+        // Clubs is reached from the Profile side menu, Search
+        // and Notifications; Profile stays the highlighted tab,
+        // never School.
+        bottomNavigationBar: const MsBottomNav(selected: 4),
+        body: SafeArea(
+            child: RefreshIndicator(
+                onRefresh: load,
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+                    children: [
+                      _compactHeader(spiral: true, action: _bell(c)),
+                      const SizedBox(height: 6),
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        InkWell(
+                            onTap: () => Navigator.maybePop(c),
+                            customBorder: const CircleBorder(),
+                            child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: msCardDecoration(c, radius: 19),
+                                child: const Icon(
+                                    ExpoIcons.arrow_back_ios_new,
+                                    size: 17))),
+                        const SizedBox(width: 10),
+                        Expanded(child: _sectionTitle('Clubs and Societies')),
+                        Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: _confetti()),
+                      ]),
+                      const SizedBox(height: 4),
+                      const Text('Find your people. Join a club today.',
+                          style: TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 3),
+                      Row(children: [
+                        const Icon(ExpoIcons.circle,
+                            size: 10, color: MsColors.green),
+                        const SizedBox(width: 7),
+                        Text('${clubs.length} clubs',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900, fontSize: 13.5)),
+                        const Flexible(
+                            child: Text(' across MiddleSchools',
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                    color: MsColors.muted, fontSize: 13.5))),
+                      ]),
+                      const SizedBox(height: 9),
+                      SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: MsColors.black,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14))),
+                              onPressed: _createClub,
+                              icon: const Icon(ExpoIcons.add,
+                                  size: 18, color: MsColors.yellow),
+                              label: const Text('Create club / society',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.w900)))),
+                      const SizedBox(height: 9),
+                      _searchBox(
+                          c,
+                          'Search clubs',
+                          Container(
+                              margin: const EdgeInsets.all(5),
+                              width: 46,
+                              decoration: BoxDecoration(
+                                  color: MsColors.black,
+                                  borderRadius: BorderRadius.circular(10)),
+                              child: const Icon(ExpoIcons.tune,
+                                  color: Colors.white, size: 19)),
+                          (v) => setState(() => query = v)),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        for (final f in filters)
+                          Expanded(
+                              flex: f == 'Academic'
+                                  ? 4
+                                  : f == 'All'
+                                      ? 2
+                                      : 3,
+                              child: _filterChip(
+                                  c,
+                                  f,
+                                  filter == f,
+                                  f == 'Sports'
+                                      ? MsColors.red
+                                      : f == 'Arts'
+                                          ? MsColors.yellow
+                                          : f == 'Music'
+                                              ? MsColors.black
+                                              : MsColors.green,
+                                  () => setState(() => filter = f),
+                                  expand: true)),
+                      ]),
+                      const SizedBox(height: 9),
+                      if (loading || error != null)
+                        LoadState(loading: loading, error: error, onRetry: load)
+                      else if (shown.isEmpty)
+                        const Padding(
+                            padding: EdgeInsets.all(32),
+                            child: Text('No clubs match yet.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: MsColors.muted)))
+                      else
+                        GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 2,
+                                    crossAxisSpacing: 10,
+                                    mainAxisSpacing: 8,
+                                    childAspectRatio: 1.30),
+                            itemCount: shown.length,
+                            itemBuilder: (_, i) {
+                              final club = shown[i];
+                              final official = club['official'] == 1 ||
+                                  club['official'] == true;
+                              return InkWell(
+                                  onTap: () => _open(club),
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: MsCard(
+                                      padding: const EdgeInsets.all(6),
+                                      radius: 16,
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(children: [
+                                              ClipRRect(
+                                                  borderRadius:
+                                                      BorderRadius.circular(11),
+                                                  child: msClubArtwork(club)),
+                                              if (official) ...[
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                        color: MsColors.black,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(10)),
+                                                    child: const Text(
+                                                        'Official',
+                                                        style: TextStyle(
+                                                            color:
+                                                                MsColors.yellow,
+                                                            fontSize: 10,
+                                                            fontWeight:
+                                                                FontWeight
+                                                                    .w900))),
+                                              ],
+                                            ]),
+                                            const SizedBox(height: 3),
+                                            _fitText('${club['name']}',
+                                                const TextStyle(
+                                                    fontSize: 15,
+                                                    fontWeight: FontWeight.w900,
+                                                    letterSpacing: -0.3,
+                                                    height: 1.1)),
+                                            const SizedBox(height: 1),
+                                            _fitText(
+                                                '${club['description'] ?? ''}',
+                                                const TextStyle(
+                                                    color: MsColors.muted,
+                                                    fontSize: 11,
+                                                    height: 1.15)),
+                                            const SizedBox(height: 2),
+                                            Row(children: [
+                                              const Icon(
+                                                  ExpoIcons
+                                                      .people_alt_outlined,
+                                                  size: 14),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                  '${club['members'] ?? club['memberCount'] ?? 0} members',
+                                                  style: const TextStyle(
+                                                      color: MsColors.muted,
+                                                      fontSize: 12,
+                                                      height: 1.1,
+                                                      fontWeight:
+                                                          FontWeight.w600)),
+                                            ]),
+                                            const Spacer(),
+                                            _actionRow(club),
+                                          ])));
+                            }),
+                    ]))));
   }
+}
+
+/// One club opened: cover, name, description, members,
+/// join requests for admins, composer for members and the
+/// club posts, all from GET /api/clubs/:id.
+class ClubDetailScreen extends StatefulWidget {
+  final String clubId;
+  final Map<String, dynamic>? initialClub;
+  const ClubDetailScreen({super.key, required this.clubId, this.initialClub});
+  @override
+  State<ClubDetailScreen> createState() => _ClubDetailScreenState();
+}
+
+class _ClubDetailScreenState extends State<ClubDetailScreen> {
+  Map<String, dynamic>? club;
+  List<dynamic> posts = [];
+  List<dynamic> members = [];
+  int memberCount = 0;
+  String? myStatus;
+  String? myRole;
+  bool loading = true;
+  String? error;
+  bool busy = false;
+  final _composer = TextEditingController();
+  XFile? _media;
+  String? _mediaMime;
+
+  @override
+  void initState() {
+    super.initState();
+    club = widget.initialClub;
+    load();
+  }
+
+  @override
+  void dispose() {
+    _composer.dispose();
+    super.dispose();
+  }
+
+  bool get isMember => myStatus == 'approved';
+  bool get isAdmin =>
+      isMember && (myRole == 'admin' || myRole == 'mod');
+  bool get isCreator =>
+      club != null &&
+      '${club!['creator_id'] ?? ''}' == ApiClient.instance.myId &&
+      ApiClient.instance.myId.isNotEmpty;
+
+  Future<void> load() async {
+    if (mounted) {
+      setState(() {
+        loading = club == null;
+        error = null;
+      });
+    }
+    try {
+      final r = await ApiClient.instance
+          .getJson('/api/clubs/${widget.clubId}') as Map;
+      final map = Map<String, dynamic>.from(r);
+      club = Map<String, dynamic>.from((map['club'] as Map?) ?? {});
+      posts = (map['posts'] as List?) ?? [];
+      members = (map['members'] as List?) ?? [];
+      memberCount = (map['memberCount'] as num?)?.toInt() ??
+          members.where((m) => (m as Map)['status'] == 'approved').length;
+      myStatus = map['myStatus'] as String?;
+      myRole = map['myRole'] as String?;
+    } catch (e) {
+      error = '$e';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> _join() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final r = await ApiClient.instance
+          .postJson('/api/clubs/${widget.clubId}/join') as Map;
+      if (mounted) snack(context, msClubJoinMessage(r['status']));
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> _leave({bool withdraw = false}) async {
+    final name = '${club?['name'] ?? 'this club'}';
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+              title: Text(withdraw ? 'Withdraw request?' : 'Leave $name?',
+                  style: const TextStyle(fontWeight: FontWeight.w900)),
+              content: Text(withdraw
+                  ? 'Your join request to $name will be removed.'
+                  : 'You will stop seeing $name posts as a member. '
+                      'You can join again later.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(d, false),
+                    child: const Text('Cancel')),
+                FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: MsColors.red,
+                        foregroundColor: Colors.white),
+                    onPressed: () => Navigator.pop(d, true),
+                    child: Text(withdraw ? 'Withdraw' : 'Leave')),
+              ],
+            ));
+    if (ok != true || !mounted || busy) return;
+    setState(() => busy = true);
+    try {
+      await ApiClient.instance.postJson('/api/clubs/${widget.clubId}/leave');
+      if (mounted) {
+        snack(context, withdraw ? 'Join request withdrawn' : 'You left $name');
+        Navigator.maybePop(context);
+      }
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> _review(Map<String, dynamic> member, bool approve) async {
+    try {
+      await ApiClient.instance.postJson(
+          '/api/clubs/${widget.clubId}/review',
+          {'userId': '${member['user_id']}', 'approve': approve});
+      if (mounted) {
+        snack(context,
+            approve ? 'Member approved' : 'Join request declined');
+      }
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  /// Invite friend (member only, like the PWA): friend
+  /// picker over the real friends list, posting to the
+  /// existing /api/clubs/:id/invite endpoint.
+  Future<void> _inviteFriend() async {
+    if (!msCanInviteToClub(myStatus)) return;
+    await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => _ClubInviteSheet(
+            clubId: widget.clubId,
+            clubName: '${club?['name'] ?? 'this club'}',
+            members: members));
+  }
+
+  Future<void> _pickMedia(bool video) async {
+    final picker = ImagePicker();
+    final f = video
+        ? await picker.pickVideo(source: ImageSource.gallery)
+        : await picker.pickImage(
+            source: ImageSource.gallery,
+            imageQuality: AppSettings.instance.dataSaver ? 55 : 72,
+            maxWidth: AppSettings.instance.dataSaver ? 960 : 1280,
+            maxHeight: AppSettings.instance.dataSaver ? 960 : 1280);
+    if (f != null && mounted) {
+      setState(() {
+        _media = f;
+        _mediaMime = f.mimeType ?? (video ? 'video/mp4' : 'image/jpeg');
+      });
+    }
+  }
+
+  Future<void> _pickMediaSheet() async {
+    final choice = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+            child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
+                child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Add photo or video',
+                          style: TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 10),
+                      ListTile(
+                          leading: const Icon(ExpoIcons.photo_outlined),
+                          title: const Text('Photo'),
+                          onTap: () => Navigator.pop(sheet, 'photo')),
+                      ListTile(
+                          leading: const Icon(ExpoIcons.videocam_outlined),
+                          title: const Text('Video'),
+                          onTap: () => Navigator.pop(sheet, 'video')),
+                    ]))));
+    if (choice != null) await _pickMedia(choice == 'video');
+  }
+
+  Future<void> _post() async {
+    if (busy) return;
+    final text = _composer.text.trim();
+    if (text.isEmpty && _media == null) {
+      snack(context, 'Write something or add a picture/video.');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      String? imageKey;
+      String? posterKey;
+      if (_media != null) {
+        final up = await uploadLiteMedia(
+            _media!.path, 'post', _mediaMime ?? 'image/jpeg');
+        imageKey = up.key;
+        posterKey = up.posterKey;
+      }
+      await ApiClient.instance.postJson('/api/clubs/${widget.clubId}/posts', {
+        'text': text,
+        if (imageKey != null) 'imageKey': imageKey,
+        if (posterKey != null) 'posterKey': posterKey,
+      });
+      _composer.clear();
+      if (mounted) {
+        setState(() {
+          _media = null;
+          _mediaMime = null;
+        });
+        snack(context, 'Posted to ${club?['name'] ?? 'club'}');
+      }
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Widget _memberRow(Map<String, dynamic> m, {bool request = false}) {
+    final name = '${m['name'] ?? 'Student'}';
+    final sub = [
+      if ('${m['class_level'] ?? ''}'.isNotEmpty) '${m['class_level']}',
+      if ('${m['school'] ?? ''}'.isNotEmpty) '${m['school']}',
+      if ('${m['relation'] ?? ''}'.isNotEmpty) '${m['relation']}',
+      if (!request && '${m['role'] ?? ''}' == 'admin') 'Admin',
+      if (!request && '${m['role'] ?? ''}' == 'mod') 'Moderator',
+    ].join(' - ');
+    return Padding(
+        padding: const EdgeInsets.only(bottom: 9),
+        child: Row(children: [
+          InkWell(
+              onTap: () => openUserProfile(context, m),
+              customBorder: const CircleBorder(),
+              child: MsAvatar(
+                  name: name,
+                  imageUrl: ApiClient.instance.userMedia(m, 'avatar'),
+                  radius: 19)),
+          const SizedBox(width: 10),
+          Expanded(
+              child: InkWell(
+                  onTap: () => openUserProfile(context, m),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        VerifiedName(
+                            name: name,
+                            size: 14,
+                            badge: hasVerifiedBadge(m),
+                            pink: isPinkBadge(name)),
+                        if (sub.isNotEmpty)
+                          Text(sub,
+                              style: const TextStyle(
+                                  color: MsColors.muted, fontSize: 11.5),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                              softWrap: false),
+                      ]))),
+          if (request) ...[
+            FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: MsColors.yellow,
+                    foregroundColor: MsColors.black,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11))),
+                onPressed: () => _review(m, true),
+                child: const Text('Approve',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5))),
+            const SizedBox(width: 6),
+            OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: MsColors.red,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    side: const BorderSide(color: MsColors.red),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11))),
+                onPressed: () => _review(m, false),
+                child: const Text('Decline',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5))),
+          ],
+        ]));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final clubMap = club ?? {};
+    final name = '${clubMap['name'] ?? 'Club'}';
+    final official = clubMap['official'] == 1 || clubMap['official'] == true;
+    final visibility = '${clubMap['visibility'] ?? 'public'}';
+    final approvedMembers = [
+      for (final m in members)
+        if (m is Map && m['status'] == 'approved')
+          Map<String, dynamic>.from(m)
+    ];
+    final pendingMembers = [
+      for (final m in members)
+        if (m is Map && m['status'] == 'pending')
+          Map<String, dynamic>.from(m)
+    ];
+    return Scaffold(
+        bottomNavigationBar: const MsBottomNav(selected: 4),
+        body: SafeArea(
+            child: RefreshIndicator(
+                onRefresh: load,
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
+                    children: [
+                      _compactHeader(spiral: true, action: _bell(c)),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        InkWell(
+                            onTap: () => Navigator.maybePop(c),
+                            customBorder: const CircleBorder(),
+                            child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: msCardDecoration(c, radius: 19),
+                                child: const Icon(
+                                    ExpoIcons.arrow_back_ios_new,
+                                    size: 17))),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: _fitText(name,
+                                const TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.6))),
+                        _confetti(),
+                      ]),
+                      const SizedBox(height: 10),
+                      if (loading || error != null)
+                        LoadState(loading: loading, error: error, onRetry: load)
+                      else ...[
+                        MsCard(
+                            padding: EdgeInsets.zero,
+                            radius: 18,
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ClipRRect(
+                                      borderRadius: const BorderRadius.vertical(
+                                          top: Radius.circular(18)),
+                                      child: msClubArtwork(clubMap,
+                                          width: double.infinity,
+                                          height: 150)),
+                                  Padding(
+                                      padding: const EdgeInsets.all(13),
+                                      child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(children: [
+                                              Expanded(
+                                                  child: Text(name,
+                                                      style: const TextStyle(
+                                                          fontSize: 20,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          letterSpacing:
+                                                              -0.5))),
+                                              if (official)
+                                                Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 3),
+                                                    decoration: BoxDecoration(
+                                                        color: MsColors.black,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(12)),
+                                                    child: const Text(
+                                                        'Official',
+                                                        style: TextStyle(
+                                                            color:
+                                                                MsColors.yellow,
+                                                            fontSize: 11,
+                                                            fontWeight:
+                                                                FontWeight
+                                                                    .w900))),
+                                            ]),
+                                            if ('${clubMap['description'] ?? ''}'
+                                                .isNotEmpty) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                  '${clubMap['description']}',
+                                                  style: const TextStyle(
+                                                      color: MsColors.muted,
+                                                      height: 1.35)),
+                                            ],
+                                            const SizedBox(height: 9),
+                                            Wrap(
+                                                spacing: 7,
+                                                runSpacing: 7,
+                                                children: [
+                                                  _clubChip(
+                                                      ExpoIcons
+                                                          .people_alt_outlined,
+                                                      '$memberCount members'),
+                                                  _clubChip(
+                                                      visibility == 'private'
+                                                          ? ExpoIcons
+                                                              .lock_outline
+                                                          : ExpoIcons
+                                                              .public_outlined,
+                                                      visibility == 'private'
+                                                          ? 'Private'
+                                                          : 'Public'),
+                                                  if (myRole != null &&
+                                                      myRole!.isNotEmpty)
+                                                    _clubChip(
+                                                        ExpoIcons
+                                                            .shield_outlined,
+                                                        'You: $myRole'),
+                                                ]),
+                                            const SizedBox(height: 11),
+                                            if (msCanInviteToClub(myStatus))
+                                              Row(children: [
+                                                Expanded(
+                                                    child: SizedBox(
+                                                        height: 42,
+                                                        child: OutlinedButton
+                                                            .icon(
+                                                          key: const ValueKey(
+                                                              'club-invite-friend'),
+                                                          style: OutlinedButton
+                                                              .styleFrom(
+                                                                  foregroundColor:
+                                                                      MsColors
+                                                                          .black,
+                                                                  side: const BorderSide(
+                                                                      color: MsColors
+                                                                          .black),
+                                                                  shape: RoundedRectangleBorder(
+                                                                      borderRadius:
+                                                                          BorderRadius.circular(
+                                                                              13))),
+                                                          onPressed: busy
+                                                              ? null
+                                                              : _inviteFriend,
+                                                          icon: const Icon(
+                                                              ExpoIcons
+                                                                  .person_add_outlined,
+                                                              size: 18),
+                                                          label: const Text(
+                                                              'Invite friend',
+                                                              style: TextStyle(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w900)),
+                                                        ))),
+                                                if (!isCreator) ...[
+                                                  const SizedBox(width: 8),
+                                                  Expanded(
+                                                      child: SizedBox(
+                                                          height: 42,
+                                                          child: OutlinedButton(
+                                                              style: OutlinedButton
+                                                                  .styleFrom(
+                                                                      foregroundColor:
+                                                                          MsColors
+                                                                              .red,
+                                                                      side: const BorderSide(
+                                                                          color: MsColors
+                                                                              .red),
+                                                                      shape: RoundedRectangleBorder(
+                                                                          borderRadius:
+                                                                              BorderRadius.circular(13))),
+                                                              onPressed: busy
+                                                                  ? null
+                                                                  : _leave,
+                                                              child: const Text(
+                                                                  'Leave club',
+                                                                  style: TextStyle(
+                                                                      fontWeight:
+                                                                          FontWeight.w900))))),
+                                                ],
+                                              ])
+                                            else if (myStatus == 'pending')
+                                              Row(children: [
+                                                const Expanded(
+                                                    child: Text(
+                                                        'Request pending. The club admin will review it.',
+                                                        style: TextStyle(
+                                                            color:
+                                                                MsColors.muted,
+                                                            fontWeight:
+                                                                FontWeight
+                                                                    .w700))),
+                                                OutlinedButton(
+                                                    onPressed: busy
+                                                        ? null
+                                                        : () => _leave(
+                                                            withdraw: true),
+                                                    child:
+                                                        const Text('Withdraw')),
+                                              ])
+                                            else if (!isMember)
+                                              SizedBox(
+                                                  width: double.infinity,
+                                                  height: 42,
+                                                  child: FilledButton(
+                                                      style: FilledButton
+                                                          .styleFrom(
+                                                              backgroundColor:
+                                                                  MsColors
+                                                                      .yellow,
+                                                              foregroundColor:
+                                                                  MsColors
+                                                                      .black,
+                                                              shape: RoundedRectangleBorder(
+                                                                  borderRadius:
+                                                                      BorderRadius
+                                                                          .circular(
+                                                                              13))),
+                                                      onPressed:
+                                                          busy ? null : _join,
+                                                      child: Text(
+                                                          busy
+                                                              ? 'Joining...'
+                                                              : 'Join club',
+                                                          style: const TextStyle(
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w900)))),
+                                          ])),
+                                ])),
+                        if (isAdmin && pendingMembers.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          const Text('Join requests',
+                              style: TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 8),
+                          MsCard(
+                              padding: const EdgeInsets.all(13),
+                              radius: 16,
+                              child: Column(children: [
+                                for (final m in pendingMembers)
+                                  _memberRow(m, request: true),
+                              ])),
+                        ],
+                        const SizedBox(height: 14),
+                        Text('Members ($memberCount)',
+                            style: const TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 8),
+                        MsCard(
+                            padding: const EdgeInsets.all(13),
+                            radius: 16,
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                      'For privacy, you only see members who are your friends, friends of friends, classmates or schoolmates. The total count includes everybody.',
+                                      style: TextStyle(
+                                          color: MsColors.muted,
+                                          fontSize: 12,
+                                          height: 1.35)),
+                                  const SizedBox(height: 10),
+                                  if (approvedMembers.isEmpty)
+                                    const Text('No members to show yet.',
+                                        style:
+                                            TextStyle(color: MsColors.muted))
+                                  else
+                                    for (final m in approvedMembers)
+                                      _memberRow(m),
+                                ])),
+                        if (isMember) ...[
+                          const SizedBox(height: 14),
+                          MsCard(
+                              padding: const EdgeInsets.all(12),
+                              radius: 16,
+                              child: Column(children: [
+                                Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      MsAvatar(
+                                          name: ApiClient.instance.myName,
+                                          imageUrl: ApiClient.instance
+                                              .userMedia(
+                                                  ApiClient.instance.user,
+                                                  'avatar'),
+                                          radius: 19),
+                                      const SizedBox(width: 9),
+                                      Expanded(
+                                          child: TextField(
+                                              controller: _composer,
+                                              maxLength: 1000,
+                                              minLines: 1,
+                                              maxLines: 4,
+                                              decoration: InputDecoration(
+                                                  hintText:
+                                                      'Share with $name...',
+                                                  counterText: '',
+                                                  border: InputBorder.none,
+                                                  enabledBorder:
+                                                      InputBorder.none,
+                                                  focusedBorder:
+                                                      InputBorder.none))),
+                                    ]),
+                                if (_media != null) ...[
+                                  const SizedBox(height: 8),
+                                  Row(children: [
+                                    const Icon(ExpoIcons.image_outlined,
+                                        size: 18),
+                                    const SizedBox(width: 7),
+                                    Expanded(
+                                        child: Text(_media!.name,
+                                            overflow: TextOverflow.ellipsis,
+                                            maxLines: 1,
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 12.5))),
+                                    IconButton(
+                                        icon: const Icon(ExpoIcons.close,
+                                            size: 18),
+                                        onPressed: () => setState(() {
+                                              _media = null;
+                                              _mediaMime = null;
+                                            })),
+                                  ]),
+                                ],
+                                const SizedBox(height: 6),
+                                Row(children: [
+                                  TextButton.icon(
+                                      onPressed: busy ? null : _pickMediaSheet,
+                                      icon: const Icon(
+                                          ExpoIcons.image_outlined,
+                                          size: 18),
+                                      label: const Text('Photo / video')),
+                                  const Spacer(),
+                                  FilledButton(
+                                      style: FilledButton.styleFrom(
+                                          backgroundColor: MsColors.black,
+                                          foregroundColor: Colors.white,
+                                          shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(12))),
+                                      onPressed: busy ? null : _post,
+                                      child: Text(busy ? 'Posting...' : 'Post',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w900))),
+                                ]),
+                              ])),
+                        ],
+                        const SizedBox(height: 14),
+                        const Text('Club posts',
+                            style: TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 8),
+                        if (posts.isEmpty)
+                          MsCard(
+                              padding: const EdgeInsets.all(16),
+                              radius: 16,
+                              child: Text(
+                                  isMember
+                                      ? 'No posts yet. Start the conversation.'
+                                      : 'No posts yet.',
+                                  textAlign: TextAlign.center,
+                                  style:
+                                      const TextStyle(color: MsColors.muted)))
+                        else
+                          for (final raw in posts) ...[
+                            if (raw is Map)
+                              _ClubPostCard(
+                                  post: Map<String, dynamic>.from(raw),
+                                  clubName: name,
+                                  isMember: isMember,
+                                  onChanged: load),
+                            const SizedBox(height: 10),
+                          ],
+                      ],
+                    ]))));
+  }
+
+  Widget _clubChip(IconData icon, String label) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+          color: MsColors.grey, borderRadius: BorderRadius.circular(14)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 14),
+        const SizedBox(width: 5),
+        Text(label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+      ]));
+}
+
+/// Invite friend picker: the member's real friends from
+/// /api/friends, searchable on the phone (no extra
+/// requests), each Invite posting {userId} to the existing
+/// /api/clubs/:id/invite, exactly like the PWA inviteToClub.
+/// Friends already in the club or already pending show
+/// that state instead of a dead Invite button.
+class _ClubInviteSheet extends StatefulWidget {
+  final String clubId;
+  final String clubName;
+  final List<dynamic> members;
+  const _ClubInviteSheet(
+      {required this.clubId,
+      required this.clubName,
+      required this.members});
+  @override
+  State<_ClubInviteSheet> createState() => _ClubInviteSheetState();
+}
+
+class _ClubInviteSheetState extends State<_ClubInviteSheet> {
+  List<Map<String, dynamic>> friends = [];
+  bool loading = true;
+  String? error;
+  String query = '';
+  final Set<String> invited = {};
+  final Set<String> inviting = {};
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final r = await ApiClient.instance.getJson('/api/friends') as Map;
+      friends = [
+        for (final raw in (r['friends'] as List?) ?? [])
+          if (raw is Map) Map<String, dynamic>.from(raw)
+      ];
+    } catch (e) {
+      error = '$e';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> _invite(Map<String, dynamic> friend) async {
+    final id = '${friend['id'] ?? ''}';
+    if (id.isEmpty || inviting.contains(id) || invited.contains(id)) {
+      return;
+    }
+    setState(() => inviting.add(id));
+    try {
+      await ApiClient.instance
+          .postJson('/api/clubs/${widget.clubId}/invite', {'userId': id});
+      if (!mounted) return;
+      setState(() {
+        inviting.remove(id);
+        invited.add(id);
+      });
+      snack(context, 'Invite sent.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => inviting.remove(id));
+      snack(context, '$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final shown = [
+      for (final f in friends)
+        if (query.isEmpty ||
+            '${f['name'] ?? ''}'
+                .toLowerCase()
+                .contains(query.toLowerCase()))
+          f
+    ];
+    return SafeArea(
+        child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                16, 2, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
+            child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Invite friend',
+                      style:
+                          TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 3),
+                  Text('Invite a friend to ${widget.clubName}.',
+                      style: const TextStyle(
+                          color: MsColors.muted, fontSize: 12.5)),
+                  const SizedBox(height: 12),
+                  if (loading)
+                    const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 26),
+                        child: Center(
+                            child: CircularProgressIndicator(
+                                color: MsColors.black)))
+                  else if (error != null) ...[
+                    Text(error!,
+                        style: const TextStyle(
+                            color: MsColors.muted,
+                            fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 10),
+                    FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: MsColors.black,
+                            foregroundColor: Colors.white),
+                        onPressed: load,
+                        child: const Text('Try again')),
+                  ] else if (friends.isEmpty)
+                    const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 18),
+                        child: Text('Add friends first.',
+                            style: TextStyle(
+                                color: MsColors.muted,
+                                fontWeight: FontWeight.w700)))
+                  else ...[
+                    TextField(
+                        key: const ValueKey('club-invite-search'),
+                        onChanged: (v) => setState(() => query = v),
+                        textInputAction: TextInputAction.search,
+                        decoration: const InputDecoration(
+                            hintText: 'Search friends',
+                            prefixIcon: Icon(ExpoIcons.search, size: 19),
+                            isDense: true)),
+                    const SizedBox(height: 8),
+                    if (shown.isEmpty)
+                      const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 18),
+                          child: Text('No friends match.',
+                              style: TextStyle(
+                                  color: MsColors.muted,
+                                  fontWeight: FontWeight.w700)))
+                    else
+                      ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 380),
+                          child: ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: shown.length,
+                              itemBuilder: (_, i) {
+                                final f = shown[i];
+                                final id = '${f['id'] ?? ''}';
+                                final name = '${f['name'] ?? 'Student'}';
+                                final state =
+                                    msClubInviteState(id, widget.members);
+                                final sub = [
+                                  if ('${f['class_level'] ?? f['classLevel'] ?? ''}'
+                                      .isNotEmpty)
+                                    '${f['class_level'] ?? f['classLevel']}',
+                                  if ('${f['school'] ?? ''}'.isNotEmpty)
+                                    '${f['school']}',
+                                ].join(' - ');
+                                final done = invited.contains(id) ||
+                                    state != null;
+                                final label = invited.contains(id)
+                                    ? 'Invited'
+                                    : state == 'member'
+                                        ? 'Member'
+                                        : state == 'pending'
+                                            ? 'Pending'
+                                            : inviting.contains(id)
+                                                ? 'Inviting...'
+                                                : 'Invite';
+                                return Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    child: Row(children: [
+                                      MsAvatar(
+                                          name: name,
+                                          imageUrl: ApiClient.instance
+                                              .userMedia(f, 'avatar'),
+                                          radius: 21),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                          child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                            VerifiedName(
+                                                name: name,
+                                                size: 14.5,
+                                                badge: hasVerifiedBadge(f),
+                                                pink: isPinkBadge(name)),
+                                            if (sub.isNotEmpty)
+                                              Text(sub,
+                                                  style: const TextStyle(
+                                                      color: MsColors.muted,
+                                                      fontSize: 11.5),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  maxLines: 1,
+                                                  softWrap: false),
+                                          ])),
+                                      const SizedBox(width: 8),
+                                      FilledButton(
+                                          key: ValueKey('club-invite-$id'),
+                                          style: FilledButton.styleFrom(
+                                              backgroundColor: done
+                                                  ? MsColors.grey
+                                                  : MsColors.black,
+                                              foregroundColor: done
+                                                  ? MsColors.muted
+                                                  : MsColors.yellow,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 14),
+                                              minimumSize: const Size(0, 36),
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                              shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          999))),
+                                          onPressed: done ||
+                                                  inviting.contains(id)
+                                              ? null
+                                              : () => _invite(f),
+                                          child: Text(label,
+                                              style: const TextStyle(
+                                                  fontWeight: FontWeight.w900,
+                                                  fontSize: 12.5))),
+                                    ]));
+                              })),
+                  ],
+                ])));
+  }
+}
+
+/// One club post with its real club endpoints: like, comments,
+/// save, report and edit own caption. Feed PostCard actions
+/// point at /api/posts, so club posts get their own card in
+/// the same approved visual language.
+class _ClubPostCard extends StatefulWidget {
+  final Map<String, dynamic> post;
+  final String clubName;
+  final bool isMember;
+  final VoidCallback onChanged;
+  const _ClubPostCard(
+      {required this.post,
+      required this.clubName,
+      required this.isMember,
+      required this.onChanged});
+  @override
+  State<_ClubPostCard> createState() => _ClubPostCardState();
+}
+
+class _ClubPostCardState extends State<_ClubPostCard> {
+  late bool liked;
+  late int likes;
+  late bool saved;
+  late String text;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    liked = widget.post['liked'] == 1 || widget.post['liked'] == true;
+    likes = (widget.post['likes'] as num?)?.toInt() ?? 0;
+    saved = widget.post['saved'] == 1 || widget.post['saved'] == true;
+    text = '${widget.post['text'] ?? ''}';
+  }
+
+  String get id => '${widget.post['id']}';
+  bool get own =>
+      '${widget.post['user_id'] ?? ''}' == ApiClient.instance.myId &&
+      ApiClient.instance.myId.isNotEmpty;
+
+  Future<void> _like() async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      liked = !liked;
+      likes += liked ? 1 : -1;
+      if (likes < 0) likes = 0;
+    });
+    try {
+      final r =
+          await ApiClient.instance.postJson('/api/club-posts/$id/like') as Map;
+      if (mounted) {
+        setState(() {
+          final serverLiked = r['liked'] == true;
+          if (serverLiked != liked) {
+            likes += serverLiked ? 1 : -1;
+            if (likes < 0) likes = 0;
+            liked = serverLiked;
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          liked = !liked;
+          likes += liked ? 1 : -1;
+          if (likes < 0) likes = 0;
+        });
+        snack(context, '$e');
+      }
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> _save() async {
+    try {
+      final r =
+          await ApiClient.instance.postJson('/api/club-posts/$id/save') as Map;
+      if (mounted) {
+        setState(() => saved = r['saved'] == true);
+        snack(context, saved ? 'Saved' : 'Removed from saved');
+      }
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  Future<void> _report() async {
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+              title: const Text('Report this post?',
+                  style: TextStyle(fontWeight: FontWeight.w900)),
+              content: const Text(
+                  'Admins will review it against Community Standards.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(d, false),
+                    child: const Text('Cancel')),
+                FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: MsColors.red,
+                        foregroundColor: Colors.white),
+                    onPressed: () => Navigator.pop(d, true),
+                    child: const Text('Report')),
+              ],
+            ));
+    if (ok != true || !mounted) return;
+    try {
+      await ApiClient.instance.postJson('/api/club-posts/$id/report',
+          {'reason': 'Against community standards'});
+      if (mounted) snack(context, 'Reported. Thank you for keeping us safe.');
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  Future<void> _edit() async {
+    final ctl = TextEditingController(text: text);
+    final next = await showDialog<String>(
+        context: context,
+        builder: (d) => AlertDialog(
+              title: const Text('Edit caption',
+                  style: TextStyle(fontWeight: FontWeight.w900)),
+              content: TextField(
+                  controller: ctl,
+                  maxLength: 1000,
+                  maxLines: 4,
+                  autofocus: true,
+                  decoration:
+                      const InputDecoration(hintText: 'Write a caption')),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(d),
+                    child: const Text('Cancel')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(d, ctl.text.trim()),
+                    child: const Text('Save')),
+              ],
+            ));
+    Future.delayed(
+        const Duration(milliseconds: 400), () => ctl.dispose());
+    if (next == null || next == text || !mounted) return;
+    try {
+      await ApiClient.instance
+          .patchJson('/api/club-posts/$id', {'text': next});
+      if (mounted) setState(() => text = next);
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+  }
+
+  Future<void> _comments() async {
+    await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => _ClubCommentsSheet(
+            postId: id, isMember: widget.isMember));
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final p = widget.post;
+    final name = '${p['name'] ?? 'Student'}';
+    final imageKey = '${p['image_key'] ?? ''}';
+    final mediaUrl = imageKey.isEmpty
+        ? ''
+        : ApiClient.instance.mediaUrl('/media/$imageKey');
+    final isVideo = RegExp(r'\.(mp4|webm|mov)$', caseSensitive: false)
+        .hasMatch(imageKey);
+    final posterKey = '${p['poster_key'] ?? ''}';
+    final sub = [
+      if ('${p['class_level'] ?? ''}'.isNotEmpty) '${p['class_level']}',
+      if ('${p['school'] ?? ''}'.isNotEmpty) '${p['school']}',
+    ].join(' - ');
+    return MsCard(
+        padding: const EdgeInsets.all(13),
+        radius: 18,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            InkWell(
+                onTap: () => openUserProfile(c, p),
+                customBorder: const CircleBorder(),
+                child: MsAvatar(
+                    name: name,
+                    imageUrl: ApiClient.instance.userMedia(p, 'avatar'),
+                    radius: 20)),
+            const SizedBox(width: 10),
+            Expanded(
+                child: InkWell(
+                    onTap: () => openUserProfile(c, p),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          VerifiedName(
+                              name: name,
+                              size: 14.5,
+                              badge: hasVerifiedBadge(p),
+                              pink: isPinkBadge(name)),
+                          if (sub.isNotEmpty)
+                            Text(sub,
+                                style: const TextStyle(
+                                    color: MsColors.muted, fontSize: 11.5),
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                                softWrap: false),
+                          Text(
+                              '${timeAgo(p['created_at'])} - ${widget.clubName}',
+                              style: const TextStyle(
+                                  color: MsColors.muted, fontSize: 11.5),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                              softWrap: false),
+                        ]))),
+            PopupMenuButton<String>(
+                icon: const Icon(ExpoIcons.more_horiz, size: 20),
+                onSelected: (v) {
+                  if (v == 'edit') _edit();
+                  if (v == 'save') _save();
+                  if (v == 'report') _report();
+                },
+                itemBuilder: (_) => [
+                      if (own)
+                        const PopupMenuItem(
+                            value: 'edit', child: Text('Edit caption')),
+                      PopupMenuItem(
+                          value: 'save',
+                          child: Text(saved ? 'Saved' : 'Save post')),
+                      if (!own)
+                        const PopupMenuItem(
+                            value: 'report', child: Text('Report post')),
+                    ]),
+          ]),
+          if (text.isNotEmpty) ...[
+            const SizedBox(height: 9),
+            Text(text, style: const TextStyle(height: 1.4, fontSize: 14.5)),
+          ],
+          if (mediaUrl.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: isVideo
+                    ? PostVideo(
+                        url: mediaUrl,
+                        posterUrl: posterKey.isEmpty
+                            ? ''
+                            : ApiClient.instance
+                                .mediaUrl('/media/$posterKey'))
+                    : MsCachedImage(
+                        url: ApiClient.instance
+                            .mediaUrl('/media/$imageKey?v=feed'),
+                        width: double.infinity,
+                        height: 260,
+                        fit: BoxFit.cover,
+                        decodeWidth: 720)),
+          ],
+          const SizedBox(height: 10),
+          Row(children: [
+            InkWell(
+                onTap: _like,
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(
+                          liked
+                              ? ExpoIcons.favorite
+                              : ExpoIcons.favorite_border,
+                          size: 20,
+                          color: liked ? MsColors.red : null),
+                      const SizedBox(width: 5),
+                      Text('$likes',
+                          style:
+                              const TextStyle(fontWeight: FontWeight.w800)),
+                    ]))),
+            const SizedBox(width: 8),
+            InkWell(
+                onTap: _comments,
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(ExpoIcons.chat_bubble_outline, size: 20),
+                      const SizedBox(width: 5),
+                      Text('${p['comments'] ?? 0}',
+                          style:
+                              const TextStyle(fontWeight: FontWeight.w800)),
+                    ]))),
+            const Spacer(),
+            IconButton(
+                icon: Icon(
+                    saved
+                        ? ExpoIcons.bookmark
+                        : ExpoIcons.bookmark_border_rounded,
+                    size: 21),
+                onPressed: _save),
+          ]),
+        ]));
+  }
+}
+
+class _ClubCommentsSheet extends StatefulWidget {
+  final String postId;
+  final bool isMember;
+  const _ClubCommentsSheet({required this.postId, required this.isMember});
+  @override
+  State<_ClubCommentsSheet> createState() => _ClubCommentsSheetState();
+}
+
+class _ClubCommentsSheetState extends State<_ClubCommentsSheet> {
+  List<dynamic> comments = [];
+  bool loading = true;
+  String? error;
+  bool busy = false;
+  final _ctl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    try {
+      final r = await ApiClient.instance
+          .getJson('/api/club-posts/${widget.postId}/comments') as Map;
+      comments = (r['comments'] as List?) ?? [];
+      error = null;
+    } catch (e) {
+      error = '$e';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> _send() async {
+    final text = _ctl.text.trim();
+    if (text.isEmpty || busy) return;
+    setState(() => busy = true);
+    try {
+      await ApiClient.instance.postJson(
+          '/api/club-posts/${widget.postId}/comments', {'text': text});
+      _ctl.clear();
+      await load();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  @override
+  Widget build(BuildContext c) => SafeArea(
+      child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              16, 2, 16, 16 + MediaQuery.of(c).viewInsets.bottom),
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Comments',
+                    style:
+                        TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 10),
+                ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 380),
+                    child: loading || error != null
+                        ? LoadState(
+                            loading: loading, error: error, onRetry: load)
+                        : comments.isEmpty
+                            ? const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 18),
+                                child: Text('No comments yet.',
+                                    style: TextStyle(color: MsColors.muted)))
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: comments.length,
+                                itemBuilder: (_, i) {
+                                  final m = Map<String, dynamic>.from(
+                                      comments[i] as Map);
+                                  final name = '${m['name'] ?? 'Student'}';
+                                  return Padding(
+                                      padding:
+                                          const EdgeInsets.only(bottom: 11),
+                                      child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            MsAvatar(
+                                                name: name,
+                                                imageUrl: ApiClient.instance
+                                                    .userMedia(m, 'avatar'),
+                                                radius: 17),
+                                            const SizedBox(width: 9),
+                                            Expanded(
+                                                child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                  VerifiedName(
+                                                      name: name,
+                                                      size: 13.5,
+                                                      badge:
+                                                          hasVerifiedBadge(m),
+                                                      pink: isPinkBadge(name)),
+                                                  // Clickable @tags,
+                                                  // like PWA club
+                                                  // comments.
+                                                  MsMentionText(
+                                                      '${m['text'] ?? ''}',
+                                                      source: m,
+                                                      style: const TextStyle(
+                                                          height: 1.35)),
+                                                  Text(
+                                                      timeAgo(
+                                                          m['created_at']),
+                                                      style: const TextStyle(
+                                                          color: MsColors.muted,
+                                                          fontSize: 11)),
+                                                ])),
+                                          ]));
+                                })),
+                const SizedBox(height: 10),
+                if (widget.isMember)
+                  Row(children: [
+                    Expanded(
+                        child: TextField(
+                            controller: _ctl,
+                            maxLength: 500,
+                            decoration: const InputDecoration(
+                                hintText: 'Write a comment...',
+                                counterText: '',
+                                isDense: true))),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: MsColors.black,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12))),
+                        onPressed: busy ? null : _send,
+                        child: const Text('Send',
+                            style: TextStyle(fontWeight: FontWeight.w900))),
+                  ])
+                else
+                  const Text('Join the club to comment.',
+                      style: TextStyle(color: MsColors.muted)),
+              ])));
 }
 
 String _noteDesc(String s){
@@ -762,66 +2744,202 @@ class _InviteScreenState extends State<InviteScreen> {
     ])));
 }
 
+/// Correction 2 (Zenas, 2026-12-30): My Classes is different
+/// from the Class section. Class is the class community.
+/// My Classes is your class plus the whole week's timetable,
+/// exactly like the PWA: you are in <class> at <school>,
+/// class rep, your class / classmates / lessons-per-week
+/// stats, Monday to Friday timetable with today highlighted,
+/// rep-only Add/Edit per day, and a button that opens the
+/// class community. It never lists School/Class community
+/// rows as if they were classes.
 class MyClassesScreen extends StatefulWidget {
   const MyClassesScreen({super.key});
-  @override State<MyClassesScreen> createState()=>_MyClassesScreenState();
+  @override
+  State<MyClassesScreen> createState() => _MyClassesScreenState();
 }
+
 class _MyClassesScreenState extends State<MyClassesScreen> {
-  // The communities future is created once, never in build:
-  // a future created in build refetched /api/communities on
-  // every rebuild. ApiClient also caches it for five minutes,
-  // shared with the School and Class headers.
-  late Future<Map<String,dynamic>> _future;
-  @override void initState(){
+  Map<String, dynamic>? community;
+  List<dynamic> timetable = [];
+  bool loading = true;
+  String? error;
+
+  @override
+  void initState() {
     super.initState();
-    _future=ApiClient.instance.communities();
+    load();
   }
-  void _retry()=>setState(
-    ()=>_future=ApiClient.instance.communities(force:true));
-  Widget _row(BuildContext c,IconData icon,Color color,String name,String sub)=>
-    MsCard(padding:const EdgeInsets.all(12),radius:16,child:Row(children:[
-      _artTile(icon,color,w:56,h:50,iconSize:28),
-      const SizedBox(width:12),
-      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Text(name,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900)),
-        if(sub.isNotEmpty) ...[const SizedBox(height:3),
-          Text(sub,style:const TextStyle(color:MsColors.muted,fontWeight:FontWeight.w600))],
-      ])),
-      const Icon(ExpoIcons.chevron_right_rounded,color:MsColors.muted),
-    ]));
-  @override Widget build(BuildContext c)=>Scaffold(
-    bottomNavigationBar:const MsBottomNav(selected:2),
-    body:SafeArea(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Padding(padding:const EdgeInsets.fromLTRB(14,8,14,2),
-        child:_compactHeader(action:_bell(c))),
-      Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:Row(children:[
-        InkWell(onTap:()=>Navigator.maybePop(c),customBorder:const CircleBorder(),
-          child:Container(width:38,height:38,decoration:msCardDecoration(c,radius:19),
-            child:const Icon(ExpoIcons.arrow_back_ios_new,size:17))),
-        const SizedBox(width:10),
-        Expanded(child:_sectionTitle('My Classes')),
-        _confetti(),
-      ])),
-      Expanded(child:FutureBuilder<Map<String,dynamic>>(
-        future:_future,
-        builder:(c,snap){
-          if(snap.connectionState!=ConnectionState.done) return const Center(
-            child:CircularProgressIndicator(color:MsColors.black));
-          if(snap.hasError) return LoadState(loading:false,error:'${snap.error}',onRetry:_retry);
-          final data=Map<String,dynamic>.from(snap.data as Map);
-          final school=Map<String,dynamic>.from((data['school'] as Map?)??{});
-          final klass=Map<String,dynamic>.from((data['class'] as Map?)??{});
-          return ListView(padding:const EdgeInsets.fromLTRB(14,10,14,16),children:[
-            _row(c,ExpoIcons.school_outlined,MsColors.yellow,
-              '${school['name'] ?? 'School'}',
-              school['memberCount']==null?'School community':'${school['memberCount']} members'),
-            const SizedBox(height:9),
-            _row(c,ExpoIcons.groups_outlined,MsColors.green,
-              '${klass['name'] ?? 'Class'}',
-              klass['memberCount']==null?'Class community':'${klass['memberCount']} classmates'),
-          ]);
-        })),
-    ])));
+
+  Future<void> load({bool force = false}) async {
+    if (mounted) {
+      setState(() {
+        loading = community == null;
+        error = null;
+      });
+    }
+    try {
+      // Shared five-minute communities cache, created once per
+      // open, never in build: opening My Classes or pull
+      // refreshing never refetches it in a loop.
+      community = await ApiClient.instance.communities(force: force);
+      final t = await ApiClient.instance.getJson('/api/class/timetable');
+      timetable = ((t as Map)['timetable'] as List?) ?? [];
+    } catch (e) {
+      error = '$e';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Map<String, dynamic> get _klass =>
+      Map<String, dynamic>.from((community?['class'] as Map?) ?? {});
+  Map<String, dynamic>? get _rep {
+    final rep = _klass['rep'];
+    return rep is Map ? Map<String, dynamic>.from(rep) : null;
+  }
+
+  bool get _isRep =>
+      _rep != null && '${_rep!['id'] ?? ''}' == ApiClient.instance.myId;
+
+  Future<void> _editDay(String day) async {
+    final saved = await editTimetableDaySheet(context, day, timetable);
+    if (saved && mounted) {
+      snack(context, '$day timetable saved.');
+      await load();
+    }
+  }
+
+  void _openClassCommunity() {
+    // Class is a shell tab: switch to it and return to the
+    // shell, exactly like tapping Class in the bottom nav.
+    shellTab.value = 2;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+  }
+
+  Widget _stat(String value, String label) => Expanded(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+                fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: -0.4)),
+        const SizedBox(height: 1),
+        Text(label,
+            style: const TextStyle(
+                color: MsColors.muted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600)),
+      ]));
+
+  @override
+  Widget build(BuildContext c) {
+    final me = ApiClient.instance.user ?? {};
+    final className =
+        '${_klass['name'] ?? me['class_level'] ?? me['classLevel'] ?? 'Class'}';
+    final schoolName = '${me['school'] ?? ''}';
+    final classmates = _klass['memberCount'];
+    final rep = _rep;
+    return Scaffold(
+        // Reached from the Profile side menu, so Profile stays
+        // highlighted. Highlighting Class here was the mix-up.
+        bottomNavigationBar: const MsBottomNav(selected: 4),
+        body: SafeArea(
+            child: RefreshIndicator(
+                onRefresh: () => load(force: true),
+                child: ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+                    children: [
+                      _compactHeader(action: _bell(c)),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        InkWell(
+                            onTap: () => Navigator.maybePop(c),
+                            customBorder: const CircleBorder(),
+                            child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: msCardDecoration(c, radius: 19),
+                                child: const Icon(
+                                    ExpoIcons.arrow_back_ios_new,
+                                    size: 17))),
+                        const SizedBox(width: 10),
+                        Expanded(child: _sectionTitle('My Classes')),
+                        _confetti(),
+                      ]),
+                      const SizedBox(height: 12),
+                      if (loading || error != null)
+                        LoadState(
+                            loading: loading,
+                            error: error,
+                            onRetry: () => load(force: true))
+                      else ...[
+                        MsCard(
+                            padding: const EdgeInsets.all(13),
+                            radius: 16,
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                      schoolName.isEmpty
+                                          ? 'You are in $className. This is your timetable for the whole week.'
+                                          : 'You are in $className at $schoolName. This is your timetable for the whole week.',
+                                      style: const TextStyle(
+                                          height: 1.4,
+                                          fontWeight: FontWeight.w600)),
+                                  if (rep != null) ...[
+                                    const SizedBox(height: 5),
+                                    Row(children: [
+                                      const Icon(ExpoIcons.person_outline,
+                                          size: 15, color: MsColors.muted),
+                                      const SizedBox(width: 5),
+                                      Expanded(
+                                          child: Text(
+                                              'Class rep: ${rep['name'] ?? ''}',
+                                              style: const TextStyle(
+                                                  color: MsColors.muted,
+                                                  fontWeight:
+                                                      FontWeight.w700))),
+                                    ]),
+                                  ],
+                                  const SizedBox(height: 12),
+                                  Row(children: [
+                                    _stat(className, 'Your class'),
+                                    _stat(
+                                        classmates == null
+                                            ? '-'
+                                            : '$classmates',
+                                        'Classmates'),
+                                    _stat('${timetable.length}',
+                                        'Lessons / week'),
+                                  ]),
+                                ])),
+                        const SizedBox(height: 12),
+                        MsTimetableWeek(
+                            timetable: timetable,
+                            isClassRep: _isRep,
+                            repName: rep == null
+                                ? null
+                                : '${rep['name'] ?? ''}',
+                            onEditDay: _editDay),
+                        SizedBox(
+                            width: double.infinity,
+                            height: 46,
+                            child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                    backgroundColor: MsColors.black,
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                        borderRadius:
+                                            BorderRadius.circular(14))),
+                                onPressed: _openClassCommunity,
+                                icon: const Icon(ExpoIcons.groups_outlined,
+                                    size: 18, color: MsColors.yellow),
+                                label: const Text('Open my class community',
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w900)))),
+                      ],
+                    ]))));
+  }
 }
 
 /// Approved gold crown artwork for the Premium hero.

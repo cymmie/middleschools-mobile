@@ -15,6 +15,8 @@ import '../../host/push_calls.dart';
 import '../../host/realtime.dart';
 import '../../host/cache_sync.dart';
 
+export '../class/timetable.dart' show timetableDays, timetableForDay;
+
 /// Real feed for home, school and class scopes from /api/posts.
 /// Stories on home from /api/stories. Advertisement Sponsored card
 /// inside feed, never popup. Adsterra Smart Link opens only when
@@ -104,8 +106,8 @@ List<dynamic> msDedupePosts(List<dynamic> posts){
 /// The new server order is held and applied when they
 /// return to the top (or pull-refresh, which is explicit).
 bool msShouldDeferFeedUpdate({required bool silent,
-    required double scrollOffset})=>
-  silent && scrollOffset>120;
+    required double scrollOffset,bool isScrolling=false})=>
+  silent && (scrollOffset>0.5 || isScrolling);
 /// While deferred, visible cards still get fresh counts
 /// in place: same ids, same order, same scroll position.
 List<dynamic> msRefreshVisibleFeedData(List<dynamic> visible,
@@ -144,12 +146,33 @@ Map<String,dynamic>? promotedForSlot(List<dynamic> promoted, int slot) =>
   promoted.isEmpty ? null
     : Map<String,dynamic>.from(promoted[slot % promoted.length] as Map);
 
-const timetableDays=['Monday','Tuesday','Wednesday','Thursday','Friday'];
-/// Timetable rows for one day, in server (period) order.
-List<Map<String,dynamic>> timetableForDay(List<dynamic> timetable,
-    String day) => [for (final e in timetable)
-  if ('${(e as Map)['day'] ?? ''}' == day)
-    Map<String,dynamic>.from(e)];
+/// Home loop fix: an internal promotion for a post that is
+/// already in the organic feed must not render that same post
+/// again in the Promote slot. In the exact Mercy video the
+/// creator poster appeared organically and immediately again
+/// as Promote, so scrolling up crossed the same tall poster
+/// twice and looked like a loop. External promotions and
+/// internal promotions for other posts stay eligible. The
+/// eligible list is frozen between explicit pull-refreshes
+/// so a silent sync cannot insert or remove a tall Promote
+/// card under the student's finger and bounce the scroll.
+List<dynamic> msEligiblePromoted(List<dynamic> promoted,
+    List<dynamic> posts){
+  final postIds={for(final e in posts)
+    if(e is Map) '${e['id'] ?? ''}'};
+  final seenPromos=<String>{};
+  final out=<dynamic>[];
+  for(final raw in promoted){
+    if(raw is! Map) continue;
+    final promoId='${raw['promo_id'] ?? ''}';
+    if(promoId.isNotEmpty && !seenPromos.add(promoId)) continue;
+    final postId='${raw['post_id'] ?? ''}';
+    if('${raw['kind'] ?? ''}'=='internal' &&
+        postId.isNotEmpty && postIds.contains(postId)) continue;
+    out.add(raw);
+  }
+  return out;
+}
 
 class FeedScreen extends StatefulWidget {
   final String scope; final String title;
@@ -160,10 +183,10 @@ class _FeedScreenState extends State<FeedScreen> {
   List<dynamic> posts=[]; List<dynamic> stories=[];
   int? _feedEpoch; static int _refreshCount=0;
   List<dynamic> promoted=[]; bool _promotedTried=false;
+  List<dynamic> visiblePromoted=[]; bool _promotedFrozen=false;
+  bool _feedScrolling=false;
   bool loading=true; String? error;
-  Map<String,dynamic>? community; List<dynamic> timetable=[];
-  String ttDay=timetableDays[
-    (DateTime.now().weekday-1).clamp(0,4)];
+  Map<String,dynamic>? community;
   StreamSubscription<Map<String,dynamic>>? _pushSub;
   bool _stale=false;
   final _scroll=ScrollController();
@@ -191,14 +214,15 @@ class _FeedScreenState extends State<FeedScreen> {
     });
     shellTab.addListener(_onShellTab);
     _scroll.addListener(_onFeedScroll);}
-  void _onFeedScroll(){
-    if(!_scroll.hasClients) return;
+  void _applyPendingAtTop(){
+    if(!_scroll.hasClients || _feedScrolling) return;
     final pending=_pendingPosts;
-    if(pending!=null && _scroll.offset<=60){
+    if(pending!=null && _scroll.offset<=0.5){
       _pendingPosts=null;
       if(mounted) setState(()=>posts=pending);
     }
   }
+  void _onFeedScroll()=>_applyPendingAtTop();
   void _onShellTab(){
     if(shellTab.value==_tabIndex && _stale){
       _stale=false; load(silent:true);
@@ -211,6 +235,7 @@ class _FeedScreenState extends State<FeedScreen> {
     _pushSub?.cancel();super.dispose();}
   Future<void> load({bool silent=false,
       bool pullRefresh=false}) async {
+    final hadPostsAtStart=posts.isNotEmpty;
     if(!silent && posts.isEmpty) setState((){loading=true;error=null;});
     try {
       if(posts.isEmpty){
@@ -252,7 +277,8 @@ class _FeedScreenState extends State<FeedScreen> {
       nextPosts=msDedupePosts(nextPosts);
       final offset=_scroll.hasClients ? _scroll.offset : 0.0;
       if(msShouldDeferFeedUpdate(silent:silent,
-          scrollOffset:offset) && posts.isNotEmpty){
+          scrollOffset:offset,isScrolling:_feedScrolling) &&
+          posts.isNotEmpty){
         // Reading below the top: hold the new order, refresh
         // visible counts in place, scroll stays exactly put
         // and post 1 stays reachable (corrections 6/7).
@@ -271,6 +297,13 @@ class _FeedScreenState extends State<FeedScreen> {
           promoted=((pr as Map)['promoted'] as List?) ?? [];
         } catch(_){}
       }
+      // Freeze the eligible Promote sequence for this scroll
+      // session. Only first load and explicit pull-refresh
+      // recompute it, at the top, never mid-scroll.
+      if(!_promotedFrozen || pullRefresh || !hadPostsAtStart){
+        visiblePromoted=msEligiblePromoted(promoted,nextPosts);
+        _promotedFrozen=true;
+      }
       if (widget.scope=='home' && !silent) {
         try { final s=await ApiClient.instance.getJson('/api/stories');
           stories=((s as Map)['stories'] as List?) ?? []; } catch(_){}
@@ -281,16 +314,12 @@ class _FeedScreenState extends State<FeedScreen> {
         try { community=await ApiClient.instance.communities(); }
         catch(_){}
       }
-      if (widget.scope=='class' && !silent) {
-        try { final t=await ApiClient.instance.getJson('/api/class/timetable');
-          timetable=((t as Map)['timetable'] as List?) ?? []; } catch(_){}
-      }
     } catch(e){ if(posts.isEmpty) error='$e'; }
     if(mounted) setState(()=>loading=false);
     // Explicit pull-refresh adopts the rotated/latest
     // sequence at the top, so the student sees it from
     // post 1. Silent sync never moves the scroll.
-    if(!silent && _scroll.hasClients && _scroll.offset>0){
+    if(pullRefresh && _scroll.hasClients && _scroll.offset>0){
       _scroll.animateTo(0,
         duration:const Duration(milliseconds:300),
         curve:Curves.easeOut);
@@ -835,218 +864,6 @@ class _FeedScreenState extends State<FeedScreen> {
       }));
   }
 
-  /// Mon-Fri timetable. Everyone views; only the class rep sees
-  /// Add/Edit, saving a whole day through the bulk endpoint
-  /// POST /api/class/timetable/bulk {day, items:[{period,
-  /// subject, teacher}]} (server also enforces rep-only).
-  Widget timetableCard(){
-    const bars=[MsColors.yellow,MsColors.red,MsColors.green];
-    const tints=[Color(0xFFFFF0B8),Color(0xFFFFE0DE),Color(0xFFDDF3E4)];
-    const icons=[ExpoIcons.calculate_outlined,ExpoIcons.menu_book_outlined,
-      ExpoIcons.eco_outlined];
-    final dark=Theme.of(context).brightness==Brightness.dark;
-    final dayItems=timetableForDay(timetable,ttDay);
-    return MsCard(padding:const EdgeInsets.all(13),
-      child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Expanded(child:Column(
-            crossAxisAlignment:CrossAxisAlignment.start,children:[
-              Text('Timetable',style:TextStyle(fontSize:17,
-                fontWeight:FontWeight.w900,letterSpacing:-0.4)),
-              SizedBox(height:2),
-              Text('Monday to Friday',
-                style:TextStyle(color:MsColors.muted,fontSize:11.5,
-                  fontWeight:FontWeight.w600)),
-            ])),
-          if(isClassRep) Material(color:MsColors.black,
-            borderRadius:BorderRadius.circular(10),
-            clipBehavior:Clip.antiAlias,
-            child:InkWell(onTap:()=>editTimetableDay(ttDay),
-              child:Padding(padding:const EdgeInsets.symmetric(
-                  horizontal:10,vertical:7),
-                child:Row(mainAxisSize:MainAxisSize.min,children:[
-                  const Icon(ExpoIcons.edit_outlined,size:13,
-                    color:Colors.white),
-                  const SizedBox(width:6),
-                  Text(dayItems.isEmpty?'Add':'Edit',
-                    style:const TextStyle(fontSize:11.5,
-                      fontWeight:FontWeight.w800,color:Colors.white)),
-                ])))),
-        ]),
-        const SizedBox(height:10),
-        Row(children:[
-          for(final day in timetableDays) Expanded(child:Padding(
-            padding:const EdgeInsets.symmetric(horizontal:2),
-            child:Material(
-              color:day==ttDay?MsColors.black
-                :(dark?const Color(0xFF1E1E1E):MsColors.grey),
-              borderRadius:BorderRadius.circular(10),
-              clipBehavior:Clip.antiAlias,
-              child:InkWell(onTap:()=>setState(()=>ttDay=day),
-                child:Padding(padding:const EdgeInsets.symmetric(
-                    vertical:7),
-                  child:Text(day.substring(0,3),
-                    textAlign:TextAlign.center,
-                    style:TextStyle(fontSize:11.5,
-                      fontWeight:FontWeight.w900,
-                      color:day==ttDay?Colors.white:MsColors.muted))))))),
-        ]),
-        const SizedBox(height:6),
-        if(dayItems.isEmpty) Padding(
-          padding:const EdgeInsets.symmetric(vertical:10),
-          child:Text(isClassRep
-              ? 'No lessons for $ttDay yet. Tap Add to set them.'
-              : classRep==null
-                ? 'No lessons for $ttDay yet.'
-                : 'No lessons for $ttDay yet. Your class rep '
-                  '(${classRep!['name'] ?? ''}) adds them.',
-            style:const TextStyle(color:MsColors.muted,fontSize:12.5,
-              fontWeight:FontWeight.w600))),
-        for(var i=0;i<dayItems.length;i++) Builder(builder:(_){
-          final t=dayItems[i];
-          final period='${t['period'] ?? ''}'.trim();
-          return Column(children:[
-            if(i>0) Divider(height:1,thickness:1,indent:14,
-              color:dark?const Color(0xFF2A2A2A):MsColors.line),
-            Padding(padding:const EdgeInsets.symmetric(vertical:8),
-              child:Row(children:[
-                Container(width:4,height:42,decoration:BoxDecoration(
-                  color:bars[i%3],borderRadius:BorderRadius.circular(3))),
-                const SizedBox(width:11),
-                Container(width:50,padding:const EdgeInsets.symmetric(
-                    vertical:6,horizontal:2),
-                  decoration:BoxDecoration(
-                    color:dark?const Color(0xFF1E1E1E):MsColors.grey,
-                    borderRadius:BorderRadius.circular(10)),
-                  child:Text(period.isNotEmpty?period:'Period ${i+1}',
-                    textAlign:TextAlign.center,maxLines:2,
-                    style:const TextStyle(fontWeight:FontWeight.w900,
-                      fontSize:11.5,height:1.2))),
-                const SizedBox(width:12),
-                Expanded(child:Column(
-                  crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text('${t['subject'] ?? ''}',maxLines:1,
-                      overflow:TextOverflow.ellipsis,
-                      style:const TextStyle(fontSize:14,
-                        fontWeight:FontWeight.w900,letterSpacing:-0.2)),
-                    if('${t['teacher'] ?? ''}'.isNotEmpty) ...[
-                      const SizedBox(height:1),
-                      Text('${t['teacher']}',maxLines:1,
-                        overflow:TextOverflow.ellipsis,
-                        style:const TextStyle(color:MsColors.muted,
-                          fontSize:11.5,fontWeight:FontWeight.w600)),
-                    ],
-                  ])),
-                Container(width:36,height:36,alignment:Alignment.center,
-                  decoration:BoxDecoration(color:tints[i%3],
-                    shape:BoxShape.circle),
-                  child:Icon(icons[i%3],size:18,color:MsColors.black)),
-              ])),
-          ]);
-        }),
-      ]));
-  }
-
-  /// Rep-only day editor: period / subject / teacher rows saved
-  /// in one bulk call. Removing a row here removes it on save
-  /// (bulk replaces the whole day server-side).
-  Future<void> editTimetableDay(String day) async {
-    final existing=timetableForDay(timetable,day);
-    final rows=<({TextEditingController period,
-        TextEditingController subject,
-        TextEditingController teacher})>[
-      for(final t in existing)
-        (period:TextEditingController(text:'${t['period'] ?? ''}'),
-         subject:TextEditingController(text:'${t['subject'] ?? ''}'),
-         teacher:TextEditingController(text:'${t['teacher'] ?? ''}')),
-      if(existing.isEmpty)
-        (period:TextEditingController(),
-         subject:TextEditingController(),
-         teacher:TextEditingController()),
-    ];
-    final saved=await showModalBottomSheet<bool>(context:context,
-      showDragHandle:true,isScrollControlled:true,
-      builder:(sheet)=>StatefulBuilder(builder:(sheet,setSheet)=>
-        SafeArea(child:Padding(
-          padding:EdgeInsets.fromLTRB(16,2,16,
-            16+MediaQuery.of(sheet).viewInsets.bottom),
-          child:Column(mainAxisSize:MainAxisSize.min,
-            crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text('$day timetable',style:const TextStyle(fontSize:17,
-              fontWeight:FontWeight.w900)),
-            const SizedBox(height:3),
-            const Text('Only you, the class rep, can edit this.',
-              style:TextStyle(color:MsColors.muted,fontSize:12.5)),
-            const SizedBox(height:12),
-            ConstrainedBox(constraints:const BoxConstraints(maxHeight:380),
-              child:ListView.builder(shrinkWrap:true,
-                itemCount:rows.length,
-                itemBuilder:(_,i)=>Padding(
-                  padding:const EdgeInsets.only(bottom:8),
-                  child:Row(children:[
-                    SizedBox(width:76,child:TextField(
-                      controller:rows[i].period,
-                      decoration:const InputDecoration(
-                        hintText:'Period',isDense:true))),
-                    const SizedBox(width:8),
-                    Expanded(child:TextField(
-                      controller:rows[i].subject,
-                      decoration:const InputDecoration(
-                        hintText:'Subject',isDense:true))),
-                    const SizedBox(width:8),
-                    Expanded(child:TextField(
-                      controller:rows[i].teacher,
-                      decoration:const InputDecoration(
-                        hintText:'Teacher',isDense:true))),
-                    IconButton(
-                      icon:const Icon(ExpoIcons.close,size:18,
-                        color:MsColors.muted),
-                      onPressed:rows.length<=1?null:()=>
-                        setSheet(()=>rows.removeAt(i))),
-                  ])))),
-            if(rows.length<15) TextButton.icon(
-              onPressed:()=>setSheet(()=>rows.add(
-                (period:TextEditingController(),
-                 subject:TextEditingController(),
-                 teacher:TextEditingController()))),
-              icon:const Icon(ExpoIcons.add,size:16),
-              label:const Text('Add subject')),
-            const SizedBox(height:8),
-            SizedBox(width:double.infinity,height:46,
-              child:FilledButton(
-                style:FilledButton.styleFrom(
-                  backgroundColor:MsColors.black,
-                  foregroundColor:Colors.white,
-                  shape:RoundedRectangleBorder(
-                    borderRadius:BorderRadius.circular(14))),
-                onPressed:() async {
-                  final items=[for(final r in rows)
-                    if(r.subject.text.trim().isNotEmpty)
-                      {'period':r.period.text.trim(),
-                       'subject':r.subject.text.trim(),
-                       'teacher':r.teacher.text.trim()}];
-                  if(items.isEmpty){
-                    snack(sheet,'Add at least one subject.'); return;
-                  }
-                  try {
-                    await ApiClient.instance.postJson(
-                      '/api/class/timetable/bulk',
-                      {'day':day,'items':items});
-                    if(sheet.mounted) Navigator.pop(sheet,true);
-                  } catch(e){ if(sheet.mounted) snack(sheet,'$e'); }
-                },
-                child:Text('Save $day timetable',
-                  style:const TextStyle(fontWeight:FontWeight.w900)))),
-          ])))));
-    for(final r in rows){
-      r.period.dispose(); r.subject.dispose(); r.teacher.dispose();
-    }
-    if(saved==true && mounted){
-      snack(context,'$day timetable saved.');
-      await load(silent:true);
-    }
-  }
-
   Widget assignmentCard(){
     final assignments=posts.where(
       (e)=>'${(e as Map)['type'] ?? ''}'=='Assignment').toList();
@@ -1092,11 +909,31 @@ class _FeedScreenState extends State<FeedScreen> {
     if (loading||error!=null) return Scaffold(body:SafeArea(
       child:Center(child:LoadState(loading:loading,error:error,onRetry:load))));
     final me=ApiClient.instance.user ?? {};
+    final slotPromos=<int,Map<String,dynamic>?>{};
+    var slotCount=0;
+    for(var i=0;i<posts.length;i++){
+      if(feedSlotAfter(i)){
+        slotPromos[i]=promotedForSlot(visiblePromoted,slotCount);
+        slotCount++;
+      }
+    }
+    final shortFeedPromo=posts.length<2
+      ? promotedForSlot(visiblePromoted,0) : null;
     return Stack(children:[
       // Pull-to-refresh is explicit: adopt the server sequence
       // (current epoch draw), never merge over the old order.
       RefreshIndicator(onRefresh:()=>load(pullRefresh:true),color:MsColors.black,
-      child:ListView(controller:_scroll,
+      child:NotificationListener<ScrollNotification>(
+        onNotification:(n){
+          if(n is ScrollStartNotification) _feedScrolling=true;
+          if(n is ScrollEndNotification){
+            _feedScrolling=false;
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => _applyPendingAtTop());
+          }
+          return false;
+        },
+        child:ListView(controller:_scroll,
         padding:const EdgeInsets.fromLTRB(12,6,12,96),children:[
         if(widget.scope=='school') ...[
           schoolHeader(me),const SizedBox(height:12),scopedComposer(me),
@@ -1105,8 +942,6 @@ class _FeedScreenState extends State<FeedScreen> {
           classHeader(me),const SizedBox(height:12)],
         if (widget.scope=='home') ...[
           storiesRow(me),const SizedBox(height:12)],
-        if (widget.scope=='class') ...[
-          timetableCard(),const SizedBox(height:12)],
         if(widget.scope=='class') ...[
           assignmentCard(),
           scopedComposer(me),
@@ -1153,27 +988,26 @@ class _FeedScreenState extends State<FeedScreen> {
             onChanged:()=>load(silent:true),scope:widget.scope),
           const SizedBox(height:12),
           if (feedSlotAfter(i)) ...[
-            if (promotedForSlot(promoted,
-                [for(var j=0;j<i;j++) if(feedSlotAfter(j)) j].length)
-                !=null) ...[
+            if (slotPromos[i]!=null) ...[
               PromotedCard(
-                key:ValueKey('promo-${promotedForSlot(promoted,
-                  [for(var j=0;j<i;j++) if(feedSlotAfter(j)) j].length)!['promo_id']}'),
-                promo:promotedForSlot(promoted,
-                  [for(var j=0;j<i;j++) if(feedSlotAfter(j)) j].length)!,
+                // Slot in the key: one promotion rotating into
+                // several slots must never share a sibling key.
+                key:ValueKey('promo-slot-$i-${slotPromos[i]!['promo_id']}'),
+                promo:slotPromos[i]!,
                 scope:widget.scope),
               const SizedBox(height:12)],
-            const SponsoredCard(),const SizedBox(height:12)],
+            SponsoredCard(key:ValueKey('sponsored-slot-$i')),
+            const SizedBox(height:12)],
         ],
         if (posts.length<2) ...[
-          if (promotedForSlot(promoted,0)!=null) ...[
+          if (shortFeedPromo!=null) ...[
             PromotedCard(
-              key:ValueKey('promo-${promotedForSlot(promoted,0)!['promo_id']}'),
-              promo:promotedForSlot(promoted,0)!,
+              key:ValueKey('promo-slot-short-${shortFeedPromo['promo_id']}'),
+              promo:shortFeedPromo,
               scope:widget.scope),
             const SizedBox(height:12)],
-          const SponsoredCard()],
-      ])),
+          const SponsoredCard(key:ValueKey('sponsored-short'))],
+      ]))),
       // Correction 8 Home bubble: round Create Post button floating
       // bottom-right, above the bottom navigation (circled by
       // Zenas), opens Create Post. Home only; School/Class keep
@@ -1393,12 +1227,22 @@ class _PromotedCardState extends State<PromotedCard> {
                   decodeWidth:720,
                   animatedDecodeWidth:kAnimatedAdvertDecodeWidth,
                   shrinkAnimated:true,stillWhenDataSaver:true,
+                  // Reserve the portrait poster height while
+                  // loading: a zero-height placeholder expanding
+                  // to a tall poster mid-scroll bounces the feed.
+                  loadingBuilder:()=>const AspectRatio(
+                    aspectRatio:4/5,
+                    child:Center(child:CircularProgressIndicator(
+                      color:MsColors.black))),
                   // Advert banner must display: bundled artwork
                   // fallback, never a blank gap, zero extra data.
-                  errorBuilder:()=>Image.asset(
-                    'assets/art/promote-visibility.png',
-                    fit:BoxFit.contain,width:double.infinity,
-                    cacheWidth:720)))],
+                  errorBuilder:()=>const AspectRatio(
+                    aspectRatio:4/5,
+                    child:Image(
+                      image:AssetImage(
+                        'assets/art/promote-visibility.png'),
+                      fit:BoxFit.contain,
+                      width:double.infinity))))],
         if(actions!=null) actions else const SizedBox(height:8),
       ]));
   }
