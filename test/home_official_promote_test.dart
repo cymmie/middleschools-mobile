@@ -195,9 +195,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('version v0.3.49+52 and workflow includes this test', () {
+  test('version v0.3.50+53 and workflow includes this test', () {
     String read(String p) => File(p).readAsStringSync();
-    expect(read('pubspec.yaml'), contains('version: 0.3.49+52'));
+    expect(read('pubspec.yaml'), contains('version: 0.3.50+53'));
     final workflow = read('.github/workflows/build.yml');
     expect(workflow, contains('test/home_official_promote_test.dart'));
     expect(workflow, contains('--no-tree-shake-icons'));

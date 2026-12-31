@@ -513,6 +513,10 @@ Map<String, dynamic>? msNormalizePromotedEntry(Map raw,
     if (comments != null) 'comments': comments,
     if (shares != null) 'shares': shares,
     'myReaction': pick('myReaction') ?? pick('my_reaction'),
+    if (str(const ['friendStatus', 'author_friend_status',
+        'friend_status']).isNotEmpty)
+      'friendStatus': str(const ['friendStatus',
+        'author_friend_status', 'friend_status']),
     if (pick('liked') is bool) 'liked': pick('liked'),
   };
 }
@@ -1562,6 +1566,11 @@ class _PromotedCardState extends State<PromotedCard> {
   int? _likes; int? _comments; int? _shares;
   bool _liked=false; bool _likeBusy=false;
   bool _friendSent=false; bool _friendBusy=false;
+  String _friendStatus='';
+  bool get _alreadyFriends=>_friendStatus=='friends';
+  bool get _friendRequested=>
+    _friendSent || _friendStatus=='requested';
+  bool get _friendIncoming=>_friendStatus=='incoming';
   Map<String,dynamic> get pr=>widget.promo;
   bool get internal=>'${pr['kind'] ?? ''}'=='internal';
   bool get premiumPromo=>internal &&
@@ -1589,6 +1598,10 @@ class _PromotedCardState extends State<PromotedCard> {
     final reaction=msPromoString(
       p,const ['myReaction','my_reaction']);
     _liked=reaction.isNotEmpty || p['liked']==true;
+    // Build160/v0.3.50: viewer friend status with the promoted
+    // author, so add_friend shows Friends when already friends.
+    _friendStatus=msPromoString(p,
+      const ['friendStatus','author_friend_status','friend_status']);
   }
   @override void initState(){
     super.initState(); _adopt(widget.promo); event('view');
@@ -1631,6 +1644,12 @@ class _PromotedCardState extends State<PromotedCard> {
       old.promo,const ['myReaction','my_reaction']);
     if(freshReaction!=oldReaction || pr['liked']!=old.promo['liked']) {
       _liked=freshReaction.isNotEmpty || pr['liked']==true;
+    }
+    final freshFriend=msPromoString(pr,
+      const ['friendStatus','author_friend_status','friend_status']);
+    if(freshFriend.isNotEmpty && freshFriend!=_friendStatus) {
+      _friendStatus=freshFriend;
+      if(freshFriend!='requested') _friendSent=false;
     }
   }
   void event(String kind){
@@ -1769,19 +1788,26 @@ class _PromotedCardState extends State<PromotedCard> {
     }
   }
   Future<void> addFriend(BuildContext c) async {
-    if(_friendBusy || _friendSent) return;
+    if(_friendBusy || _friendRequested || _alreadyFriends) return;
     event('add_friend');
     if(!internal){ openExternalTarget(c,whatsappFirst:true); return; }
     if(authorId.isEmpty || _authorIsMe){
       snack(c,'This is your own post.'); return;
     }
+    final accepting=_friendIncoming;
     setState(()=>_friendBusy=true);
     try{
-      await ApiClient.instance.postJson('/api/friends/request',
-        {'userId':authorId});
+      await ApiClient.instance.postJson(
+        accepting ? '/api/friends/respond' : '/api/friends/request',
+        accepting ? {'userId':authorId,'accept':true}
+          : {'userId':authorId});
       if(mounted){
-        setState(()=>_friendSent=true);
-        snack(context,'Friend request sent.');
+        setState((){
+          if(accepting){ _friendStatus='friends'; }
+          else { _friendSent=true; _friendStatus='requested'; }
+        });
+        snack(context,accepting
+          ? 'You are now friends.' : 'Friend request sent.');
       }
     }catch(e){ if(mounted) snack(context,'$e'); }
     finally { if(mounted) setState(()=>_friendBusy=false); }
@@ -1928,11 +1954,16 @@ class _PromotedCardState extends State<PromotedCard> {
       } else if(purpose=='add_friend'){
         rows.add(actionRow(c,[
           actionBtn(
-            _friendSent?ExpoIcons.check_circle
+            (_alreadyFriends || _friendRequested)
+              ?ExpoIcons.check_circle
               :ExpoIcons.person_add_outlined,
             _authorIsMe?'Your post'
-              :_friendSent?'Request sent':'Add friend',
-            (_friendBusy || _friendSent || _authorIsMe)
+              :_alreadyFriends?'Friends'
+              :_friendRequested?'Request sent'
+              :_friendIncoming?'Accept friend request'
+              :'Add friend',
+            (_friendBusy || _friendRequested ||
+              _alreadyFriends || _authorIsMe)
               ?null:()=>addFriend(c),
             key:const ValueKey('promote-purpose')),
         ]));
