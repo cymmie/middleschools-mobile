@@ -320,6 +320,335 @@ List<dynamic> msEligiblePromoted(List<dynamic> promoted,
   return out;
 }
 
+/// Promote profile Posts (v0.3.43): the official Promote
+/// account carries other accounts' promotions, so its own
+/// /api/users/:id/posts list is empty and the profile said
+/// "No posts yet" even while the Mercy creator promotion and
+/// the MiddleSchools Premium promotion were active in Home.
+/// The profile now shows the active promotions Promote
+/// carries, as the same PromotedCard used in feeds (real
+/// counts, Premium Get Verified, Like/Share only there).
+///
+/// Backend contract, both shapes accepted so either side can
+/// land first:
+/// 1. /api/users/:id/posts (or posts/promoted embedded in
+///    /api/users/:id) returns promoted entries, either
+///    promo-shaped like /api/promoted (promo_id, post_id,
+///    kind, name, text, image/creative, likes, comments,
+///    shares, myReaction, official_promotion,
+///    premium_promotion, promote_account_id) or post-shaped
+///    (id, text, image, author{id,name,avatar,school,
+///    class_level}, counts) flagged promoted/is_promoted or
+///    carrying a promotion{...} map. A post-shaped entry
+///    authored by someone other than Promote under Promote's
+///    posts is a carried promotion by definition.
+/// 2. Fallback/merge source: GET /api/promoted, the active
+///    promotions list the feeds already use. Entries carried
+///    by a different promote_account_id are excluded, except
+///    official house promotions (an older backend carried
+///    the Premium seed on the Premium account itself).
+/// Expired/ended/paused promotions never show. The same
+/// promotion arriving from both sources, a Promote copy post
+/// and the pinned original all collapse to one card; no post
+/// data is deleted, display only.
+bool msPromotionIsActive(Map raw) {
+  if (raw['active'] == false || raw['is_active'] == false ||
+      raw['isActive'] == false) return false;
+  final status = msPromoString(raw,
+      const ['status', 'state', 'promotion_status', 'promo_status'])
+      .toLowerCase();
+  const inactive = {'expired', 'ended', 'cancelled', 'canceled',
+    'rejected', 'paused', 'completed', 'inactive', 'deleted',
+    'removed', 'pending', 'scheduled', 'draft'};
+  if (inactive.contains(status)) return false;
+  DateTime? when(List<String> keys) {
+    for (final key in keys) {
+      final v = raw[key];
+      if (v is num) {
+        return DateTime.fromMillisecondsSinceEpoch(
+            v < 100000000000 ? (v * 1000).toInt() : v.toInt());
+      }
+      if (v is String && v.trim().isNotEmpty) {
+        final parsed = DateTime.tryParse(v.trim());
+        if (parsed != null) return parsed;
+        final epoch = int.tryParse(v.trim());
+        if (epoch != null) {
+          return DateTime.fromMillisecondsSinceEpoch(
+              epoch < 100000000000 ? epoch * 1000 : epoch);
+        }
+      }
+    }
+    return null;
+  }
+  final now = DateTime.now();
+  final ends = when(const ['expires_at', 'expiresAt', 'ends_at',
+    'endsAt', 'end_at', 'endAt', 'expiry']);
+  if (ends != null && !ends.isAfter(now)) return false;
+  final starts = when(const ['starts_at', 'startsAt', 'start_at',
+    'startAt']);
+  if (starts != null && starts.isAfter(now)) return false;
+  return true;
+}
+
+/// True when an entry from a posts list is a promoted entry
+/// rather than an ordinary post by the profile owner.
+bool msIsPromotedEntry(Map raw) {
+  if (raw['promoted'] == true || raw['is_promoted'] == true ||
+      raw['isPromoted'] == true ||
+      raw['official_promotion'] == true ||
+      raw['premium_promotion'] == true) return true;
+  if (raw['promotion'] is Map || raw['promo'] is Map) return true;
+  if (msPromoString(raw, const ['promo_id', 'promoId']).isNotEmpty) {
+    return true;
+  }
+  if (msPromoString(raw, const ['post_id', 'postId']).isNotEmpty &&
+      msPromoString(raw, const ['kind']).isNotEmpty) return true;
+  final type = '${raw['type'] ?? ''}'.toLowerCase();
+  if (type == 'promoted' || type == 'promotion') return true;
+  if (msIsPromoteCopyPost(raw)) return true;
+  return false;
+}
+
+/// One promoted entry, either contract shape, normalized to
+/// the /api/promoted shape PromotedCard renders. Null when
+/// the entry carries nothing displayable.
+Map<String, dynamic>? msNormalizePromotedEntry(Map raw,
+    {String promoteAccountId = ''}) {
+  final nested = raw['promotion'] is Map
+      ? Map<String, dynamic>.from(raw['promotion'] as Map)
+      : raw['promo'] is Map
+          ? Map<String, dynamic>.from(raw['promo'] as Map)
+          : const <String, dynamic>{};
+  dynamic pick(String key) => raw[key] ?? nested[key];
+  String str(List<String> keys) {
+    for (final key in keys) {
+      final v = pick(key);
+      if (v == null) continue;
+      final s = '$v'.trim();
+      if (s.isNotEmpty && s != 'null') return s;
+    }
+    return '';
+  }
+  final author = raw['author'] is Map
+      ? Map<String, dynamic>.from(raw['author'] as Map)
+      : const <String, dynamic>{};
+  String authorStr(List<String> keys) {
+    for (final key in keys) {
+      final v = author[key];
+      if (v == null) continue;
+      final s = '$v'.trim();
+      if (s.isNotEmpty && s != 'null') return s;
+    }
+    return '';
+  }
+  final promoId = str(const ['promo_id', 'promoId']);
+  var postId = str(const ['post_id', 'postId', 'original_post_id',
+    'originalPostId']);
+  // Post-shaped promoted entry: its own id is the original.
+  // A Promote copy post's id is the copy, never the original,
+  // so it stays empty and merges by content instead.
+  if (postId.isEmpty && author.isNotEmpty &&
+      !msIsPromoteCopyPost(raw)) {
+    postId = str(const ['id']);
+  }
+  final business = str(const ['business', 'business_name']);
+  var name = authorStr(const ['name']);
+  if (name.isEmpty) {
+    name = str(const ['original_name', 'author_name', 'name']);
+  }
+  // A Promote copy post names Promote, not the original
+  // author; leave the name empty so a duplicate from
+  // /api/promoted fills the real author in during the merge.
+  if (name == 'Promote' && msIsPromoteCopyPost(raw)) name = '';
+  var text = str(const ['text', 'promo_text', 'promoText', 'body']);
+  text = text.replaceFirst(
+      RegExp(r'^\s*promoted\s*[:\-]\s*', caseSensitive: false), '');
+  final image = str(const ['creative', 'image', 'media_url',
+    'mediaUrl', 'media']);
+  if (text.isEmpty && image.isEmpty && business.isEmpty) return null;
+  var kind = str(const ['kind']).toLowerCase();
+  if (kind != 'internal' && kind != 'external') {
+    kind = postId.isNotEmpty || name.isNotEmpty
+        ? 'internal' : 'external';
+  }
+  final premium = pick('premium_promotion') == true ||
+      pick('premiumPromotion') == true ||
+      name == 'MiddleSchools Premium' ||
+      promoId == 'seed-promote-premium';
+  final official = pick('official_promotion') == true ||
+      pick('officialPromotion') == true || premium ||
+      name == 'MiddleSchools';
+  int? count(List<String> keys) {
+    for (final key in keys) {
+      final v = pick(key);
+      if (v is num) return v.toInt();
+      if (v is String && v.trim().isNotEmpty) {
+        final parsed = int.tryParse(v.trim());
+        if (parsed != null) return parsed;
+      }
+    }
+    return null;
+  }
+  final likes = count(const ['likes', 'like_count', 'likeCount']);
+  final comments =
+      count(const ['comments', 'comment_count', 'commentCount']);
+  final shares = count(const ['shares', 'share_count', 'shareCount']);
+  final carrier = str(const ['promote_account_id', 'promoteAccountId']);
+  return {
+    if (promoId.isNotEmpty) 'promo_id': promoId,
+    'kind': kind,
+    'purpose': str(const ['purpose']).isEmpty
+        ? 'visibility' : str(const ['purpose']),
+    if (postId.isNotEmpty) 'post_id': postId,
+    'author_id': authorStr(const ['id', 'uid', 'user_id']).isNotEmpty
+        ? authorStr(const ['id', 'uid', 'user_id'])
+        : str(const ['author_id', 'authorId', 'uid']),
+    'name': name,
+    'avatar': authorStr(const ['avatar']).isNotEmpty
+        ? authorStr(const ['avatar'])
+        : str(const ['avatar', 'author_avatar']),
+    'school': authorStr(const ['school']).isNotEmpty
+        ? authorStr(const ['school']) : str(const ['school']),
+    'class_level': authorStr(const ['class_level', 'classLevel'])
+            .isNotEmpty
+        ? authorStr(const ['class_level', 'classLevel'])
+        : str(const ['class_level', 'classLevel']),
+    'text': text,
+    'image': image,
+    if (business.isNotEmpty) 'business': business,
+    if (str(const ['promo_text', 'promoText']).isNotEmpty)
+      'promo_text': str(const ['promo_text', 'promoText']),
+    if (str(const ['link_url', 'linkUrl', 'link']).isNotEmpty)
+      'link_url': str(const ['link_url', 'linkUrl', 'link']),
+    if (str(const ['whatsapp', 'whatsapp_number']).isNotEmpty)
+      'whatsapp': str(const ['whatsapp', 'whatsapp_number']),
+    'promote_account_id':
+        carrier.isNotEmpty ? carrier : promoteAccountId,
+    if (official) 'official_promotion': true,
+    if (premium) 'premium_promotion': true,
+    if (likes != null) 'likes': likes,
+    if (comments != null) 'comments': comments,
+    if (shares != null) 'shares': shares,
+    'myReaction': pick('myReaction') ?? pick('my_reaction'),
+    if (pick('liked') is bool) 'liked': pick('liked'),
+  };
+}
+
+/// The Promote profile's promotion cards: profile-posts
+/// promoted entries merged with the /api/promoted fallback,
+/// active only, carried by Promote, official house
+/// promotions first (Mercy, then Premium), each once.
+List<Map<String, dynamic>> msPromoteProfilePromotions({
+  List<dynamic> profileEntries = const [],
+  List<dynamic> promotedFallback = const [],
+  String promoteAccountId = '',
+}) {
+  final out = <Map<String, dynamic>>[];
+  String contentKey(Map e) {
+    final t = msFeedTextKey(e['text'] ?? e['promo_text']);
+    return t.isEmpty ? '' : '$t|${msFeedMediaKey(e)}';
+  }
+  void add(Map<String, dynamic> entry) {
+    Map<String, dynamic>? existing;
+    for (final e in out) {
+      final samePromo = '${entry['promo_id'] ?? ''}'.isNotEmpty &&
+          entry['promo_id'] == e['promo_id'];
+      final samePost = '${entry['post_id'] ?? ''}'.isNotEmpty &&
+          entry['post_id'] == e['post_id'];
+      final sameContent = contentKey(entry).isNotEmpty &&
+          contentKey(entry) == contentKey(e);
+      if (samePromo || samePost || sameContent) {
+        existing = e;
+        break;
+      }
+    }
+    if (existing == null) {
+      out.add(entry);
+      return;
+    }
+    // Same promotion from the other source: fill gaps only,
+    // so real counts/names already shown never regress.
+    for (final kv in entry.entries) {
+      final current = existing[kv.key];
+      final empty = current == null ||
+          (current is String && current.trim().isEmpty);
+      if (empty && kv.value != null &&
+          !(kv.value is String && kv.value.trim().isEmpty)) {
+        existing[kv.key] = kv.value;
+      }
+    }
+    if (entry['official_promotion'] == true) {
+      existing['official_promotion'] = true;
+    }
+    if (entry['premium_promotion'] == true) {
+      existing['premium_promotion'] = true;
+    }
+  }
+  for (final raw in profileEntries) {
+    if (raw is! Map || !msPromotionIsActive(raw)) continue;
+    final authorName = msFeedAuthorName(raw);
+    // Under Promote's posts, another author's post is a
+    // carried promotion; Promote's own plain post is not.
+    if (!msIsPromotedEntry(raw) &&
+        (authorName.isEmpty || authorName == 'Promote')) {
+      continue;
+    }
+    final entry = msNormalizePromotedEntry(raw,
+        promoteAccountId: promoteAccountId);
+    if (entry != null) add(entry);
+  }
+  for (final raw in promotedFallback) {
+    if (raw is! Map || !msPromotionIsActive(raw)) continue;
+    final entry = msNormalizePromotedEntry(raw,
+        promoteAccountId: promoteAccountId);
+    if (entry == null) continue;
+    final carrier = '${entry['promote_account_id'] ?? ''}';
+    if (carrier.isNotEmpty && promoteAccountId.isNotEmpty &&
+        carrier != promoteAccountId &&
+        entry['official_promotion'] != true) {
+      continue;
+    }
+    add(entry);
+  }
+  int rank(Map e) => e['premium_promotion'] == true
+      ? 1
+      : e['official_promotion'] == true ? 0 : 2;
+  final indexed = [for (var i = 0; i < out.length; i++) (i, out[i])];
+  indexed.sort((a, b) {
+    final byRank = rank(a.$2).compareTo(rank(b.$2));
+    return byRank != 0 ? byRank : a.$1.compareTo(b.$1);
+  });
+  return [for (final e in indexed) e.$2];
+}
+
+/// Ordinary posts left for the Promote profile once its
+/// promotions are cards: promoted entries, Promote copy
+/// posts and originals already shown as a promotion drop
+/// out, so nothing appears twice. Display only.
+List<dynamic> msPromoteProfilePosts(
+    List<dynamic> posts, List<dynamic> promotions) {
+  final promoPostIds = {for (final e in promotions)
+    if (e is Map && '${e['post_id'] ?? ''}'.isNotEmpty)
+      '${e['post_id']}'};
+  final promoContent = {for (final e in promotions)
+    if (e is Map && msFeedTextKey(e['text']).isNotEmpty)
+      '${msFeedTextKey(e['text'])}|${msFeedMediaKey(e)}'};
+  final promoTexts = {for (final e in promotions)
+    if (e is Map && msFeedTextKey(e['text']).length >= 30)
+      msFeedTextKey(e['text'])};
+  return [
+    for (final e in msDedupePosts(posts))
+      if (e is Map &&
+          !msIsPromotedEntry(e) &&
+          !msIsPromoteCopyPost(e) &&
+          !promoPostIds.contains('${e['id'] ?? ''}') &&
+          !promoContent.contains(
+              '${msFeedTextKey(e['text'])}|${msFeedMediaKey(e)}') &&
+          !promoTexts.contains(msFeedTextKey(e['text'])))
+        e
+  ];
+}
+
 class FeedScreen extends StatefulWidget {
   final String scope; final String title;
   const FeedScreen({super.key, required this.scope, required this.title});
@@ -1227,8 +1556,11 @@ int? msPromoCount(Map pr, List<String> keys) {
 class PromotedCard extends StatefulWidget {
   final Map<String,dynamic> promo;
   final String scope;
+  /// On the Promote profile itself the header must not push
+  /// another copy of the same profile.
+  final bool onPromoteProfile;
   const PromotedCard({super.key,required this.promo,
-    this.scope='home'});
+    this.scope='home',this.onPromoteProfile=false});
   @override State<PromotedCard> createState()=>_PromotedCardState();
 }
 class _PromotedCardState extends State<PromotedCard> {
@@ -1333,6 +1665,7 @@ class _PromotedCardState extends State<PromotedCard> {
   /// rides along when the backend sends promote_account_id;
   /// without it the profile screen resolves Promote by name.
   void openPromoteProfile(BuildContext c){
+    if(widget.onPromoteProfile) return;
     openUserProfile(c,{'id':msPromoteAccountId(pr),'name':'Promote',
       'avatar':msPromoString(
         pr,const ['promote_avatar','promoteAvatar'])});

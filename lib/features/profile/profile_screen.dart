@@ -8,6 +8,9 @@ import '../../host/widgets.dart';
 import '../../host/lite_media.dart';
 import '../../host/media_cache.dart';
 import '../post/post_card.dart';
+import '../feed/feed_screen.dart'
+    show PromotedCard, msPromoteProfilePosts,
+        msPromoteProfilePromotions;
 import '../menu/menu_screens.dart';
 import '../friends/friends_screen.dart';
 import '../create_post/create_post_screen.dart';
@@ -577,6 +580,11 @@ class UserProfileScreen extends StatefulWidget {
 class _UserProfileScreenState extends State<UserProfileScreen> {
   Map<String,dynamic> u={};
   List<dynamic> posts=[];
+  /// Promote profile only: active promotions the official
+  /// Promote account carries (Mercy creator, MiddleSchools
+  /// Premium, student/external), shown as PromotedCards in
+  /// Posts instead of "No posts yet" (v0.3.43).
+  List<dynamic> promotions=[];
   bool loading=true; String? error; bool requested=false;
   String get uid=>'${widget.userId ?? u['id'] ?? ''}';
   bool get isMe=>uid.isNotEmpty && uid==ApiClient.instance.myId;
@@ -599,6 +607,11 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       // come from the one-user endpoint (item 9) when the
       // backend has it, else posts embedded here, else the
       // old home-feed filter below.
+      // Promote profile sources, kept apart so an empty
+      // one-user posts answer can never erase promoted
+      // entries embedded here (the "No posts yet" bug).
+      List<dynamic> embeddedPosts=[];
+      List<dynamic> embeddedPromoted=[];
       if(uid.isNotEmpty){
         try{
           final r=await ApiClient.instance.getJson('/api/users/$uid') as Map;
@@ -606,7 +619,15 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             u=mergeProfileUser(u,
               Map<String,dynamic>.from(r['user'] as Map));
           }
-          if(r['posts'] is List) posts=r['posts'] as List;
+          if(r['posts'] is List) {
+            posts=r['posts'] as List;
+            embeddedPosts=posts;
+          }
+          if(r['promoted'] is List) {
+            embeddedPromoted=r['promoted'] as List;
+          } else if(r['promotions'] is List) {
+            embeddedPromoted=r['promotions'] as List;
+          }
         }catch(_){}
       }
       final knownName='${u['name'] ?? widget.name ?? ''}'.trim();
@@ -628,19 +649,97 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
           }
         }catch(_){}
       }
-      final theirs=uid.isEmpty
-          ? null : await ApiClient.instance.userPosts(uid);
-      if(theirs!=null) posts=theirs;
-      if(posts.isEmpty && theirs==null) try{
-        final p=await ApiClient.instance.getJson('/api/posts?scope=home') as Map;
-        posts=(((p)['posts'] as List?) ?? []).where((e){
-          final m=e as Map;
-          final authorId=m['author'] is Map
-            ? '${(m['author'] as Map)['id']}' : '';
-          return uid.isNotEmpty &&
-            ('${m['uid']}'==uid || authorId==uid);
-        }).toList();
-      }catch(_){}
+      final profileName='${u['name'] ?? widget.name ?? ''}'.trim();
+      if(profileName=='Promote'){
+        // Promote carries promotions, it does not author the
+        // posts: its Posts are the active promotions it
+        // carries. Sources merge and dedupe in
+        // msPromoteProfilePromotions: promoted entries from
+        // /api/users/:id/posts (promo-shaped or post-shaped,
+        // posts/promoted/promotions keys) plus the
+        // /api/promoted active list the feeds use, so Mercy
+        // and Premium show whichever contract the backend
+        // answers, each once, with real counts and the
+        // Premium Get Verified button on the Premium card.
+        List<dynamic> endpointPosts=[];
+        List<dynamic> endpointPromoted=[];
+        bool endpointAnswered=false;
+        if(uid.isNotEmpty){
+          try{
+            final r=await ApiClient.instance.getJson(
+              '/api/users/${Uri.encodeComponent(uid)}/posts');
+            endpointAnswered=true;
+            if(r is List) {
+              endpointPosts=r;
+            } else if(r is Map) {
+              for(final key in const ['posts','items','data']){
+                if(r[key] is List) {
+                  endpointPosts=r[key] as List;
+                  break;
+                }
+              }
+              if(r['promoted'] is List) {
+                endpointPromoted=r['promoted'] as List;
+              } else if(r['promotions'] is List) {
+                endpointPromoted=r['promotions'] as List;
+              }
+            }
+          }catch(_){}
+        }
+        List<dynamic> promotedFallback=[];
+        try{
+          final r=await ApiClient.instance.getJson('/api/promoted');
+          if(r is List) {
+            promotedFallback=r;
+          } else if(r is Map) {
+            for(final key in const ['promoted','promotions',
+                'items','data']){
+              if(r[key] is List) {
+                promotedFallback=r[key] as List;
+                break;
+              }
+            }
+          }
+        }catch(_){}
+        final profileEntries=[...embeddedPosts,...embeddedPromoted,
+          ...endpointPosts,...endpointPromoted];
+        promotions=msPromoteProfilePromotions(
+          profileEntries:profileEntries,
+          promotedFallback:promotedFallback,
+          promoteAccountId:uid);
+        posts=msPromoteProfilePosts(profileEntries,promotions);
+        if(promotions.isEmpty && posts.isEmpty &&
+            !endpointAnswered && uid.isNotEmpty) try{
+          // Last resort only, same home-feed filter as other
+          // profiles; copy posts drop out in the merge above.
+          final p=await ApiClient.instance
+              .getJson('/api/posts?scope=home') as Map;
+          final mine=(((p)['posts'] as List?) ?? []).where((e){
+            final m=e as Map;
+            final authorId=m['author'] is Map
+              ? '${(m['author'] as Map)['id']}' : '';
+            return '${m['uid']}'==uid || authorId==uid;
+          }).toList();
+          promotions=msPromoteProfilePromotions(
+            profileEntries:mine,promoteAccountId:uid);
+          posts=msPromoteProfilePosts(mine,promotions);
+        }catch(_){}
+      } else {
+        promotions=[];
+        final theirs=uid.isEmpty
+            ? null : await ApiClient.instance.userPosts(uid);
+        if(theirs!=null) posts=theirs;
+        if(posts.isEmpty && theirs==null) try{
+          final p=await ApiClient.instance.getJson('/api/posts?scope=home') as Map;
+          posts=(((p)['posts'] as List?) ?? []).where((e){
+            final m=e as Map;
+            final authorId=m['author'] is Map
+              ? '${(m['author'] as Map)['id']}' : '';
+            return uid.isNotEmpty &&
+              ('${m['uid']}'==uid || authorId==uid);
+          }).toList();
+        }catch(_){}
+      }
     }catch(e){ error='$e'; }
     if(mounted) setState(()=>loading=false);
   }
@@ -1007,12 +1106,26 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
             if(loading) const Center(child:Padding(
               padding:EdgeInsets.all(18),
               child:CircularProgressIndicator(color:MsColors.black)))
-            else if(posts.isEmpty) const Text('No posts yet.',
-              style:TextStyle(color:MsColors.muted))
-            else for(final raw in posts) ...[
-              PostCard(post:Map<String,dynamic>.from(raw as Map),
-                onChanged:load),
-              const SizedBox(height:14)],
+            else if(posts.isEmpty && promotions.isEmpty)
+              const Text('No posts yet.',
+                style:TextStyle(color:MsColors.muted))
+            else ...[
+              // Promote profile: carried promotions first, as
+              // the feed PromotedCard (counts, Premium Get
+              // Verified), then any ordinary posts left.
+              for(var i=0;i<promotions.length;i++) ...[
+                PromotedCard(
+                  key:ValueKey('promote-profile-'
+                    '${(promotions[i] as Map)['promo_id'] ?? (promotions[i] as Map)['post_id'] ?? i}'),
+                  promo:Map<String,dynamic>.from(
+                    promotions[i] as Map),
+                  scope:'profile',onPromoteProfile:true),
+                const SizedBox(height:14)],
+              for(final raw in posts) ...[
+                PostCard(post:Map<String,dynamic>.from(raw as Map),
+                  onChanged:load),
+                const SizedBox(height:14)],
+            ],
           ])),
         ]))));
   }
