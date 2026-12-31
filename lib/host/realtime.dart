@@ -43,6 +43,7 @@ import 'push_calls.dart';
 const Set<String> kRealtimeDomains = {
   'posts', 'stories', 'engage', 'friends', 'users',
   'verified', 'groups', 'timetable', 'chats', 'notifications',
+  'promotions',
 };
 
 /// Push-equivalent kind for a realtime domain, matching the
@@ -69,7 +70,7 @@ Map<String, dynamic> realtimeEventForDomain(String domain) => {
 /// notification signals never reload a feed.
 bool realtimeDomainRefreshesFeed(String domain) => const {
       'posts', 'stories', 'engage', 'users', 'verified',
-      'groups', 'timetable',
+      'groups', 'timetable', 'promotions',
     }.contains(domain);
 
 /// Reconnect delay. A clean server bye carries retryMs (250)

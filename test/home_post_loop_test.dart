@@ -13,7 +13,7 @@ void main() {
       {'id': 'kemi-post'},
     ];
 
-    test('internal promotion already organic is suppressed', () {
+    test('internal promotion already organic displays once', () {
       final eligible = msEligiblePromoted([
         {
           'promo_id': 'promo-mercy',
@@ -21,11 +21,11 @@ void main() {
           'post_id': 'mercy-poster',
         },
       ], posts);
-      expect(eligible, isEmpty);
-      expect(promotedForSlot(eligible, 0), isNull);
+      expect(eligible.length, 1);
+      expect(promotedForSlot(eligible, 0)!['promo_id'], 'promo-mercy');
     });
 
-    test('next eligible promotion fills the slot instead', () {
+    test('promotions fill slots in order, none suppressed', () {
       final eligible = msEligiblePromoted([
         {
           'promo_id': 'promo-mercy',
@@ -45,9 +45,9 @@ void main() {
       ], posts);
       expect(
         eligible.map((e) => (e as Map)['promo_id']).toList(),
-        ['promo-other', 'promo-external'],
+        ['promo-mercy', 'promo-other'],
       );
-      expect(promotedForSlot(eligible, 0)!['promo_id'], 'promo-other');
+      expect(promotedForSlot(eligible, 0)!['promo_id'], 'promo-mercy');
     });
 
     test('duplicate promotion rows collapse by promo id', () {
@@ -100,9 +100,9 @@ void main() {
       expect(feed, contains("ValueKey('promo-slot-\$i-"));
       expect(feed, contains("ValueKey('sponsored-slot-\$i')"));
       expect(feed, contains('visiblePromoted=msEligiblePromoted'));
-      expect(feed, contains('if(!_promotedFrozen || pullRefresh || !hadPostsAtStart)'));
+      expect(feed, contains('(refreshPromoted && offset<=0.5)'));
       expect(feed, contains('n is ScrollEndNotification'));
-      expect(feed, contains('_scroll.offset<=0.5'));
+      expect(feed, contains('_scroll.offset>0.5'));
       expect(feed, isNot(contains('_scroll.offset<=60')));
       expect(
         feed,
@@ -139,16 +139,16 @@ void main() {
     });
   });
 
-  test('version prepared v0.3.48+51 everywhere', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.48+51'));
-    expect(read('lib/host/app.dart'), contains('v0.3.48'));
+  test('version prepared v0.3.49+52 everywhere', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.49+52'));
+    expect(read('lib/host/app.dart'), contains('v0.3.49'));
     expect(
       read('lib/features/settings/settings_screen.dart'),
-      contains('Version 0.3.48'),
+      contains('Version 0.3.49'),
     );
     final workflow = read('.github/workflows/build.yml');
-    expect(workflow, contains('v0.3.48'));
-    expect(workflow, contains('UI-evidence-v0.3.48.zip'));
+    expect(workflow, contains('v0.3.49'));
+    expect(workflow, contains('UI-evidence-v0.3.49.zip'));
     expect(workflow, contains('test/home_post_loop_test.dart'));
     expect(workflow, contains('--no-tree-shake-icons'));
   });

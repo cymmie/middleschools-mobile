@@ -3,8 +3,8 @@
 // the Mercy creator promotion and the MiddleSchools Premium
 // promotion were suppressed because their pinned originals are
 // also in the feed. Official house promotions now stay eligible
-// (once, in separated Promote slots); student promotions whose
-// original is on the page stay suppressed. The Premium
+// (once, in separated Promote slots); since build159 student
+// promotions display the same way. The Premium
 // promoted card carries the gold Get Verified button for basic
 // students and disabled Verified for Premium viewers, with
 // Like / Share only. No network: fake ApiClient client.
@@ -89,7 +89,7 @@ void main() {
       },
     ], shown);
     expect(eligible.map((e) => (e as Map)['promo_id']).toList(),
-        ['mercy-repromote-1', 'seed-promote-premium']);
+        ['mercy-repromote-1', 'seed-promote-premium', 'student-promo']);
   });
 
   test('official fallback by author name / seed id, once only', () {
@@ -195,9 +195,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('version v0.3.48+51 and workflow includes this test', () {
+  test('version v0.3.49+52 and workflow includes this test', () {
     String read(String p) => File(p).readAsStringSync();
-    expect(read('pubspec.yaml'), contains('version: 0.3.48+51'));
+    expect(read('pubspec.yaml'), contains('version: 0.3.49+52'));
     final workflow = read('.github/workflows/build.yml');
     expect(workflow, contains('test/home_official_promote_test.dart'));
     expect(workflow, contains('--no-tree-shake-icons'));

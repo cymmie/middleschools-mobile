@@ -79,7 +79,7 @@ void main() {
       ], shown);
       expect(eligible.length, 1);
     });
-    test('student sponsored card suppressed when original on page', () {
+    test('student sponsored card visible when original on page', () {
       final eligible = msEligiblePromoted([
         {
           'promo_id': 'p-student',
@@ -90,9 +90,9 @@ void main() {
           'image': null,
         },
       ], shown);
-      expect(eligible, isEmpty);
+      expect(eligible.length, 1);
     });
-    test('copy-content promotion suppressed, external kept once', () {
+    test('copy-content promotion visible once, external kept once', () {
       final eligible = msEligiblePromoted([
         {
           'promo_id': 'p1',
@@ -114,7 +114,8 @@ void main() {
           'creative': '/media/books.jpg',
         },
       ], shown);
-      expect(eligible.map((e) => (e as Map)['promo_id']).toList(), ['p2']);
+      expect(eligible.map((e) => (e as Map)['promo_id']).toList(),
+          ['p1', 'p2']);
     });
     test('eligible on a page without the original', () {
       final eligible = msEligiblePromoted([

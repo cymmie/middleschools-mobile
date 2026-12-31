@@ -680,7 +680,7 @@ void main() {
     }
   });
 
-  test('source gates and version v0.3.48+51 everywhere', () {
+  test('source gates and version v0.3.49+52 everywhere', () {
     String read(String path) => File(path).readAsStringSync();
     final feed = read('lib/features/feed/feed_screen.dart');
     expect(feed, contains('promote_account_id'));
@@ -690,13 +690,13 @@ void main() {
     // Smart Link handler is wired only to Learn More.
     expect('onTap:openSmartLink'.allMatches(feed).length, 1);
     expect(feed, contains('Learn More'));
-    expect(read('pubspec.yaml'), contains('version: 0.3.48+51'));
-    expect(read('lib/host/app.dart'), contains('v0.3.48'));
+    expect(read('pubspec.yaml'), contains('version: 0.3.49+52'));
+    expect(read('lib/host/app.dart'), contains('v0.3.49'));
     expect(read('lib/features/settings/settings_screen.dart'),
-        contains('Version 0.3.48'));
+        contains('Version 0.3.49'));
     final workflow = read('.github/workflows/build.yml');
-    expect(workflow, contains('v0.3.48'));
-    expect(workflow, contains('UI-evidence-v0.3.48.zip'));
+    expect(workflow, contains('v0.3.49'));
+    expect(workflow, contains('UI-evidence-v0.3.49.zip'));
     expect(workflow, contains('--no-tree-shake-icons'));
     expect(workflow, contains('test/promote_card_test.dart'));
     for (final path in [

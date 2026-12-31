@@ -70,11 +70,11 @@ void main() {
       expect(src, isNot(contains('Duration(seconds:13)')));
       expect(src, isNot(contains('joinedForMs>12000')));
     });
-    test('version v0.3.48+51 and workflow includes this test', () {
-      expect(read('pubspec.yaml'), contains('version: 0.3.48+51'));
+    test('version v0.3.49+52 and workflow includes this test', () {
+      expect(read('pubspec.yaml'), contains('version: 0.3.49+52'));
       expect(read('.github/workflows/build.yml'),
           contains('test/call_connecting30_test.dart'));
-      expect(read('.github/workflows/build.yml'), contains('v0.3.48'));
+      expect(read('.github/workflows/build.yml'), contains('v0.3.49'));
     });
   });
 }

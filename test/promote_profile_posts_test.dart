@@ -46,6 +46,7 @@ Map<String, dynamic> mercyPromo() => {
       'image': '',
       'promote_account_id': 'promote-1',
       'official_promotion': true,
+      'starts_at': 2000,
       'likes': 9,
       'comments': 2,
       'shares': 1,
@@ -67,6 +68,7 @@ Map<String, dynamic> premiumPromo() => {
       'promote_account_id': 'promote-1',
       'official_promotion': true,
       'premium_promotion': true,
+      'starts_at': 1000,
       'likes': 6,
       'comments': 0,
       'shares': 3,
@@ -86,6 +88,7 @@ Map<String, dynamic> studentPromo() => {
       'text': studentText,
       'image': '',
       'promote_account_id': 'promote-1',
+      'starts_at': 3000,
       'likes': 4,
       'comments': 1,
       'shares': 0,
@@ -164,8 +167,8 @@ void main() {
   });
 
   group('merge helpers', () {
-    test('empty profile posts + /api/promoted: Mercy, Premium, '
-        'student, official first, duplicates and expired out', () {
+    test('empty profile posts + /api/promoted: newest first, '
+        'duplicates and expired out', () {
       final out = msPromoteProfilePromotions(
         profileEntries: const [],
         promotedFallback: [
@@ -184,12 +187,12 @@ void main() {
         promoteAccountId: 'promote-1',
       );
       expect(out.map((e) => e['promo_id']).toList(), [
+        'student-promo-1',
         'mercy-repromote-1',
         'seed-promote-premium',
-        'student-promo-1',
       ]);
-      expect(out[0]['likes'], 9);
-      expect(out[1]['premium_promotion'], isTrue);
+      expect(out[1]['likes'], 9);
+      expect(out[2]['premium_promotion'], isTrue);
     });
 
     test('post-shaped promoted entries normalize with counts; '
@@ -408,13 +411,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('version v0.3.48+51 and workflow includes this test', () {
+  test('version v0.3.49+52 and workflow includes this test', () {
     String read(String p) => File(p).readAsStringSync();
-    expect(read('pubspec.yaml'), contains('version: 0.3.48+51'));
-    expect(read('lib/host/app.dart'), contains('v0.3.48'));
+    expect(read('pubspec.yaml'), contains('version: 0.3.49+52'));
+    expect(read('lib/host/app.dart'), contains('v0.3.49'));
     final workflow = read('.github/workflows/build.yml');
     expect(workflow, contains('test/promote_profile_posts_test.dart'));
-    expect(workflow, contains('v0.3.48'));
+    expect(workflow, contains('v0.3.49'));
     expect(workflow, contains('--no-tree-shake-icons'));
     expect(read('lib/features/profile/profile_screen.dart'),
         isNot(contains('\u2014')));

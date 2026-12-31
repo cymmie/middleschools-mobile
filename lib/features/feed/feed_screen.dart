@@ -261,20 +261,18 @@ Map<String,dynamic>? promotedForSlot(List<dynamic> promoted, int slot) =>
   slot<0 || slot>=promoted.length ? null
     : Map<String,dynamic>.from(promoted[slot] as Map);
 
-/// Home loop fix: a student internal promotion for a post
-/// already in the organic feed must not render that same post
-/// again in the Promote slot. External promotions and internal
-/// promotions for other posts stay eligible. The eligible list
-/// is frozen between explicit pull-refreshes so a silent sync
-/// cannot insert or remove a tall Promote card under the
-/// student's finger and bounce the scroll.
-///
-/// Build153 exception (Zenas): official house promotions - the
-/// Mercy creator post carried by Promote and the MiddleSchools
-/// Premium seed - stay visible in Home even though their pinned
-/// originals are also in the feed. Suppressing them made the
-/// official Promote promotion invisible. Each still appears
-/// once, in its separated Promote slot.
+/// Build159: an internal promotion is NOT suppressed just
+/// because its original post is also in the organic feed.
+/// That suppression hid every student promotion whose post was
+/// in the feed, so promoting showed nothing at all on mobile
+/// or PWA. The sponsored card is the promotion display; the
+/// organic original stays once, the Promote copy post still
+/// never shows, and each promotion appears once per page in
+/// its separated slot. Backend order puts the viewer's own /
+/// newest promotion first, house promotions after it. The
+/// eligible list is still frozen mid-scroll so a silent sync
+/// cannot insert a tall card under the student's finger; a
+/// promotions-domain signal recomputes it at the top.
 bool msIsOfficialPromotion(Map raw)=>
   raw['official_promotion']==true ||
   '${raw['promo_id'] ?? ''}'=='seed-promote-premium' ||
@@ -282,14 +280,6 @@ bool msIsOfficialPromotion(Map raw)=>
   '${raw['name'] ?? ''}'=='MiddleSchools Premium';
 List<dynamic> msEligiblePromoted(List<dynamic> promoted,
     List<dynamic> posts){
-  final shown=msDedupePosts(posts);
-  final postIds={for(final e in shown)
-    if(e is Map) '${e['id'] ?? ''}'};
-  final texts={for(final e in shown)
-    if(e is Map && msFeedTextKey(e['text']).length>=30)
-      msFeedTextKey(e['text'])};
-  final exact={for(final e in shown)
-    if(e is Map) '${msFeedTextKey(e['text'])}|${msFeedMediaKey(e)}'};
   final seenPromos=<String>{}, seenPosts=<String>{},
     seenContent=<String>{};
   final out=<dynamic>[];
@@ -302,16 +292,6 @@ List<dynamic> msEligiblePromoted(List<dynamic> promoted,
     final t=msFeedTextKey(raw['text'] ?? raw['promo_text']);
     final content=t.isEmpty?'':'$t|${msFeedMediaKey(raw)}';
     if(content.isNotEmpty && seenContent.contains(content)) continue;
-    // Student internal promotion of a post already on this
-    // page, by id or by copy/original content: the original
-    // wins, the sponsored card does not repeat it. Official
-    // house promotions are exempt (build153, see above).
-    if(!msIsOfficialPromotion(raw) &&
-        '${raw['kind'] ?? ''}'=='internal' &&
-        postId.isNotEmpty && postIds.contains(postId)) continue;
-    if(!msIsOfficialPromotion(raw) &&
-        '${raw['kind'] ?? ''}'=='internal' && t.isNotEmpty &&
-        (exact.contains(content) || texts.contains(t))) continue;
     if(promoId.isNotEmpty) seenPromos.add(promoId);
     if(postId.isNotEmpty) seenPosts.add(postId);
     if(content.isNotEmpty) seenContent.add(content);
@@ -526,6 +506,9 @@ Map<String, dynamic>? msNormalizePromotedEntry(Map raw,
         carrier.isNotEmpty ? carrier : promoteAccountId,
     if (official) 'official_promotion': true,
     if (premium) 'premium_promotion': true,
+    if (pick('is_mine') == true) 'is_mine': true,
+    if (count(const ['starts_at', 'startsAt', 'promotedAt']) != null)
+      'starts_at': count(const ['starts_at', 'startsAt', 'promotedAt']),
     if (likes != null) 'likes': likes,
     if (comments != null) 'comments': comments,
     if (shares != null) 'shares': shares,
@@ -536,8 +519,8 @@ Map<String, dynamic>? msNormalizePromotedEntry(Map raw,
 
 /// The Promote profile's promotion cards: profile-posts
 /// promoted entries merged with the /api/promoted fallback,
-/// active only, carried by Promote, official house
-/// promotions first (Mercy, then Premium), each once.
+/// active only, carried by Promote, newest first so a
+/// promotion just made is at the top, each once.
 List<Map<String, dynamic>> msPromoteProfilePromotions({
   List<dynamic> profileEntries = const [],
   List<dynamic> promotedFallback = const [],
@@ -610,13 +593,11 @@ List<Map<String, dynamic>> msPromoteProfilePromotions({
     }
     add(entry);
   }
-  int rank(Map e) => e['premium_promotion'] == true
-      ? 1
-      : e['official_promotion'] == true ? 0 : 2;
+  int starts(Map e) => (e['starts_at'] as num?)?.toInt() ?? 0;
   final indexed = [for (var i = 0; i < out.length; i++) (i, out[i])];
   indexed.sort((a, b) {
-    final byRank = rank(a.$2).compareTo(rank(b.$2));
-    return byRank != 0 ? byRank : a.$1.compareTo(b.$1);
+    final byStarts = starts(b.$2).compareTo(starts(a.$2));
+    return byStarts != 0 ? byStarts : a.$1.compareTo(b.$1);
   });
   return [for (final e in indexed) e.$2];
 }
@@ -668,6 +649,7 @@ class _FeedScreenState extends State<FeedScreen> {
   // Server order held while reading below the top
   // (corrections 6/7); applied on return to the top.
   List<dynamic>? _pendingPosts;
+  List<dynamic>? _pendingPromoted;
   int get _tabIndex=>widget.scope=='school'?1:widget.scope=='class'?2:0;
   @override void initState(){super.initState();load();
     // Correction 7 realtime: Firebase push syncs the visible
@@ -685,22 +667,26 @@ class _FeedScreenState extends State<FeedScreen> {
       final domain=d['domain'];
       if(domain is String && !realtimeDomainRefreshesFeed(domain)) return;
       if(shellTab.value!=_tabIndex){ _stale=true; return; }
-      load(silent:true);
+      load(silent:true, refreshPromoted:domain=='promotions');
     });
     shellTab.addListener(_onShellTab);
     _scroll.addListener(_onFeedScroll);}
   void _applyPendingAtTop(){
     if(!_scroll.hasClients || _feedScrolling) return;
+    if(_scroll.offset>0.5) return;
     final pending=_pendingPosts;
-    if(pending!=null && _scroll.offset<=0.5){
-      _pendingPosts=null;
-      if(mounted) setState(()=>posts=pending);
-    }
+    final pendingPromoted=_pendingPromoted;
+    if(pending==null && pendingPromoted==null) return;
+    _pendingPosts=null; _pendingPromoted=null;
+    if(mounted) setState((){
+      if(pending!=null) posts=pending;
+      if(pendingPromoted!=null) visiblePromoted=pendingPromoted;
+    });
   }
   void _onFeedScroll()=>_applyPendingAtTop();
   void _onShellTab(){
     if(shellTab.value==_tabIndex && _stale){
-      _stale=false; load(silent:true);
+      _stale=false; load(silent:true, refreshPromoted:true);
     }
   }
   @override void dispose(){
@@ -709,7 +695,7 @@ class _FeedScreenState extends State<FeedScreen> {
     _scroll.dispose();
     _pushSub?.cancel();super.dispose();}
   Future<void> load({bool silent=false,
-      bool pullRefresh=false}) async {
+      bool pullRefresh=false, bool refreshPromoted=false}) async {
     final hadPostsAtStart=posts.isNotEmpty;
     if(!silent && posts.isEmpty) setState((){loading=true;error=null;});
     try {
@@ -764,20 +750,28 @@ class _FeedScreenState extends State<FeedScreen> {
         posts=nextPosts;
       }
       await LocalCache.put('feed_${widget.scope}',nextPosts);
-      // Promote rotation: fetch once (again only on an explicit
-      // non-silent reload), never on silent sync.
-      if(!_promotedTried || !silent){
+      // Promote rotation: fetch on first load, explicit reload,
+      // pull-refresh, returning to a stale tab, and on the
+      // realtime promotions domain (a promotion just made on
+      // either surface). Never on ordinary silent sync.
+      if(!_promotedTried || !silent || refreshPromoted){
         _promotedTried=true;
         try { final pr=await ApiClient.instance.getJson('/api/promoted');
           promoted=((pr as Map)['promoted'] as List?) ?? [];
         } catch(_){}
       }
-      // Freeze the eligible Promote sequence for this scroll
-      // session. Only first load and explicit pull-refresh
-      // recompute it, at the top, never mid-scroll.
-      if(!_promotedFrozen || pullRefresh || !hadPostsAtStart){
+      // Freeze the eligible Promote sequence mid-scroll so a
+      // tall card never inserts under the student's finger.
+      // First load, pull-refresh and a promotions signal at
+      // the top recompute it; a signal while reading below
+      // the top is held and applied on return to the top.
+      if(!_promotedFrozen || pullRefresh || !hadPostsAtStart ||
+          (refreshPromoted && offset<=0.5)){
         visiblePromoted=msEligiblePromoted(promoted,nextPosts);
+        _pendingPromoted=null;
         _promotedFrozen=true;
+      } else if(refreshPromoted){
+        _pendingPromoted=msEligiblePromoted(promoted,nextPosts);
       }
       if (widget.scope=='home' && !silent) {
         try { final s=await ApiClient.instance.getJson('/api/stories');
