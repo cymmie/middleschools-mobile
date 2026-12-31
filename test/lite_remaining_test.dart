@@ -77,6 +77,6 @@ void main() {
     expect(read('lib/host/api_client.dart'),
         contains("'Accept-Encoding':'gzip'"));
     expect(read('lib/host/api_client.dart'), contains('If-None-Match'));
-    expect(read('pubspec.yaml'), contains('version: 0.3.43+46'));
+    expect(read('pubspec.yaml'), contains('version: 0.3.44+47'));
   });
 }

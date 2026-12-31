@@ -43,13 +43,19 @@ import 'call_join_gate.dart';
 ///
 /// Correction 1: typed realtimekit_core 0.1.6 API only. The room is
 /// joined only after meeting init completes, signalled by
-/// RtkMeetingRoomEventListener.onMeetingInitCompleted. The init()
-/// onSuccess callback fires as soon as the native init call returns,
-/// BEFORE native init completes, so joining from it joins too early,
-/// the join is dropped and the phone never enters the room: no
-/// audio/video published or received, silence at both ends (the
-/// 2026-12-27 silent-call root cause). CallJoinGate owns the
-/// sequencing, including bounded retries after a failed join.
+/// RtkMeetingRoomEventListener.onMeetingInitCompleted: the same
+/// contract the working PWA follows with the same backend, token
+/// and preset. In 0.1.6 init() drops its onSuccess/onError
+/// callbacks entirely, and init-completed itself sometimes never
+/// arrives on a repeat call in one session. CallJoinGate owns the
+/// sequencing: never join before init-completed except one
+/// long-stop join after 10s, retry only on explicit join failure
+/// (max 3 attempts, backoff), and one retry after a 12s stall.
+/// The old 2s periodic rejoin (up to 12, starting before init
+/// completed) wedged the native singleton: ring, Connecting, no
+/// audio/video either way. Teardown leaves, cleans native
+/// listeners and releases inside the serialized _teardown future,
+/// so the next call's init waits for all of it.
 /// Audio starts enabled unless start-muted was chosen, video only
 /// for video calls unless turned off before answering. Controls use
 /// localUser.enable/disableAudio/Video with onResult errors,
@@ -245,7 +251,8 @@ class _CallBodyState extends State<_CallBody> {
   bool startMuted=false; bool startVideoOff=false;
   bool joined=false; bool mediaFailed=false; String? serverStatus;
   final CallJoinGate joinGate=CallJoinGate();
-  Timer? joinFallbackTimer; Timer? joinRetryTimer;
+  Timer? joinLongStopTimer; Timer? joinRetryTimer;
+  Timer? joinStallTimer; DateTime? _initStartedAt;
   RtkRemoteParticipant? remoteVideo;
   List<RtkRemoteParticipant> remotes=[];
   String? activeSpeakerId;
@@ -254,9 +261,14 @@ class _CallBodyState extends State<_CallBody> {
   StreamSubscription<RtkParticipants>? participantsSub;
   late final _RoomListener roomListener=_RoomListener(
     onInitCompleted:(){
+      joinLongStopTimer?.cancel();
+      logCall('init-completed','attempts ${joinGate.attempts}');
       if(joinGate.onInitCompleted()) joinRoom();
     },
-    onInitFailed:(e)=>fail('Call could not connect: ${e.message}'),
+    onInitFailed:(e){
+      logCall('failed','init ${e.message}');
+      fail('Call could not connect: ${e.message}');
+    },
     onJoinFailed:handleJoinFailed,
     onJoinCompleted:onJoined);
   late final _SelfListener selfListener=_SelfListener(
@@ -306,11 +318,22 @@ class _CallBodyState extends State<_CallBody> {
     });
     if(present && !speakerApplied) applySpeaker(speaker,quiet:true);
   }
+  /// Stage log to the existing client-errors endpoint, with ms
+  /// since init started, so a stuck call shows exactly which
+  /// stage it died at: init-started, init-completed,
+  /// join-attempt, joined, failed.
   void logCall(String stage,String detail){
+    final elapsedMs=_initStartedAt==null ? -1
+      : DateTime.now().difference(_initStartedAt!).inMilliseconds;
     ApiClient.instance.postJson('/api/client-errors',{'errors':[
-      {'kind':'call','message':'$stage $detail kind=${widget.kind} '
-        'incoming=${widget.incoming}','source':'mobile/call',
-       'view':'call'}]}).catchError((_)=>null);
+      {'kind':'call','message':'$stage $detail elapsedMs=$elapsedMs '
+        'kind=${widget.kind} incoming=${widget.incoming}',
+       'source':'mobile/call','view':'call'}]})
+      .catchError((_)=>null);
+  }
+  void _cancelJoinTimers(){
+    joinLongStopTimer?.cancel(); joinRetryTimer?.cancel();
+    joinStallTimer?.cancel();
   }
   /// Leave this host only: remove the overlay pill when minimised,
   /// pop the route when full screen. Either way dispose() runs the
@@ -425,34 +448,44 @@ class _CallBodyState extends State<_CallBody> {
     stopRinging(); stopRingback(); connectTimer?.cancel();
     _native.invokeMethod('clearCallUi').catchError((_)=>null);
     statusPoll?.cancel(); elapsedTimer?.cancel();
-    joinFallbackTimer?.cancel(); joinRetryTimer?.cancel();
+    _cancelJoinTimers();
     participantsSub?.cancel();
     final m=meeting; meeting=null;
     try{ m?.removeMeetingRoomEventListener(roomListener); }catch(_){}
     try{ m?.removeSelfEventListener(selfListener); }catch(_){}
     try{ m?.removeParticipantsEventListener(participantsListener);
     }catch(_){}
-    // Leave only. cleanAllNativeListeners() cancels every
-    // EventChannel subscription on the native singleton; if it
-    // landed after the next call registered its listeners it
-    // stripped that call's init-completed event and the receiver
-    // never joined (2026-12-29). Dart listeners are already
-    // removed above. Teardown is serialized: the next call waits
-    // for this leave (bounded) before init.
+    // Full teardown, serialized: leaveRoom, then
+    // cleanAllNativeListeners(), then release(), all INSIDE the
+    // _teardown future the next call waits on before init.
+    // cleanAllNativeListeners was removed on 2026-12-29 because
+    // it could land after the next call registered its listeners
+    // and strip that call's init-completed event; running it
+    // inside the serialized teardown (Dart listeners already
+    // removed above, next init blocked until this completes)
+    // removes that race while still resetting the native
+    // singleton between calls, which leaving stale listeners
+    // behind did not. Every step is guarded and bounded: leave
+    // success, error or 3s timeout all reach clean + release,
+    // and release itself times out after 2s.
     if(m!=null){
       final done=Completer<void>();
       _teardown=done.future;
-      Timer(const Duration(seconds:3),(){
+      var finished=false;
+      Future<void> finish() async {
+        if(finished) return;
+        finished=true;
+        try{ m.cleanAllNativeListeners(); }catch(_){}
+        try{
+          await m.release().timeout(const Duration(seconds:2));
+        }catch(_){}
         if(!done.isCompleted) done.complete();
-      });
+      }
+      Timer(const Duration(seconds:3),finish);
       try{
-        m.leaveRoom(onSuccess:(){
-          if(!done.isCompleted) done.complete();
-        },onError:(_){
-          if(!done.isCompleted) done.complete();
-        });
+        m.leaveRoom(onSuccess:finish,onError:(_)=>finish());
       }catch(_){
-        if(!done.isCompleted) done.complete();
+        finish();
       }
     }
     super.dispose();
@@ -494,13 +527,20 @@ class _CallBodyState extends State<_CallBody> {
       return;
     }
     await requestCallPermissions();
-    // Never init while the previous call's leave is still in
-    // flight on the native singleton (bounded wait).
-    try{ await _teardown?.timeout(const Duration(seconds:3)); }
+    // Never init while the previous call's teardown (leave,
+    // cleanAllNativeListeners, release) is still in flight on
+    // the native singleton (bounded wait: 3s leave + 2s release).
+    try{ await _teardown?.timeout(const Duration(seconds:6)); }
     catch(_){}
     if(ended || !mounted) return;
     final m=RealtimekitClient();
     meeting=m;
+    // A video call shows the video layout and self-view from
+    // here, before any remote joins: meeting exists and videoOn
+    // is the student's choice. Rebuild now, meeting assignment
+    // alone does not trigger one.
+    if(widget.kind=='video' && videoOn) videoMode=true;
+    if(mounted) setState((){});
     m.addMeetingRoomEventListener(roomListener);
     m.addSelfEventListener(selfListener);
     m.addParticipantsEventListener(participantsListener);
@@ -529,66 +569,113 @@ class _CallBodyState extends State<_CallBody> {
     // call rendition needs a backend preset/token change,
     // not a client change. Until then Data Saver governs
     // media, and call controls stay exactly as approved.
+    _initStartedAt=DateTime.now();
+    logCall('init-started','videoOn=$videoOn muted=$muted');
     m.init(
       RtkMeetingInfo(authToken:token,enableAudio:!muted,
         enableVideo:videoOn,
         displayName:ApiClient.instance.myName),
-      // NOT a join trigger: this fires before native init completes.
-      // Joining here was the silent-call bug. Only the room
-      // listener's onMeetingInitCompleted joins (see CallJoinGate),
-      // with a long-stop fallback if that listener never fires.
+      // NOT a join trigger: 0.1.6 drops these callbacks entirely,
+      // and joining from onSuccess would join before native init
+      // completes anyway. Only onMeetingInitCompleted joins (see
+      // CallJoinGate), with one long-stop join if it never fires.
       onSuccess:()=>joinGate.onInitCallback(),
-      onError:(e)=>fail('Call could not connect: '
-        '${e?.message ?? 'unknown error'}'));
-    // realtimekit_core 0.1.6 never invokes init onSuccess/onError,
-    // so the fallback is armed unconditionally here, not inside
-    // onSuccess (that dead timer was the 2026-12-29 stuck-
-    // Connecting bug). Tick every 2s: retry joinRoom until joined,
-    // reopening attempts that stall with no callback either way.
-    logCall('init','attempts start');
-    joinFallbackTimer?.cancel();
-    var ticks=0;
-    joinFallbackTimer=Timer.periodic(const Duration(seconds:2),(_){
-      if(ended || !mounted || joined){
-        joinFallbackTimer?.cancel(); return;
-      }
-      ticks++;
-      if(joinGate.joinInFlight && ticks%2==0) joinGate.onJoinStalled();
-      if(joinGate.onFallbackTimeout() || joinGate.onRetry()) {
-        logCall('join-retry','attempt ${joinGate.attempts}');
-        joinRoom();
-      }
+      onError:(e){
+        logCall('failed','init ${e?.message ?? 'unknown error'}');
+        fail('Call could not connect: '
+          '${e?.message ?? 'unknown error'}');
+      });
+    // One long-stop only: if init-completed has not arrived in
+    // 10s, attempt a single join. No periodic timer, no rejoin
+    // spam before init completes (that wedged the singleton).
+    joinLongStopTimer?.cancel();
+    joinLongStopTimer=Timer(CallJoinGate.longStopDelay,(){
+      if(ended || !mounted || joined) return;
+      if(joinGate.onLongStopTimeout()) joinRoom(via:'long-stop');
     });
   }
-  void joinRoom(){
+  void joinRoom({String via='init-completed'}){
     final m=meeting;
     if(m==null || ended) return;
+    joinRetryTimer?.cancel();
+    logCall('join-attempt','attempt ${joinGate.attempts} via=$via '
+      'initCompleted=${joinGate.initCompleted}');
+    // A join that produces neither success nor failure waits out
+    // the full stall window, then gets exactly one retry. A
+    // second stall fails the call plainly instead of spamming
+    // joinRoom at a wedged singleton.
+    joinStallTimer?.cancel();
+    joinStallTimer=Timer(CallJoinGate.stallDelay,(){
+      if(ended || !mounted || joined) return;
+      if(joinGate.onJoinStalled()){
+        joinRoom(via:'stall-retry');
+      } else if(joinGate.joinInFlight){
+        logCall('failed','join stalled twice, giving up');
+        stopRingback();
+        if(!mediaFailed){
+          mediaFailed=true;
+          fail('Call could not connect. Check your connection '
+            'and call again.');
+        }
+      }
+    });
     m.joinRoom(
       onSuccess:onJoined,
       onError:handleJoinFailed);
   }
   void handleJoinFailed(dynamic e){
     if(ended || joined) return;
-    final retry=joinGate.onJoinFailed();
-    if(retry){
+    joinStallTimer?.cancel();
+    logCall('failed','join attempt ${joinGate.attempts} '
+      '${e?.message ?? e}');
+    // Retry only on this explicit failure, bounded, with the
+    // gate's backoff. If init-completed has not arrived yet its
+    // signal can still join: the gate resets pre-init attempts
+    // when it lands, so this never latches shut.
+    if(joinGate.onJoinFailed()){
       joinRetryTimer?.cancel();
-      joinRetryTimer=Timer(const Duration(seconds:1),(){
-        if(!ended && mounted && joinGate.onRetry()) joinRoom();
+      joinRetryTimer=Timer(joinGate.retryDelay,(){
+        if(!ended && mounted && joinGate.onRetry()) {
+          joinRoom(via:'failure-retry');
+        }
       });
       return;
     }
-    // No retry left (or init not completed yet, in which case the
-    // init-completed signal still joins): only surface a failure
-    // once init completed and attempts are exhausted.
-    logCall('join-failed','${e?.message ?? e}');
+    if(!joinGate.initCompleted) return;
     if(!mediaFailed) {
       mediaFailed=true;
       fail('Call could not connect: ${e?.message ?? 'unknown error'}');
     }
   }
+  /// Publish exactly what the student chose. Init defaults can
+  /// land muted/black when the permission prompt raced SDK init,
+  /// which is one-way silence on the other phone. Runs on join
+  /// and again at 800ms/2s. Deliberately NOT run from the self
+  /// audio/video listener: muted/videoOn mirror that listener,
+  /// so re-enabling there would fight the student's own mute.
+  void publishMedia({bool warnErrors=false}){
+    final self=meeting?.localUser;
+    if(self==null || !joined || ended) return;
+    if(warnErrors){
+      if(!self.isMicrophonePermissionGranted) selfListener.onNoMic();
+      if(videoOn && !self.isCameraPermissionGranted) {
+        selfListener.onNoCamera();
+      }
+    }
+    if(!muted && !self.audioEnabled) self.enableAudio(onResult:(e){
+      if(e!=null && warnErrors) warn('Microphone: ${e.message}');
+    });
+    if(muted && self.audioEnabled) self.disableAudio(onResult:(_){});
+    if(videoOn && !self.videoEnabled) {
+      self.enableVideo(onResult:(e){
+        if(e!=null && warnErrors) warn('Camera: ${e.message}');
+      });
+    }
+    if(!videoOn && self.videoEnabled) self.disableVideo(onResult:(_){});
+  }
   void onJoined(){
     if(!mounted || ended) return;
-    joinFallbackTimer?.cancel(); joinRetryTimer?.cancel();
+    _cancelJoinTimers();
     // SDK reports join via callback and room listener: run once.
     if(!joinGate.onJoined()) return;
     mediaFailed=false; connectTimer?.cancel();
@@ -617,43 +704,16 @@ class _CallBodyState extends State<_CallBody> {
           {'meetingId':meetingId}).catchError((_)=>null);
       }
     }
-    final self=meeting?.localUser;
-    if(self!=null){
-      if(!self.isMicrophonePermissionGranted) selfListener.onNoMic();
-      if(videoOn && !self.isCameraPermissionGranted) {
-        selfListener.onNoCamera();
-      }
-      // Publish explicitly: init defaults can land muted/black when
-      // the permission prompt raced SDK init, which is one-way
-      // silence on the other phone. Only when the student has not
-      // muted / turned video off themselves (start-muted and
-      // turn-off-video choices are honoured the same way).
-      if(!muted && !self.audioEnabled) self.enableAudio(onResult:(e){
-        if(e!=null) warn('Microphone: ${e.message}');
-      });
-      if(muted && self.audioEnabled) self.disableAudio(onResult:(_){});
-      if(videoOn && !self.videoEnabled) {
-        self.enableVideo(onResult:(e){
-          if(e!=null) warn('Camera: ${e.message}');
-        });
-      }
-      if(!videoOn && self.videoEnabled) self.disableVideo(onResult:(_){});
-    }
+    publishMedia(warnErrors:true);
     applySpeaker(speaker,quiet:true);
-    // Route again shortly after join; the device list can be empty
-    // in the first moments and a silent miss leaves earpiece audio.
+    // Route and publish again shortly after join; the device list
+    // can be empty in the first moments and a silent miss leaves
+    // earpiece audio or a muted/black publish.
     for(final ms in [800,2000]){
       Future.delayed(Duration(milliseconds:ms),(){
         if(!mounted || !joined || ended) return;
         if(!speakerApplied) applySpeaker(speaker,quiet:true);
-        // Both ends must hear: re-publish mic if SDK landed muted.
-        final s=meeting?.localUser;
-        if(s!=null && !muted && !s.audioEnabled) {
-          s.enableAudio(onResult:(_){});
-        }
-        if(s!=null && videoOn && !s.videoEnabled) {
-          s.enableVideo(onResult:(_){});
-        }
+        publishMedia();
       });
     }
   }
@@ -774,8 +834,8 @@ class _CallBodyState extends State<_CallBody> {
   Future<void> end(bool decline) async {
     ended=true; stopRinging(); stopRingback(); connectTimer?.cancel();
     statusPoll?.cancel(); elapsedTimer?.cancel();
-    joinFallbackTimer?.cancel(); joinRetryTimer?.cancel();
-    // dispose() leaves the room and cleans native listeners.
+    _cancelJoinTimers();
+    // dispose() leaves, cleans native listeners and releases.
     if(meetingId!=null){
       try{ await ApiClient.instance.postJson(
         decline?'/api/call/decline':'/api/call/end',{'meetingId':meetingId}); }catch(_){}
@@ -1116,7 +1176,8 @@ class _CallBodyState extends State<_CallBody> {
           blurRadius:18,offset:Offset(0,8))]),
       child:ClipRRect(borderRadius:BorderRadius.circular(16),
         child:(videoOn && meeting!=null)
-          ? const VideoView(isSelfParticipant:true)
+          ? VideoView(key:ValueKey('self-video-$joined'),
+              isSelfParticipant:true)
           : Center(child:MsAvatar(name:ApiClient.instance.myName,
               imageUrl:ApiClient.instance
                 .userMedia(ApiClient.instance.user,'avatar'),
@@ -1217,7 +1278,8 @@ class _CallBodyState extends State<_CallBody> {
           .userMedia(ApiClient.instance.user,'avatar'),
         tileMuted:muted,speaking:false,reaction:reactions['me'],
         video:(videoOn && meeting!=null)
-          ? const VideoView(isSelfParticipant:true) : null,
+          ? VideoView(key:ValueKey('self-video-$joined'),
+              isSelfParticipant:true) : null,
         you:true),
     ];
     return Column(children:[

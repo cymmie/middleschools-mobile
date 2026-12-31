@@ -215,6 +215,128 @@ bool isChatPushKind(String kind)=>
 String forwardedLabel(int count)=>count<=0?''
   :count>=5?'Forwarded many times':'Forwarded';
 
+/// Correction 2 (v0.3.44): call-history cards in the DM
+/// timeline, same as the PWA screenshot. Missed voice/video
+/// incoming cards say Tap to call back, a missed incoming
+/// video card also offers Record video note, answered cards
+/// show the real duration, outgoing unanswered shows
+/// No answer. The backend only returns terminal calls, so a
+/// ringing or still-connected call never paints as missed.
+String callCardKind(Map<String,dynamic> c)=>
+  c['kind']=='video'?'video':'voice';
+bool callCardAnswered(Map<String,dynamic> c)=>c['status']=='answered';
+bool callCardMissed(Map<String,dynamic> c)=>
+  c['fromMe']!=true&&!callCardAnswered(c);
+bool callCardCanRecordVideoNote(Map<String,dynamic> c)=>
+  callCardKind(c)=='video'&&callCardMissed(c);
+String formatCallCardDuration(dynamic seconds){
+  final sec=seconds is num?seconds.round()
+    :int.tryParse('${seconds ?? ''}')??0;
+  final v=sec<0?0:sec;
+  return '${v~/60}:${(v%60).toString().padLeft(2,'0')}';
+}
+String callCardTitle(Map<String,dynamic> c)=>callCardMissed(c)
+  ?'Missed ${callCardKind(c)} call'
+  :(callCardKind(c)=='video'?'Video call':'Voice call');
+String callCardSubtitle(Map<String,dynamic> c)=>callCardAnswered(c)
+  ?formatCallCardDuration(c['duration'])
+  :(callCardMissed(c)?'Tap to call back':'No answer');
+int _timelineTs(dynamic v)=>v is num?v.toInt()
+  :int.tryParse('${v ?? ''}')??0;
+/// Messages and call cards in one chronological timeline.
+/// Stable on equal timestamps (message before call card, then
+/// original order), so the list never reshuffles under the
+/// student while reading.
+List<Map<String,dynamic>> dmTimelineItems(
+    List<Map<String,dynamic>> messages,
+    List<Map<String,dynamic>> calls){
+  final items=<Map<String,dynamic>>[
+    for(var i=0;i<messages.length;i++)
+      {'ts':_timelineTs(messages[i]['createdAt']),'ord':i*2,
+       'message':messages[i]},
+    for(var i=0;i<calls.length;i++)
+      {'ts':_timelineTs(calls[i]['createdAt']),'ord':i*2+1,
+       'call':calls[i]},
+  ];
+  items.sort((a,b){
+    final t=(a['ts'] as int).compareTo(b['ts'] as int);
+    return t!=0?t:(a['ord'] as int).compareTo(b['ord'] as int);
+  });
+  return items;
+}
+/// One call-history card. Tap calls back only on a missed
+/// incoming card; Record video note is its own button and
+/// never triggers the callback.
+class CallHistoryCard extends StatelessWidget {
+  final Map<String,dynamic> call;
+  final String clockText;
+  final VoidCallback? onCallBack;
+  final VoidCallback? onRecordVideoNote;
+  const CallHistoryCard({super.key,required this.call,
+    required this.clockText,this.onCallBack,this.onRecordVideoNote});
+  @override Widget build(BuildContext c){
+    final own=call['fromMe']==true;
+    final missed=callCardMissed(call);
+    final video=callCardKind(call)=='video';
+    final fg=own?Colors.white:MsColors.black;
+    final subColor=own?Colors.white70:MsColors.muted;
+    return Align(
+      alignment:own?Alignment.centerRight:Alignment.centerLeft,
+      child:Container(
+        margin:const EdgeInsets.only(bottom:7),
+        constraints:BoxConstraints(minWidth:230,
+          maxWidth:MediaQuery.of(c).size.width*0.78),
+        decoration:BoxDecoration(
+          color:own?MsColors.black:Colors.white,
+          borderRadius:BorderRadius.only(
+            topLeft:const Radius.circular(16),
+            topRight:const Radius.circular(16),
+            bottomLeft:Radius.circular(own?16:5),
+            bottomRight:Radius.circular(own?5:16)),
+          border:own?null:Border.all(color:MsColors.line),
+          boxShadow:const [BoxShadow(color:Color(0x14000000),
+            blurRadius:10,offset:Offset(0,4))]),
+        child:Column(mainAxisSize:MainAxisSize.min,children:[
+          InkWell(
+            onTap:missed?onCallBack:null,
+            borderRadius:BorderRadius.circular(16),
+            child:Padding(
+              padding:const EdgeInsets.fromLTRB(11,8,11,8),
+              child:Row(children:[
+                Container(width:44,height:44,
+                  decoration:BoxDecoration(shape:BoxShape.circle,
+                    color:own?Colors.white24
+                      :const Color(0xFFE9E4D8)),
+                  child:Icon(video?ExpoIcons.videocam_outlined
+                      :ExpoIcons.call_outlined,size:22,
+                    color:missed?MsColors.red:fg)),
+                const SizedBox(width:12),
+                Expanded(child:Column(
+                  crossAxisAlignment:CrossAxisAlignment.start,
+                  mainAxisSize:MainAxisSize.min,children:[
+                    Text(callCardTitle(call),
+                      style:TextStyle(color:fg,fontSize:17,
+                        fontWeight:FontWeight.w800)),
+                    Text(callCardSubtitle(call),
+                      style:TextStyle(color:subColor,fontSize:13,
+                        fontWeight:FontWeight.w600)),
+                  ])),
+                const SizedBox(width:8),
+                Text(clockText,
+                  style:TextStyle(color:subColor,fontSize:10)),
+              ]))),
+          if(callCardCanRecordVideoNote(call)) ...[
+            const Divider(height:1,color:MsColors.line),
+            SizedBox(width:double.infinity,child:TextButton(
+              onPressed:onRecordVideoNote,
+              child:const Text('Record video note',
+                style:TextStyle(color:MsColors.red,
+                  fontWeight:FontWeight.w800)))),
+          ],
+        ])));
+  }
+}
+
 class ChatPayload {
   final String kind; // text|sticker|image|audio|video|file|unavailable|legacy-media|legacy-sticker
   final String text; final String stickerId; final String mediaKey;
@@ -2573,6 +2695,7 @@ class DmScreen extends StatefulWidget {
 }
 class _DmScreenState extends State<DmScreen> {
   List<Map<String,dynamic>> messages=[]; bool loading=false; String? error;
+  List<Map<String,dynamic>> callCards=[];
   final ctl=TextEditingController(); bool sending=false; String? peerPub; bool peerTyping=false; bool peerOnline=false;
   StreamSubscription<Map<String,dynamic>>? _pushSub; Timer? _syncTimer;
   int _lastTypingPing=0; bool _syncing=false;
@@ -2587,6 +2710,7 @@ class _DmScreenState extends State<DmScreen> {
   // them, so sending feels instant with no key or sync wait.
   final _pendingTemps=<Map<String,dynamic>>[];
   String get _cacheKey=>'dm_${ApiClient.instance.myId}_${widget.userId}';
+  String get _callsCacheKey=>'dm_calls_${ApiClient.instance.myId}_${widget.userId}';
   String get _typingContext=>'dm:${([ApiClient.instance.myId,widget.userId]..sort()).join(':')}';
   @override void initState(){super.initState();peerPub=widget.publicKey;peerOnline=widget.online;if(widget.initialText!=null)ctl.text=widget.initialText!;_init();}
   @override void dispose(){_pushSub?.cancel();_syncTimer?.cancel();ctl.dispose();captionCtl.dispose();scroll.dispose();super.dispose();}
@@ -2594,9 +2718,14 @@ class _DmScreenState extends State<DmScreen> {
     // Cache-first: cached conversation paints immediately, no
     // spinner, opened on the latest message at the bottom.
     final cached=await LocalCache.get(_cacheKey);
-    if(cached is List && mounted){
-      setState(()=>messages=
-        cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList());
+    final cachedCalls=await LocalCache.get(_callsCacheKey);
+    if(mounted&&(cached is List||cachedCalls is List)){
+      setState((){
+        if(cached is List) messages=
+          cached.map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+        if(cachedCalls is List) callCards=
+          cachedCalls.map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+      });
       scroll.jumpToBottom();
     }
     // Push-driven delta sync: a message push syncs at once.
@@ -2625,6 +2754,18 @@ class _DmScreenState extends State<DmScreen> {
     if(_syncing) return; _syncing=true;
     if(!silent) setState((){error=null;});
     try{
+      // Call-history cards in parallel, quiet and bounded: a
+      // slow or failed history fetch keeps the cards already
+      // on screen and never delays the messages themselves.
+      final callsFuture=ApiClient.instance
+        .getJson('/api/calls?peerId=${Uri.encodeComponent(widget.userId)}')
+        .then<List<Map<String,dynamic>>?>((r){
+          final raw=(r as Map)['calls'];
+          if(raw is! List) return null;
+          return [for(final e in raw)
+            if(e is Map) Map<String,dynamic>.from(e)];
+        },onError:(_)=>null)
+        .timeout(const Duration(seconds:8),onTimeout:()=>null);
       await KeyService.instance.ensureLocal();
       // First load (and explicit pull-refresh) fetches history;
       // every silent sync after that is ?since= delta only.
@@ -2691,7 +2832,10 @@ class _DmScreenState extends State<DmScreen> {
         (t['clientId']!=null&&m['clientId']==t['clientId'])||
         (m['fromMe']==true&&m['plain']==t['plain'])));
       merged.addAll(_pendingTemps);
-      final grew=merged.length>messages.length;
+      final freshCalls=await callsFuture;
+      final grew=merged.length>messages.length||
+        (freshCalls!=null&&freshCalls.length>callCards.length);
+      if(freshCalls!=null) callCards=freshCalls;
       messages=merged;
       if(mounted) setState(()=>loading=false);
       scroll.maybeFollow(grew:grew);
@@ -2712,6 +2856,7 @@ class _DmScreenState extends State<DmScreen> {
       }
       await PlainCache.flush();
       await LocalCache.put(_cacheKey,merged);
+      await LocalCache.put(_callsCacheKey,callCards);
       final nowMs=DateTime.now().millisecondsSinceEpoch;
       if(needRecovery.isNotEmpty){
         final setKey=(needRecovery.toList()..sort()).join(',');
@@ -2778,6 +2923,35 @@ class _DmScreenState extends State<DmScreen> {
       await load(silent:true); scroll.jumpToBottom();
     }catch(e){ if(mounted) snack(context,'$e'); }
     if(mounted) setState(()=>sending=false);
+  }
+  Future<void> callBack(String kind) async {
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>
+      CallScreen(peerName:widget.name,peerId:widget.userId,
+        peerAvatar:widget.avatar,kind:kind)));
+    // The finished call lands as a card in this timeline.
+    if(mounted) await load(silent:true);
+  }
+  /// Record video note from a missed video call card: native
+  /// camera, up to 60 seconds, then the same compressed chat
+  /// upload and plain send as every other chat video.
+  Future<void> recordVideoNote() async {
+    if(sending) return;
+    try{
+      final f=await ImagePicker().pickVideo(
+        source:ImageSource.camera,
+        maxDuration:const Duration(seconds:60));
+      if(f==null||!mounted) return;
+      final lower=f.name.toLowerCase();
+      await sendPicked((path:f.path,
+        name:f.name.isEmpty?'video-note.mp4':f.name,
+        mime:f.mimeType??(lower.endsWith('.mov')
+          ?'video/quicktime':lower.endsWith('.webm')
+          ?'video/webm':'video/mp4'),
+        kind:'video',duration:null));
+    }catch(_){
+      if(mounted) snack(context,
+        'Camera permission is needed for a video note.');
+    }
   }
   Future<void> sendSticker(String sticker) async {
     final reply=replyTo;
@@ -2904,8 +3078,9 @@ class _DmScreenState extends State<DmScreen> {
     return '$h:${d.minute.toString().padLeft(2,'0')} ${d.hour<12?'am':'pm'}';
   }
   String dayLabel(){
-    if(messages.isEmpty) return 'Today';
-    final t=messages.last['createdAt'];
+    final items=dmTimelineItems(messages,callCards);
+    if(items.isEmpty) return 'Today';
+    final t=items.last['ts'];
     final ms=t is num?t.toInt():int.tryParse('${t ?? ''}')??0;
     if(ms==0) return 'Today';
     final d=DateTime.fromMillisecondsSinceEpoch(ms); final now=DateTime.now();
@@ -2956,17 +3131,13 @@ class _DmScreenState extends State<DmScreen> {
               visualDensity:VisualDensity.compact,
               constraints:const BoxConstraints(minWidth:36,minHeight:36),
               padding:EdgeInsets.zero,
-              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
-                peerName:widget.name,peerId:widget.userId,
-                peerAvatar:widget.avatar,kind:'voice')))),
+              onPressed:()=>callBack('voice')),
             const SizedBox(width:4),
             IconButton(icon:const Icon(ExpoIcons.videocam_outlined,size:21),
               visualDensity:VisualDensity.compact,
               constraints:const BoxConstraints(minWidth:36,minHeight:36),
               padding:EdgeInsets.zero,
-              onPressed:()=>Navigator.push(c,MaterialPageRoute(builder:(_)=>CallScreen(
-                peerName:widget.name,peerId:widget.userId,
-                peerAvatar:widget.avatar,kind:'video')))),
+              onPressed:()=>callBack('video')),
             const SizedBox(width:8),
           ])),
         ]))))),
@@ -2983,7 +3154,7 @@ class _DmScreenState extends State<DmScreen> {
       Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:3),
         decoration:BoxDecoration(color:const Color(0xFFE9E4D8),borderRadius:BorderRadius.circular(8)),
         child:Text(dayLabel(),style:const TextStyle(color:MsColors.muted,fontSize:11,fontWeight:FontWeight.w700))),
-      Expanded(child: messages.isEmpty
+      Expanded(child: messages.isEmpty&&callCards.isEmpty
         ? Center(child:Padding(padding:const EdgeInsets.all(22),
             child:Text(error==null?'No messages yet. Say hello.'
               :'Messages will appear here when connection returns.',
@@ -2993,7 +3164,14 @@ class _DmScreenState extends State<DmScreen> {
           RefreshIndicator(onRefresh:load,child:ListView(
             controller:scroll.controller,
             padding:const EdgeInsets.fromLTRB(12,10,12,6),children:[
-            for(final m in messages) Builder(builder:(_){
+            for(final item in dmTimelineItems(messages,callCards))
+            Builder(builder:(_){
+              final call=item['call'] as Map<String,dynamic>?;
+              if(call!=null) return CallHistoryCard(call:call,
+                clockText:clock(call['createdAt']),
+                onCallBack:()=>callBack(callCardKind(call)),
+                onRecordVideoNote:recordVideoNote);
+              final m=item['message'] as Map<String,dynamic>;
               final own=m['fromMe']==true;
               final deleted=isDeletedMessage(m);
               final plain=deleted?null:m['plain'] as String?;

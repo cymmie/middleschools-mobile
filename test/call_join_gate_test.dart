@@ -1,11 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:middleschools/features/calls/call_join_gate.dart';
 
-// Regression test for silent calls (2026-12-27): joining from the
-// SDK init() onSuccess callback joins before native init completes,
-// the join is dropped, and the old join-once guard blocked the real
-// join, so the phone never entered the room (no audio/video either
-// way). The gate must only join after init completed.
+// Regression tests for silent mobile calls (2026-12-27 to
+// 2026-12-31): ring, Connecting, no hear/see/camera, while the
+// PWA joined the same room with the same token and preset.
+// realtimekit_core 0.1.6 drops init onSuccess/onError and
+// sometimes never delivers onMeetingInitCompleted on a repeat
+// call. The gate must follow the SDK contract (join only after
+// init-completed) with bounded escapes, never the old 2s
+// periodic rejoin spam that started before init completed.
 void main() {
   test('init onSuccess alone never joins', () {
     final gate = CallJoinGate();
@@ -14,55 +19,136 @@ void main() {
     expect(gate.attempts, 0);
   });
 
-  test('join starts once on init completed, after init callback', () {
+  test('join starts once on init completed', () {
     final gate = CallJoinGate();
-    gate.onInitCallback();
     expect(gate.onInitCompleted(), isTrue);
     expect(gate.onInitCompleted(), isFalse);
     expect(gate.attempts, 1);
-  });
-
-  test('early join failure re-opens gate for init completed', () {
-    final gate = CallJoinGate();
-    gate.onInitCallback();
-    // Fallback timeout joins, fails because init was not ready.
-    expect(gate.onFallbackTimeout(), isTrue);
-    expect(gate.onJoinFailed(), isTrue);
-    // The real signal can still join: not latched shut.
-    expect(gate.onInitCompleted(), isTrue);
     expect(gate.onJoined(), isTrue);
     expect(gate.onJoined(), isFalse);
   });
 
-  test('join failures retry a bounded number of times', () {
-    final gate = CallJoinGate(maxAttempts: 3);
-    gate.onInitCallback();
+  test('no join before init completed except one long-stop', () {
+    final gate = CallJoinGate();
+    // Nothing joins early: no callback, no retry, no stall.
+    expect(gate.onRetry(), isFalse);
+    expect(gate.onJoinStalled(), isFalse);
+    expect(gate.attempts, 0);
+    // The single long-stop join after the wait.
+    expect(CallJoinGate.longStopDelay, const Duration(seconds: 10));
+    expect(gate.onLongStopTimeout(), isTrue);
+    expect(gate.attempts, 1);
+    // Never a second long-stop, however often the timer asks.
+    expect(gate.onLongStopTimeout(), isFalse);
+    expect(gate.onLongStopTimeout(), isFalse);
+    expect(gate.attempts, 1);
+  });
+
+  test('long-stop never fires once init completed', () {
+    final gate = CallJoinGate();
     expect(gate.onInitCompleted(), isTrue);
     expect(gate.onJoinFailed(), isTrue);
+    expect(gate.onLongStopTimeout(), isFalse);
+    expect(gate.attempts, 1);
+  });
+
+  test('explicit failures retry max 3 attempts with backoff', () {
+    final gate = CallJoinGate();
+    expect(gate.onInitCompleted(), isTrue);
+    expect(gate.onJoinFailed(), isTrue);
+    expect(gate.retryDelay, const Duration(seconds: 1));
     expect(gate.onRetry(), isTrue);
     expect(gate.onJoinFailed(), isTrue);
+    expect(gate.retryDelay, const Duration(seconds: 2));
     expect(gate.onRetry(), isTrue);
     expect(gate.onJoinFailed(), isFalse);
     expect(gate.onRetry(), isFalse);
     expect(gate.attempts, 3);
   });
 
-  test('fallback joins even when init callbacks never fire', () {
-    // 2026-12-29: realtimekit_core 0.1.6 never invokes init
-    // onSuccess, and init-completed can be lost on repeat calls.
-    // The unconditional fallback must still attempt the join.
+  test('stalled join waits, then exactly one stall retry', () {
     final gate = CallJoinGate();
-    expect(gate.onFallbackTimeout(), isTrue);
-    expect(gate.attempts, 1);
+    expect(CallJoinGate.stallDelay, const Duration(seconds: 12));
+    expect(gate.onInitCompleted(), isTrue);
+    // First stall: one retry, immediately.
+    expect(gate.onJoinStalled(), isTrue);
+    expect(gate.attempts, 2);
+    expect(gate.joinInFlight, isTrue);
+    // Second stall: no more joins from the stall rule.
+    expect(gate.onJoinStalled(), isFalse);
+    expect(gate.attempts, 2);
   });
 
-  test('stalled join reopens for the periodic fallback', () {
+  test('stall retry still bounded by max attempts', () {
     final gate = CallJoinGate();
-    expect(gate.onFallbackTimeout(), isTrue);
-    expect(gate.onFallbackTimeout(), isFalse);
-    expect(gate.onJoinStalled(), isTrue);
+    expect(gate.onInitCompleted(), isTrue);
+    expect(gate.onJoinFailed(), isTrue);
     expect(gate.onRetry(), isTrue);
-    expect(gate.onJoined(), isTrue);
+    expect(gate.onJoinFailed(), isTrue);
+    expect(gate.onRetry(), isTrue);
+    expect(gate.attempts, 3);
     expect(gate.onJoinStalled(), isFalse);
+    expect(gate.attempts, 3);
+  });
+
+  test('init completed after long-stop failures still joins', () {
+    final gate = CallJoinGate();
+    // Long-stop path burns all 3 attempts before init is ready.
+    expect(gate.onLongStopTimeout(), isTrue);
+    expect(gate.onJoinFailed(), isTrue);
+    expect(gate.onRetry(), isTrue);
+    expect(gate.onJoinFailed(), isTrue);
+    expect(gate.onRetry(), isTrue);
+    expect(gate.onJoinFailed(), isFalse);
+    expect(gate.attempts, 3);
+    // The real signal is never latched out by pre-init failures.
+    expect(gate.onInitCompleted(), isTrue);
+    expect(gate.attempts, 1);
+    expect(gate.onJoined(), isTrue);
+  });
+
+  test('init completed during long-stop join does not double join',
+      () {
+    final gate = CallJoinGate();
+    expect(gate.onLongStopTimeout(), isTrue);
+    expect(gate.onInitCompleted(), isFalse);
+    expect(gate.attempts, 1);
+    expect(gate.onJoined(), isTrue);
+  });
+
+  test('call screen wiring: no periodic rejoin, serialized '
+      'teardown, stage logs, self-view', () {
+    final src = File('lib/features/calls/call_screen.dart')
+        .readAsStringSync();
+    // The 2s periodic fallback rejoin is gone for good.
+    expect(src.contains('joinFallbackTimer'), isFalse);
+    expect(src.contains('onFallbackTimeout'), isFalse);
+    // One long-stop timer and one stall timer, gate-owned delays.
+    expect(src.contains('Timer(CallJoinGate.longStopDelay'), isTrue);
+    expect(src.contains('Timer(CallJoinGate.stallDelay'), isTrue);
+    expect(src.contains('joinGate.retryDelay'), isTrue);
+    // Teardown: leave, clean, release inside the serialized
+    // future the next init waits on.
+    expect(src.contains('m.cleanAllNativeListeners()'), isTrue);
+    expect(src.contains('await m.release()'), isTrue);
+    expect(src.contains('_teardown=done.future'), isTrue);
+    expect(src.contains('await _teardown?.timeout'), isTrue);
+    // Stage logging with elapsed, existing endpoint.
+    for (final stage in [
+      'init-started',
+      'init-completed',
+      'join-attempt',
+      'joined',
+      'failed',
+    ]) {
+      expect(src.contains("'$stage'"), isTrue, reason: stage);
+    }
+    expect(src.contains('elapsedMs='), isTrue);
+    expect(src.contains('/api/client-errors'), isTrue);
+    // Self-view as soon as meeting exists and video is on,
+    // rebound on join; video layout before remote joins.
+    expect(src.contains('videoOn && meeting!=null'), isTrue);
+    expect(src.contains("ValueKey('self-video-\$joined')"), isTrue);
+    expect(src.contains('publishMedia(warnErrors:true)'), isTrue);
   });
 }
