@@ -247,6 +247,10 @@ class _CallBodyState extends State<_CallBody> {
   static const _native=MethodChannel('middleschools/calls');
   DateTime? answeredAt; String elapsed='0:00';
   bool muted=false; bool videoOn=true; bool speaker=true;
+  // Publish INTENT, separate from SDK-mirrored muted/videoOn:
+  // transient onAudio/onVideo(false) during join must not flip
+  // what publishMedia enforces (that latched calls muted/black).
+  bool wantAudio=true; bool wantVideo=true;
   bool videoMode=false;
   bool startMuted=false; bool startVideoOff=false;
   bool joined=false; bool mediaFailed=false; String? serverStatus;
@@ -272,7 +276,7 @@ class _CallBodyState extends State<_CallBody> {
     onJoinFailed:handleJoinFailed,
     onJoinCompleted:onJoined);
   late final _SelfListener selfListener=_SelfListener(
-    onAudio:(enabled){ if(mounted) setState(()=>muted=!enabled); },
+    onAudio:(enabled){ if(mounted) setState(()=>muted=!enabled); }, // display only, never intent
     onVideo:(enabled){ if(mounted) setState(()=>videoOn=enabled); },
     onNoMic:()=>warn('Microphone permission is off, so they cannot '
       'hear you. Allow the microphone for MiddleSchools in your '
@@ -364,6 +368,7 @@ class _CallBodyState extends State<_CallBody> {
   }
   @override void initState(){super.initState();meetingId=widget.meetingId;
     videoOn=widget.kind=='video'; videoMode=videoOn;
+    wantVideo=videoOn; wantAudio=true;
     final existing=_active[_registryKey];
     if(existing!=null && !identical(existing,this)){
       // Same call already live (minimised or full screen): return
@@ -475,10 +480,12 @@ class _CallBodyState extends State<_CallBody> {
       Future<void> finish() async {
         if(finished) return;
         finished=true;
-        try{ m.cleanAllNativeListeners(); }catch(_){}
-        try{
-          await m.release().timeout(const Duration(seconds:2));
-        }catch(_){}
+        // NO cleanAllNativeListeners()/release() between calls:
+        // 0.1.6 native client is created once per process and
+        // release/clean dispose native listeners the next init
+        // never re-adds (second-call Connecting forever).
+        // leaveRoom + Dart listener removal above is the
+        // documented per-call teardown.
         if(!done.isCompleted) done.complete();
       }
       Timer(const Duration(seconds:3),finish);
@@ -572,8 +579,9 @@ class _CallBodyState extends State<_CallBody> {
     _initStartedAt=DateTime.now();
     logCall('init-started','videoOn=$videoOn muted=$muted');
     m.init(
-      RtkMeetingInfo(authToken:token,enableAudio:!muted,
-        enableVideo:videoOn,
+      RtkMeetingInfo(authToken:token,baseDomain:'realtime.cloudflare.com',
+        enableAudio:wantAudio,
+        enableVideo:wantVideo,
         displayName:ApiClient.instance.myName),
       // NOT a join trigger: 0.1.6 drops these callbacks entirely,
       // and joining from onSuccess would join before native init
@@ -658,20 +666,20 @@ class _CallBodyState extends State<_CallBody> {
     if(self==null || !joined || ended) return;
     if(warnErrors){
       if(!self.isMicrophonePermissionGranted) selfListener.onNoMic();
-      if(videoOn && !self.isCameraPermissionGranted) {
+      if(wantVideo && !self.isCameraPermissionGranted) {
         selfListener.onNoCamera();
       }
     }
-    if(!muted && !self.audioEnabled) self.enableAudio(onResult:(e){
+    if(wantAudio && !self.audioEnabled) self.enableAudio(onResult:(e){
       if(e!=null && warnErrors) warn('Microphone: ${e.message}');
     });
-    if(muted && self.audioEnabled) self.disableAudio(onResult:(_){});
-    if(videoOn && !self.videoEnabled) {
+    if(!wantAudio && self.audioEnabled) self.disableAudio(onResult:(_){});
+    if(wantVideo && !self.videoEnabled) {
       self.enableVideo(onResult:(e){
         if(e!=null && warnErrors) warn('Camera: ${e.message}');
       });
     }
-    if(!videoOn && self.videoEnabled) self.disableVideo(onResult:(_){});
+    if(!wantVideo && self.videoEnabled) self.disableVideo(onResult:(_){});
   }
   void onJoined(){
     if(!mounted || ended) return;
@@ -704,6 +712,7 @@ class _CallBodyState extends State<_CallBody> {
           {'meetingId':meetingId}).catchError((_)=>null);
       }
     }
+    logCall('publish','wantAudio=$wantAudio wantVideo=$wantVideo');
     publishMedia(warnErrors:true);
     applySpeaker(speaker,quiet:true);
     // Route and publish again shortly after join; the device list
@@ -814,6 +823,7 @@ class _CallBodyState extends State<_CallBody> {
     final media=initialCallMedia(kind:widget.kind,
       startMuted:startMuted,startVideoOff:startVideoOff);
     muted=!media.audio; videoOn=media.video; videoMode=media.video;
+    wantAudio=media.audio; wantVideo=media.video;
     // Swap Accept/Decline for in-call controls immediately, not
     // after the join round trip.
     if(mounted) setState(()=>status='Connecting...');
@@ -853,11 +863,11 @@ class _CallBodyState extends State<_CallBody> {
     // Before media joins this is a real preference: init and the
     // join-time publish both honour it.
     if(meeting==null || !joined){
-      setState(()=>muted=!muted);
+      wantAudio=muted; setState(()=>muted=!muted);
       return;
     }
     final self=meeting!.localUser;
-    final target=!muted;
+    final target=!muted; wantAudio=!target;
     void done(e){
       if(e!=null){ warn('Microphone: ${e.message}'); return; }
       if(mounted) setState(()=>muted=target);
@@ -866,7 +876,7 @@ class _CallBodyState extends State<_CallBody> {
           : self.disableAudio(onResult:done);
   }
   Future<void> toggleVideo() async {
-    final target=!videoOn;
+    final target=!videoOn; wantVideo=target;
     if(meeting==null || !joined){
       setState((){ videoOn=target; videoMode=target; });
       return;
@@ -910,7 +920,8 @@ class _CallBodyState extends State<_CallBody> {
           : 'No earpiece was found on this phone.');
         return;
       }
-      await m.localUser.setAudioDevice(target);
+      await m.localUser.setAudioDevice(target)
+        .timeout(const Duration(seconds:1),onTimeout:()=>null);
       speakerApplied=true;
       if(mounted) setState(()=>speaker=toSpeaker);
     }catch(e){
@@ -1195,7 +1206,7 @@ class _CallBodyState extends State<_CallBody> {
   ]);
   Widget _videoStage()=>Stack(children:[
     Positioned.fill(child:remoteVideo!=null
-      ? VideoView(meetingParticipant:remoteVideo)
+      ? VideoView(key:ValueKey('remote-${remoteVideo!.id}-${remoteVideo!.videoEnabled}'),meetingParticipant:remoteVideo)
       : ColoredBox(color:_bg,child:Center(child:_bigAvatar()))),
     SafeArea(child:Column(children:[
       _header(),
@@ -1272,7 +1283,7 @@ class _CallBodyState extends State<_CallBody> {
         reaction:reactions[_participantKey(r)] ??
           reactions[r.userId] ?? reactions[r.name],
         video:r.videoEnabled
-          ? VideoView(meetingParticipant:r) : null),
+          ? VideoView(key:ValueKey('remote-${r.id}-${r.videoEnabled}'),meetingParticipant:r) : null),
       _tile(name:ApiClient.instance.myName,
         picture:ApiClient.instance
           .userMedia(ApiClient.instance.user,'avatar'),

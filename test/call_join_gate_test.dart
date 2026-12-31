@@ -127,10 +127,11 @@ void main() {
     expect(src.contains('Timer(CallJoinGate.longStopDelay'), isTrue);
     expect(src.contains('Timer(CallJoinGate.stallDelay'), isTrue);
     expect(src.contains('joinGate.retryDelay'), isTrue);
-    // Teardown: leave, clean, release inside the serialized
-    // future the next init waits on.
-    expect(src.contains('m.cleanAllNativeListeners()'), isTrue);
-    expect(src.contains('await m.release()'), isTrue);
+    // Teardown: leaveRoom only between calls. cleanAll/release
+    // dispose native listeners the next init never re-adds
+    // (0.1.6 single native client), so they must stay out.
+    expect(src.contains('m.cleanAllNativeListeners()'), isFalse);
+    expect(src.contains('m.release()'), isFalse);
     expect(src.contains('_teardown=done.future'), isTrue);
     expect(src.contains('await _teardown?.timeout'), isTrue);
     // Stage logging with elapsed, existing endpoint.

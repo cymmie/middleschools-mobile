@@ -27,3 +27,10 @@
 -keep class **.R$* { *; }
 -dontwarn com.google.android.play.core.**
 -dontwarn java.lang.management.**
+-keep class okhttp3.** { *; }
+-dontwarn okhttp3.**
+-keep class io.ktor.** { *; }
+-dontwarn io.ktor.**
+-keep class kotlinx.serialization.** { *; }
+-dontwarn kotlinx.serialization.**
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
