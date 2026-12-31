@@ -72,6 +72,32 @@ class CallJoinGate {
   bool get joinHeld => _joinHeld;
   bool _stallRetryUsed = false;
   bool _retryArmed = false;
+  bool _initFailed = false;
+
+  /// Init failed (ringing pre-connect): no join path may fire
+  /// against the failed meeting, held or not.
+  bool get initFailed => _initFailed;
+
+  void markInitFailed() {
+    _initFailed = true;
+  }
+
+  /// Full reset for the Accept fallback after a failed
+  /// pre-connect: the held flag, failure and attempt counts of
+  /// the dead meeting must not deadlock the fresh join.
+  void reset() {
+    initCallbackFired = false;
+    initCompleted = false;
+    joinInFlight = false;
+    joined = false;
+    attempts = 0;
+    _longStopUsed = false;
+    _joinHeld = false;
+    _heldLongStopExpired = false;
+    _stallRetryUsed = false;
+    _retryArmed = false;
+    _initFailed = false;
+  }
 
   /// True once the single pre-init long-stop join has been spent.
   bool get longStopUsed => _longStopUsed;
@@ -108,6 +134,10 @@ class CallJoinGate {
   /// after answer). False means init is still legitimately in
   /// flight and its completion (or the long-stop) will join.
   bool releaseJoinHold() {
+    if (_initFailed) {
+      _joinHeld = false;
+      return false;
+    }
     if (!_joinHeld) return false;
     _joinHeld = false;
     if (joined || joinInFlight) return false;
@@ -123,6 +153,7 @@ class CallJoinGate {
   }
 
   bool onInitCompleted() {
+    if (_initFailed) return false;
     final firstSignal = !initCompleted;
     initCompleted = true;
     if (_joinHeld) return false;
@@ -142,6 +173,7 @@ class CallJoinGate {
   /// there is no periodic rejoin spam. Retries after that attempt
   /// happen only through explicit failure or the stall rule.
   bool onLongStopTimeout() {
+    if (_initFailed) return false;
     if (_joinHeld) {
       // Never join a ringing call. Remember the window expired
       // so Accept joins at once instead of waiting again.

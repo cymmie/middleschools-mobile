@@ -411,13 +411,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('version v0.3.50+53 and workflow includes this test', () {
+  test('version v0.3.51+54 and workflow includes this test', () {
     String read(String p) => File(p).readAsStringSync();
-    expect(read('pubspec.yaml'), contains('version: 0.3.50+53'));
-    expect(read('lib/host/app.dart'), contains('v0.3.50'));
+    expect(read('pubspec.yaml'), contains('version: 0.3.51+54'));
+    expect(read('lib/host/app.dart'), contains('v0.3.51'));
     final workflow = read('.github/workflows/build.yml');
     expect(workflow, contains('test/promote_profile_posts_test.dart'));
-    expect(workflow, contains('v0.3.50'));
+    expect(workflow, contains('v0.3.51'));
     expect(workflow, contains('--no-tree-shake-icons'));
     expect(read('lib/features/profile/profile_screen.dart'),
         isNot(contains('\u2014')));

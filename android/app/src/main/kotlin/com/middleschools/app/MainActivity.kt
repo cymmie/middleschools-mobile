@@ -55,7 +55,6 @@ class MainActivity : FlutterActivity() {
     private var ringbackPing: Runnable? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var permissionResult: MethodChannel.Result? = null
-    private var permissionVideo: Boolean = false
     private val permissionQueue = ArrayDeque<Pair<MethodChannel.Result, Boolean>>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -84,8 +83,13 @@ class MainActivity : FlutterActivity() {
                         )
                     }
                     "requestCallPermissions" -> {
-                        permissionVideo = call.argument<Boolean>("video") == true
-                        requestCallPermissions(result)
+                        // Video flag travels with THIS request;
+                        // a shared mutable field let a racing
+                        // request rewrite another caller's ask.
+                        requestCallPermissions(
+                            result,
+                            call.argument<Boolean>("video") == true
+                        )
                     }
                     "canUseFullScreenIntent" -> result.success(canUseFullScreenIntent())
                     "openFullScreenIntentSettings" -> {
@@ -281,7 +285,22 @@ class MainActivity : FlutterActivity() {
             // TONE_SUP_RINGTONE was silent on his phone once
             // WebRTC took the audio mode; scheduled bursts on the
             // music stream keep sounding until answer/decline/end.
-            val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+            // Respect silent/vibrate and the student's media
+            // volume, capped below maximum: ringback at a flat
+            // 100 blasted over silent mode.
+            val audio = getSystemService(Context.AUDIO_SERVICE)
+                as AudioManager
+            if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
+                return
+            }
+            val maxVol = audio.getStreamMaxVolume(
+                AudioManager.STREAM_MUSIC)
+            val curVol = audio.getStreamVolume(
+                AudioManager.STREAM_MUSIC)
+            if (maxVol <= 0 || curVol <= 0) return
+            val volume = (curVol * 70 / maxVol).coerceIn(0, 70)
+            if (volume <= 0) return
+            val tone = ToneGenerator(AudioManager.STREAM_MUSIC, volume)
             ringback = tone
             val ping = object : Runnable {
                 override fun run() {
@@ -332,16 +351,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun requestCallPermissions(result: MethodChannel.Result) {
+    private fun requestCallPermissions(
+        result: MethodChannel.Result,
+        video: Boolean
+    ) {
         // Serialize: a second request (toggle video racing the
-        // join-time request) queues instead of resolving the
-        // first caller as a manufactured false/false denial.
+        // join-time request) queues with its own video flag
+        // instead of resolving the first caller as a
+        // manufactured false/false denial.
         if (permissionResult != null) {
-            permissionQueue.addLast(result to permissionVideo)
+            permissionQueue.addLast(result to video)
             return
         }
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (permissionVideo) wanted.add(Manifest.permission.CAMERA)
+        if (video) wanted.add(Manifest.permission.CAMERA)
         val missing = wanted.filter {
             checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }
@@ -357,7 +380,14 @@ class MainActivity : FlutterActivity() {
             return
         }
         permissionResult = result
-        requestPermissions(missing.toTypedArray(), 7710)
+        try {
+            requestPermissions(missing.toTypedArray(), 7710)
+        } catch (e: Exception) {
+            // Never leave a stale result blocking the queue.
+            permissionResult = null
+            result.error("permission_failed", e.message, null)
+            drainPermissionQueue()
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -371,18 +401,24 @@ class MainActivity : FlutterActivity() {
             val i = permissions.indexOf(permission)
             return i >= 0 && grantResults.getOrNull(i) == PackageManager.PERMISSION_GRANTED
         }
-        permissionResult?.success(
+        // Clear BEFORE completing: a re-entrant request from
+        // the Dart continuation must queue behind a clean
+        // state, never resolve against this stale result.
+        val pending = permissionResult
+        permissionResult = null
+        pending?.success(
             mapOf(
                 "mic" to granted(Manifest.permission.RECORD_AUDIO),
                 "camera" to granted(Manifest.permission.CAMERA)
             )
         )
-        permissionResult = null
-        if (permissionQueue.isNotEmpty()) {
-            val (nextResult, nextVideo) = permissionQueue.removeFirst()
-            permissionVideo = nextVideo
-            requestCallPermissions(nextResult)
-        }
+        drainPermissionQueue()
+    }
+
+    private fun drainPermissionQueue() {
+        if (permissionResult != null || permissionQueue.isEmpty()) return
+        val (nextResult, nextVideo) = permissionQueue.removeFirst()
+        requestCallPermissions(nextResult, nextVideo)
     }
 
     private fun canUseFullScreenIntent(): Boolean {

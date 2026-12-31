@@ -154,7 +154,9 @@ void main() {
     // Self-view as soon as meeting exists and video is on,
     // rebound on join; video layout before remote joins.
     expect(src.contains('videoOn && meeting!=null'), isTrue);
-    expect(src.contains("ValueKey('self-video-\$joined')"), isTrue);
+    expect(src.contains(
+        "ValueKey('self-video-\$joined-\$selfVideoConfirmed')"),
+        isTrue);
     expect(src.contains('publishMedia(warnErrors:true)'), isTrue);
   });
 }

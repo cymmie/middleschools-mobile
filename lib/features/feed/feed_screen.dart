@@ -1598,7 +1598,7 @@ class _PromotedCardState extends State<PromotedCard> {
     final reaction=msPromoString(
       p,const ['myReaction','my_reaction']);
     _liked=reaction.isNotEmpty || p['liked']==true;
-    // Build160/v0.3.50: viewer friend status with the promoted
+    // Build160/v0.3.51: viewer friend status with the promoted
     // author, so add_friend shows Friends when already friends.
     _friendStatus=msPromoString(p,
       const ['friendStatus','author_friend_status','friend_status']);

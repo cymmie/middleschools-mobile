@@ -201,7 +201,12 @@ Future<void> _onBackgroundMessage(RemoteMessage message) async {
   try {
     final local = FlutterLocalNotificationsPlugin();
     await _initLocal(local, background: true);
-    if ('${d['kind']}' == 'call') {
+    if (isCallCancelKind('${d['kind']}')) {
+      // Caller hung up / declined elsewhere / expired while
+      // killed: stop the insistent ring now, never show it as
+      // a message notification.
+      await local.cancel(_callNotificationId);
+    } else if ('${d['kind']}' == 'call') {
       await _showCallNotification(local, _callData(d));
     } else if (message.notification != null) {
       // The worker sends Android tokens a notification payload
@@ -420,10 +425,21 @@ class PushCalls {
       FirebaseMessaging.onMessage.listen((m) {
         final d = m.data;
         events.add(Map<String, dynamic>.from(d));
-        if ('${d['kind']}' == 'call') {
-          final call = _callData(d);
-          _showCallNotification(_local, call);
-          _openCall(call);
+        if (isCallCancelKind('${d['kind']}')) {
+          _local.cancel(_callNotificationId);
+          final mid = '${d['meetingId'] ?? ''}';
+          if (mid.isNotEmpty) {
+            if (_ringingId == mid) _ringingId = null;
+            if (_pendingCall?['meetingId'] == mid) {
+              _pendingCall = null;
+            }
+            callCancelledMeetingId.value = mid;
+          }
+        } else if ('${d['kind']}' == 'call') {
+          // App open: the call screen rings natively. Posting
+          // the insistent notification too raced _openCall's
+          // cancel and could land after it, double-ringing.
+          _openCall(_callData(d));
         } else {
           _showMessageNotification(_local, {
             ...d,
@@ -489,6 +505,9 @@ class PushCalls {
     if (response.actionId == 'decline') {
       _local.cancel(_callNotificationId);
       if (_ringingId == meetingId) _ringingId = null;
+      // Close the open ringing screen at once, not at its
+      // next status poll.
+      callCancelledMeetingId.value = meetingId;
       _declineOnServer(meetingId);
       return;
     }
@@ -611,7 +630,8 @@ class PushCalls {
                   DateTime.now().millisecondsSinceEpoch) +
               45000,
         });
-        await _showCallNotification(_local, data);
+        // App open: screen rings natively; no insistent
+        // notification to race its cancel.
         _openCall(data);
       }
     } catch (_) {

@@ -8,6 +8,8 @@ import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import 'call_join_gate.dart';
+import 'call_logic.dart';
+export 'call_logic.dart';
 
 /// NovaBase Personal Call interface (ui-evidence/novabase-actual/
 /// personal-one-to-one.jpg and personal-group-voice.jpg), built on
@@ -301,6 +303,13 @@ class _CallBodyState extends State<_CallBody> {
   DateTime? lastPublishAt;
   static int _sessionCounter=0; final int sessionNo=++_sessionCounter;
   final Map<String,int> remoteEpochs={};
+  final Map<String,List<Timer>> _rebindTimers={};
+  final Map<String,DateTime> _remoteListenerAt={};
+  final Set<String> _snapshotIds={};
+  bool _snapshotSeen=false;
+  final CallLogBatcher _logBatcher=CallLogBatcher();
+  Timer? _logFlushTimer; Timer? _terminalCloseTimer;
+  bool _disposed=false;
   final Map<String,String> _remoteLogState={};
   final Set<String> joinedIds={};
   final List<Timer> _mediaTimers=[];
@@ -328,7 +337,8 @@ class _CallBodyState extends State<_CallBody> {
       logCall('failed','init ${e.message}');
       // Ringing pre-connect failure must not error over the
       // incoming screen: Accept falls back to the serial path.
-      if(joinGate.joinHeld){ _prepared=false; return; }
+      if(joinGate.joinHeld || !acceptStarted){
+        joinGate.markInitFailed(); _prepared=false; return; }
       fail('Call could not connect: ${e.message}');
     },
     onJoinFailed:handleJoinFailed,
@@ -396,7 +406,9 @@ class _CallBodyState extends State<_CallBody> {
   /// audio already flows.
   void mergeRemote(RtkRemoteParticipant p,bool present){
     if(!mounted) return;
-    if(present) joinedIds.add(p.id); else joinedIds.remove(p.id);
+    _remoteListenerAt[p.id]=DateTime.now();
+    if(present) joinedIds.add(p.id);
+    else { joinedIds.remove(p.id); _cancelRemoteRebind(p.id); }
     // Log transitions only: every audio update posting to
     // App-errors burns quota and buries the stage sequence.
     final stateKey='$present/${p.audioEnabled}/${p.videoEnabled}';
@@ -413,7 +425,8 @@ class _CallBodyState extends State<_CallBody> {
       for(final r in remotes){ if(r.videoEnabled){ remoteVideo=r; break; } }
     });
     if(present && !speakerApplied) applySpeaker(speaker,quiet:true);
-    if(present){ publishMedia(); maybeStartTimer(); }
+    if(present){ publishMedia(); maybeStartTimer(); _notePeerPresent(); }
+    if(present && !p.videoEnabled) _cancelRemoteRebind(p.id);
     // Rebind on EVERY video-off-to-on transition (and first
     // sight), never once per participant id forever: a track
     // arriving after the old 8s window stayed black.
@@ -426,15 +439,59 @@ class _CallBodyState extends State<_CallBody> {
   /// arrived track instead of the empty track present at first
   /// creation. Per-participant epoch: one rebind never
   /// recreates every group tile.
-  void scheduleRemoteRebind(String participantId){
-    for(final ms in callRemoteRebindMs){
-      _mediaTimers.add(Timer(Duration(milliseconds:ms),(){
-        if(mounted && !ended) {
-          setState(()=>remoteEpochs[participantId]=
-            (remoteEpochs[participantId] ?? 0)+1);
-        }
-      }));
+  void _cancelRemoteRebind(String participantId){
+    for(final t in _rebindTimers.remove(participantId) ?? <Timer>[]) {
+      t.cancel();
     }
+  }
+  void scheduleRemoteRebind(String participantId){
+    // One schedule per participant: mergeRemote and the stream
+    // both trigger this, and stacked schedules recreated the
+    // platform view up to 10 times per video toggle. Each tick
+    // re-checks presence: the native view factory force-unwraps
+    // the participant, so rebinding after they left can crash.
+    _cancelRemoteRebind(participantId);
+    _rebindTimers[participantId]=[
+      for(final ms in callRemoteRebindMs)
+        Timer(Duration(milliseconds:ms),(){
+          if(!mounted || ended) return;
+          final stillHere=remotes.any((r)=>r.id==participantId &&
+            r.videoEnabled) && joinedIds.contains(participantId) &&
+            (!_snapshotSeen || _snapshotIds.contains(participantId));
+          if(stillHere) {
+            setState(()=>remoteEpochs[participantId]=
+              (remoteEpochs[participantId] ?? 0)+1);
+          }
+        }),
+    ];
+  }
+  /// Caller: the peer participant in the room IS the answer.
+  /// Stop ringback and start the timer then, not up to 12s
+  /// later when the status poll's joinedAt fallback fires.
+  void _notePeerPresent(){
+    if(widget.incoming || ended || answeredAt!=null) return;
+    if(remotes.isEmpty) return;
+    answeredAt=DateTime.now(); startElapsed(); stopRingback();
+    connectTimer?.cancel();
+    if(mounted) setState(()=>status=
+      widget.kind=='video'?'Video calling...':'Voice calling...');
+  }
+  /// Declined/no-answer is terminal: stop everything, show the
+  /// plain status, close shortly. The connect timeout must
+  /// never overwrite it, and the room leaves via dispose.
+  void _finishTerminal(String serverStatusValue){
+    if(ended && _terminalCloseTimer!=null) return;
+    ended=true; connectTimer?.cancel(); statusPoll?.cancel();
+    elapsedTimer?.cancel(); stopRingback(); stopRinging();
+    _cancelJoinTimers();
+    if(mounted && !widget.incoming) {
+      setState(()=>status=
+        outgoingCallStatus(serverStatusValue,widget.kind));
+    }
+    _terminalCloseTimer?.cancel();
+    _terminalCloseTimer=Timer(const Duration(milliseconds:1400),(){
+      if(mounted) _closeSelf();
+    });
   }
   int remoteEpoch(String id)=>remoteEpochs[id] ?? 0;
   /// Start the elapsed timer only once the peer is in the room
@@ -462,12 +519,30 @@ class _CallBodyState extends State<_CallBody> {
       : DateTime.now().difference(_initStartedAt!).inMilliseconds;
     final mid=meetingId ?? '';
     final suffix=mid.length>8 ? mid.substring(mid.length-8) : mid;
+    final line='$stage $detail elapsedMs=$elapsedMs '
+      'kind=${widget.kind} incoming=${widget.incoming} '
+      'session=$sessionNo meeting=$suffix';
+    // Batched: one POST per flush, not 10-25 per call (D1 write
+    // amplification). Joined/failed flush at once.
+    final batch=_logBatcher.add(stage,line);
+    if(batch!=null) { _postCallLogs(batch); return; }
+    _logFlushTimer ??= Timer(const Duration(seconds:5),(){
+      _logFlushTimer=null;
+      final pending=_logBatcher.flush();
+      if(pending!=null) _postCallLogs(pending);
+    });
+  }
+  void _postCallLogs(List<String> lines){
     ApiClient.instance.postJson('/api/client-errors',{'errors':[
-      {'kind':'call','message':'$stage $detail elapsedMs=$elapsedMs '
-        'kind=${widget.kind} incoming=${widget.incoming} '
-        'session=$sessionNo meeting=$suffix',
-       'source':'mobile/call','view':'call'}]})
+      for(final line in lines)
+        {'kind':'call','message':line,
+         'source':'mobile/call','view':'call'}]})
       .catchError((_)=>null);
+  }
+  void _flushCallLogs(){
+    _logFlushTimer?.cancel(); _logFlushTimer=null;
+    final pending=_logBatcher.flush();
+    if(pending!=null) _postCallLogs(pending);
   }
   /// Tell the server media is really publishing, not merely
   /// joined: the caller timer/ringback wait for this. Posted
@@ -534,6 +609,7 @@ class _CallBodyState extends State<_CallBody> {
       return;
     }
     _register();
+    callCancelledMeetingId.addListener(_onCallCancelled);
     if(widget.incoming){
       status='Incoming ${widget.kind} call';
       // Ring like a phone: looping system ringtone + vibration over
@@ -555,6 +631,17 @@ class _CallBodyState extends State<_CallBody> {
       }
     }
     else { status='Calling...'; startRingback(); start(); } }
+  /// Notification Decline / call-cancel push for this meeting:
+  /// close now, not at the next 2s status poll. The server is
+  /// already terminal, so no decline POST from here.
+  void _onCallCancelled(){
+    final id=callCancelledMeetingId.value;
+    if(id==null || id!=meetingId || ended || acceptStarted) return;
+    ended=true; stopRinging(); stopRingback();
+    connectTimer?.cancel(); statusPoll?.cancel();
+    elapsedTimer?.cancel(); _cancelJoinTimers();
+    if(mounted) _closeSelf();
+  }
   void startRingback(){
     if(ringbackOn || widget.incoming) return;
     ringbackOn=true;
@@ -584,8 +671,8 @@ class _CallBodyState extends State<_CallBody> {
   void pollIncomingStatus(){
     statusPoll?.cancel();
     statusPoll=Timer.periodic(const Duration(seconds:2),(_) async {
-      if(WidgetsBinding.instance.lifecycleState!=
-          AppLifecycleState.resumed) return;
+      // No resumed-only guard: screen off/locked is exactly when
+      // a caller hang-up must stop the ringing, not 45s later.
       if(meetingId==null || ended || acceptStarted) return;
       try{
         final r=await ApiClient.instance
@@ -603,6 +690,14 @@ class _CallBodyState extends State<_CallBody> {
     });
   }
   @override void dispose(){
+    _disposed=true;
+    callCancelledMeetingId.removeListener(_onCallCancelled);
+    _terminalCloseTimer?.cancel();
+    for(final timers in _rebindTimers.values) {
+      for(final t in timers) t.cancel();
+    }
+    _rebindTimers.clear();
+    _flushCallLogs();
     _active.removeWhere((_,v)=>identical(v,this));
     for(final t in _reactionTimers.values) t.cancel();
     stopRinging(); stopRingback(); connectTimer?.cancel();
@@ -636,13 +731,26 @@ class _CallBodyState extends State<_CallBody> {
       Future<void> finish() async {
         if(finished) return;
         finished=true;
-        try{
-          await Future.wait([
-            m.cleanNativeMeetingRoomEventListener(),
-            m.cleanNativeParticipantsEventListener(),
-            m.cleanNativeSelfParticipantEventListener(),
-          ]).timeout(const Duration(seconds:2));
-        }catch(_){}
+        // Dispose during m.init(): the SDK sets up its event
+        // channels serially and cleanNative* can throw
+        // LateInitializationError before they exist. Retry the
+        // clean while init settles instead of leaking dead
+        // listeners into the next call.
+        for(var attempt=0;attempt<5;attempt++){
+          try{
+            await Future.wait([
+              m.cleanNativeMeetingRoomEventListener(),
+              m.cleanNativeParticipantsEventListener(),
+              m.cleanNativeSelfParticipantEventListener(),
+            ]).timeout(const Duration(seconds:2));
+            break;
+          }catch(_){
+            if(attempt<4) {
+              await Future<void>.delayed(
+                const Duration(milliseconds:700));
+            }
+          }
+        }
         if(!done.isCompleted) done.complete();
       }
       Timer(const Duration(seconds:3),finish);
@@ -728,16 +836,24 @@ class _CallBodyState extends State<_CallBody> {
         {'meetingId':meetingId}) as Map;
       final token='${r['token']}';
       if(token.isEmpty || token=='null') return false;
-      if(ended || acceptStarted || !mounted) return false;
+      // Quick Accept while prepare is in flight must not abort
+      // the pre-connect and force a second serial join POST:
+      // accept() awaits this future and uses the prepared join.
+      if(ended || !mounted) return false;
       await checkCallPermissions();
+      if(ended || !mounted) return false;
       joinGate.holdJoin();
       await joinWithToken(token,prepared:true);
-      _prepared=meeting!=null;
+      // Init failure during the hold must not be overwritten by
+      // meeting!=null: a failed meeting is not prepared.
+      _prepared=meeting!=null && !joinGate.initFailed;
       logCall('prepared','meeting=${meeting!=null} '
-        'initCompleted=${joinGate.initCompleted}');
+        'initCompleted=${joinGate.initCompleted} '
+        'initFailed=${joinGate.initFailed}');
       return _prepared;
     }catch(e){
       logCall('prepare-failed','$e');
+      _prepared=false;
       return false;
     }
   }
@@ -778,20 +894,50 @@ class _CallBodyState extends State<_CallBody> {
       // Known-true flags survive a snapshot; only explicit
       // leave/video-off listener events clear them.
       final known={for(final r in remotes) r.id:r};
+      final now=DateTime.now();
+      int? listenerAge(String id){
+        final at=_remoteListenerAt[id];
+        return at==null ? null : now.difference(at).inMilliseconds;
+      }
+      _snapshotSeen=true;
+      _snapshotIds
+        ..clear()
+        ..addAll(snapshot.map((r)=>r.id));
       final all=[
         for(final r in snapshot)
-          if(known[r.id]!=null &&
-              ((known[r.id]!.videoEnabled && !r.videoEnabled) ||
-               (known[r.id]!.audioEnabled && !r.audioEnabled)))
+          if(known[r.id]!=null)
             r.copyWith(
-              videoEnabled:r.videoEnabled || known[r.id]!.videoEnabled,
-              audioEnabled:r.audioEnabled || known[r.id]!.audioEnabled)
+              audioEnabled:mergeRemoteFlags(
+                snapshotAudio:r.audioEnabled,
+                snapshotVideo:r.videoEnabled,
+                knownAudio:known[r.id]!.audioEnabled,
+                knownVideo:known[r.id]!.videoEnabled,
+                listenerAgeMs:listenerAge(r.id)).audio,
+              videoEnabled:mergeRemoteFlags(
+                snapshotAudio:r.audioEnabled,
+                snapshotVideo:r.videoEnabled,
+                knownAudio:known[r.id]!.audioEnabled,
+                knownVideo:known[r.id]!.videoEnabled,
+                listenerAgeMs:listenerAge(r.id)).video)
           else r,
         // Listener-known participants missing from the snapshot
-        // stay until a leave event removes them.
+        // stay only while that join event is fresh; after that
+        // the snapshot wins, so a peer who left never lingers
+        // as a stale tile or a VideoView rebind target.
         for(final r in remotes)
-          if(!snapshot.any((x)=>x.id==r.id) && joinedIds.contains(r.id)) r,
+          if(shouldRetainRemote(
+              inSnapshot:_snapshotIds.contains(r.id),
+              listenerPresent:joinedIds.contains(r.id),
+              listenerAgeMs:listenerAge(r.id)) &&
+            !_snapshotIds.contains(r.id)) r,
       ];
+      // Gone from both: cancel any pending rebind for them.
+      for(final r in remotes){
+        if(!all.any((x)=>x.id==r.id)) {
+          joinedIds.remove(r.id);
+          _cancelRemoteRebind(r.id);
+        }
+      }
       joinedIds.addAll(parts.joined.map((r)=>r.id));
       RtkRemoteParticipant? pick;
       for(final r in all){ if(r.videoEnabled){ pick=r; break; } }
@@ -802,7 +948,7 @@ class _CallBodyState extends State<_CallBody> {
         scheduleRemoteRebind(pick.id);
       }
       if(all.isNotEmpty && !hadRemote) publishMedia();
-      maybeStartTimer();
+      maybeStartTimer(); _notePeerPresent();
       // Audio devices often only list once a remote joins; route
       // to speaker/earpiece then if the join-time attempt found none.
       if(all.isNotEmpty && !speakerApplied) applySpeaker(speaker,quiet:true);
@@ -838,7 +984,8 @@ class _CallBodyState extends State<_CallBody> {
       onSuccess:()=>joinGate.onInitCallback(),
       onError:(e){
         logCall('failed','init ${e?.message ?? 'unknown error'}');
-        if(prepared && !acceptStarted){ _prepared=false; return; }
+        if(prepared && !acceptStarted){
+          joinGate.markInitFailed(); _prepared=false; return; }
         fail('Call could not connect: '
           '${e?.message ?? 'unknown error'}');
       });
@@ -1043,6 +1190,9 @@ class _CallBodyState extends State<_CallBody> {
     connectTimer?.cancel();
     connectTimer=Timer(const Duration(seconds:25),(){
       if(ended || joined || !mounted) return;
+      if(serverStatus!=null && isTerminalCallStatus(serverStatus!)) {
+        return;
+      }
       stopRingback();
       fail('Call could not connect. Check your connection and call again.');
     });
@@ -1053,6 +1203,21 @@ class _CallBodyState extends State<_CallBody> {
         {if(widget.peerId!=null)'peerId':widget.peerId,
          if(widget.groupId!=null)'groupId':widget.groupId,'kind':widget.kind}) as Map;
       meetingId='${r['meetingId']}';
+      if(outgoingStartShouldAbort(ended:ended,mounted:mounted) ||
+          _disposed){
+        // End tapped (or screen disposed) while /api/call/start
+        // was in flight: the server may already be ringing the
+        // peer, so end it there and do nothing else. No
+        // ringback, no poll timer, no _active registration of a
+        // disposed state, no join.
+        stopRingback();
+        if(meetingId!=null && meetingId!.isNotEmpty &&
+            meetingId!='null'){
+          ApiClient.instance.postJson('/api/call/end',
+            {'meetingId':meetingId}).catchError((_)=>null);
+        }
+        return;
+      }
       if(meetingId=='null' || meetingId!.isEmpty ||
           '${r['token']}'.isEmpty || '${r['token']}'=='null'){
         if(mounted) setState(()=>status='Call could not start. Please try again.');
@@ -1065,7 +1230,7 @@ class _CallBodyState extends State<_CallBody> {
       armConnectTimeout();
       await joinWithToken('${r['token']}');
     }catch(e){ stopRingback();
-      if(mounted) setState(()=>status='$e'); }
+      if(mounted && !ended) setState(()=>status='$e'); }
   }
   void pollStatus(){
     statusPoll?.cancel();
@@ -1084,17 +1249,13 @@ class _CallBodyState extends State<_CallBody> {
         // Peer hung up (or caller cancelled while connecting):
         // close instead of leaving a live timer over a dead call.
         // Our own end() sets ended first, so this is the peer.
-        if(r['endedAt']!=null && (answeredAt!=null || acceptStarted ||
-            s=='declined' || s=='no_answer')){
-          if(s=='declined' || s=='no_answer'){
-            stopRingback();
-            if(mounted && !widget.incoming) {
-              setState(()=>status=outgoingCallStatus(s,widget.kind));
-            }
-            statusPoll?.cancel();
-            return;
-          }
+        if(isTerminalCallStatus(s) && !widget.incoming){
+          _finishTerminal(s);
+          return;
+        }
+        if(r['endedAt']!=null && (answeredAt!=null || acceptStarted)){
           ended=true; stopRinging(); stopRingback();
+          connectTimer?.cancel();
           statusPoll?.cancel(); elapsedTimer?.cancel();
           if(mounted) _closeSelf();
           return;
@@ -1107,7 +1268,6 @@ class _CallBodyState extends State<_CallBody> {
         if(peerJoined && answeredAt==null){
           answeredAt=DateTime.now(); startElapsed(); stopRingback();
         }
-        if(s=='declined'||s=='no_answer') stopRingback();
         if(mounted && !mediaFailed && answeredAt==null) {
           // Answered but media not joined yet: Connecting, with
           // ringback still sounding, never a running timer.
@@ -1116,7 +1276,6 @@ class _CallBodyState extends State<_CallBody> {
         } else if(mounted && !mediaFailed && peerJoined) {
           setState(()=>status=outgoingCallStatus('answered',widget.kind));
         }
-        if(s=='declined'||s=='no_answer'){ statusPoll?.cancel(); }
       }catch(_){}
     });
   }
@@ -1150,8 +1309,10 @@ class _CallBodyState extends State<_CallBody> {
       // answered in parallel. The old serial order (join POST,
       // permissions, teardown wait, init wait, join, publish
       // confirm, caller poll) was the 30s Connecting.
-      final prepared=_prepared ||
-        (_prepareFuture!=null && await _prepareFuture!);
+      final prepared=(_prepared ||
+        (_prepareFuture!=null && await _prepareFuture!)) &&
+        !joinGate.initFailed;
+      if(ended || !mounted) return;
       if(prepared && meeting!=null && !ended){
         logCall('accept-join','prepared initCompleted='
           '${joinGate.initCompleted}');
@@ -1160,9 +1321,13 @@ class _CallBodyState extends State<_CallBody> {
             logCall('accept-mark-answered','error=$e'); return null;});
         if(nativeMicGranted!=true ||
             (wantVideo && nativeCameraGranted!=true)) {
-          // Prompt only when the ringing check said missing;
-          // join still proceeds in parallel below.
-          requestCallPermissions();
+          // Prompt only when the ringing check said missing, and
+          // WAIT for it: joining while the Android dialog is
+          // open published nothing, and nothing republished
+          // promptly after Allow.
+          await requestCallPermissions();
+          if(ended || !mounted) return;
+          publishMedia();
         }
         if(joinGate.releaseJoinHold()) {
           joinRoom(via:'accept-prepared');
@@ -1173,7 +1338,34 @@ class _CallBodyState extends State<_CallBody> {
         }
         return;
       }
+      if(meeting!=null){
+        // Failed pre-connect left a dead meeting and a held/
+        // failed gate: discard both or the fallback join
+        // deadlocks on Connecting.
+        final dead=meeting; meeting=null;
+        try{ dead?.removeMeetingRoomEventListener(roomListener);
+        }catch(_){}
+        try{ dead?.removeSelfEventListener(selfListener); }catch(_){}
+        try{ dead?.removeParticipantsEventListener(
+          participantsListener); }catch(_){}
+        participantsSub?.cancel(); participantsSub=null;
+        _cancelJoinTimers();
+        joinGate.reset();
+        _prepared=false;
+        // Clean the dead meeting's native listeners (bounded)
+        // so the fresh init re-registers its own.
+        try{
+          await Future.wait([
+            dead!.cleanNativeMeetingRoomEventListener(),
+            dead.cleanNativeParticipantsEventListener(),
+            dead.cleanNativeSelfParticipantEventListener(),
+          ]).timeout(const Duration(seconds:2));
+        }catch(_){}
+      } else {
+        joinGate.reset();
+      }
       final r=await ApiClient.instance.postJson('/api/call/join',{'meetingId':meetingId}) as Map;
+      if(ended || !mounted) return;
       if(mounted) setState(()=>status='Connecting...');
       // Timer + in-call controls start in onJoined, once media is
       // really joined, not on the join request alone.
@@ -1186,6 +1378,7 @@ class _CallBodyState extends State<_CallBody> {
   }
   Future<void> end(bool decline) async {
     ended=true; stopRinging(); stopRingback(); connectTimer?.cancel();
+    _flushCallLogs();
     statusPoll?.cancel(); elapsedTimer?.cancel();
     _cancelJoinTimers();
     // dispose() leaves, cleans native listeners and releases.
@@ -1244,6 +1437,16 @@ class _CallBodyState extends State<_CallBody> {
       }catch(_){}
       if(!mounted) return;
     }
+    if(target && !toggleVideoAllowed(nativeCameraGranted)){
+      // Denied means denied: do not flip into a video state
+      // that publishes nothing.
+      wantVideo=false;
+      if(mounted) setState((){ videoOn=false; videoMode=false; });
+      warn('Camera permission is off, so they cannot see you. '
+        'Allow the camera for MiddleSchools in your phone '
+        'settings.');
+      return;
+    }
     final api=self.localUserApis;
     if(mounted) setState((){ videoOn=target; videoMode=target; });
     (target ? api.enableVideo() : api.disableVideo())
@@ -1290,21 +1493,28 @@ class _CallBodyState extends State<_CallBody> {
       // 0.1.6, so a timeout proves nothing: verify the selected
       // device before marking routing applied, else a later
       // retry (remote join, device change) must re-route.
+      // A timeout must NOT read as completion: the old
+      // .timeout(onTimeout:()=>null).then(completed=true) chain
+      // resolved normally on timeout, so verification was dead
+      // code and speakerApplied latched falsely.
       var completed=false;
-      await m.localUser.setAudioDevice(target)
-        .timeout(const Duration(seconds:1),
-          onTimeout:()=>null)
-        .then((_)=>completed=true)
-        .catchError((_)=>completed=false);
-      var verified=completed;
-      if(!verified){
+      try{
+        await m.localUser.setAudioDevice(target)
+          .timeout(const Duration(seconds:1));
+        completed=true;
+      }catch(_){ completed=false; }
+      String? selectedType;
+      if(!completed){
         try{
           final selected=await m.localUser.getSelectedAudioDevice()
             .timeout(const Duration(seconds:1),
               onTimeout:()=>null);
-          verified=selected?.type==want;
+          selectedType=selected?.type.name;
         }catch(_){}
       }
+      final verified=speakerRouteVerified(
+        setCompleted:completed,selectedType:selectedType,
+        wantType:want.name);
       speakerApplied=verified;
       logCall('speaker','want=$want verified=$verified');
       if(mounted) setState(()=>speaker=toSpeaker);
@@ -1581,7 +1791,7 @@ class _CallBodyState extends State<_CallBody> {
           blurRadius:18,offset:Offset(0,8))]),
       child:ClipRRect(borderRadius:BorderRadius.circular(16),
         child:(videoOn && meeting!=null)
-          ? VideoView(key:ValueKey('self-video-$joined'),
+          ? VideoView(key:ValueKey('self-video-$joined-$selfVideoConfirmed'),
               isSelfParticipant:true)
           : Center(child:MsAvatar(name:ApiClient.instance.myName,
               imageUrl:ApiClient.instance
@@ -1683,7 +1893,7 @@ class _CallBodyState extends State<_CallBody> {
           .userMedia(ApiClient.instance.user,'avatar'),
         tileMuted:muted,speaking:false,reaction:reactions['me'],
         video:(videoOn && meeting!=null)
-          ? VideoView(key:ValueKey('self-video-$joined'),
+          ? VideoView(key:ValueKey('self-video-$joined-$selfVideoConfirmed'),
               isSelfParticipant:true) : null,
         you:true),
     ];
@@ -1849,12 +2059,8 @@ class _AddParticipantSheetState extends State<_AddParticipantSheet> {
     ApiClient.instance.getJson('/api/friends');
   final Set<String> _invited={};
   final Set<String> _inviting={};
-  bool _premium(Map f){
-    final until=f['verifiedUntil'];
-    final ms=until is num ? until.toInt()
-      : int.tryParse('${until ?? ''}') ?? 0;
-    return ms>DateTime.now().millisecondsSinceEpoch;
-  }
+  bool _premium(Map f)=>msIsPremiumUser(
+    Map<String,dynamic>.from(f));
   Future<void> _invite(Map f) async {
     final id='${f['id']}';
     setState(()=>_inviting.add(id));
