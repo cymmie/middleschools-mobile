@@ -15,8 +15,8 @@ void main() {
     // Confirmed-by-listener state, never stale snapshot flags.
     expect(call, contains('if(wantAudio && !selfAudioConfirmed)'));
     expect(call, contains('if(wantVideo && !selfVideoConfirmed)'));
-    expect(call, contains('enableAudio:wantAudio'));
-    expect(call, contains('enableVideo:wantVideo'));
+    expect(call, contains('enableAudio:prepared ? false : wantAudio'));
+    expect(call, contains('enableVideo:prepared ? false : wantVideo'));
   });
   test('native listener clean between calls, never release', () {
     expect(call, contains('m.cleanNativeMeetingRoomEventListener()'));

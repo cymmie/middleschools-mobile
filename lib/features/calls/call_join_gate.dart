@@ -22,6 +22,17 @@
 /// This gate restores the contract with bounded escapes only:
 /// - Never join before initCompleted, except ONE long-stop join
 ///   after [longStopDelay] if initCompleted never arrives.
+/// - While an incoming call is still ringing the join is HELD
+///   (v0.3.48 pre-connect): token, permission check and SDK init
+///   run during the ring with media off and no room join, so
+///   Accept only has to joinRoom and publish. That is the
+///   WhatsApp shape: transport setup overlaps ringing instead
+///   of starting serially after answer, which stacked token
+///   fetch + permissions + teardown wait + init wait (10s
+///   long-stop when the event was lost) + join stall (12s) +
+///   publish-confirm force (6s) + caller poll (2s) into over
+///   30s of Connecting after pick-up (Zenas phone proof,
+///   v0.3.48, both cameras fine and no lag once flowing).
 /// - Retry only on an explicit join failure, at most
 ///   [maxAttempts] attempts in total, with backoff between them
 ///   (see [retryDelay]).
@@ -42,11 +53,11 @@ class CallJoinGate {
 
   /// How long to wait for initCompleted before the single
   /// long-stop join.
-  static const Duration longStopDelay = Duration(seconds: 10);
+  static const Duration longStopDelay = Duration(seconds: 5);
 
   /// How long a join may produce neither success nor failure
   /// before its one stall retry.
-  static const Duration stallDelay = Duration(seconds: 12);
+  static const Duration stallDelay = Duration(seconds: 5);
 
   bool initCallbackFired = false;
   bool initCompleted = false;
@@ -54,6 +65,11 @@ class CallJoinGate {
   bool joined = false;
   int attempts = 0;
   bool _longStopUsed = false;
+  bool _joinHeld = false;
+  bool _heldLongStopExpired = false;
+
+  /// True while ringing pre-connect holds the join back.
+  bool get joinHeld => _joinHeld;
   bool _stallRetryUsed = false;
   bool _retryArmed = false;
 
@@ -78,9 +94,38 @@ class CallJoinGate {
   /// `onMeetingInitCompleted` fired. Returns true when the caller
   /// should call `joinRoom()` now. This is the normal, only
   /// pre-long-stop join trigger.
+  /// Hold the join while the incoming call rings. Init still
+  /// runs and completes; only joinRoom waits for Accept.
+  void holdJoin() {
+    _joinHeld = true;
+  }
+
+  /// Accept tapped: release the hold. Returns true when the
+  /// caller should joinRoom now: either init already completed
+  /// during the ring, or the long-stop window already expired
+  /// during the ring (init had the whole ring duration, so a
+  /// lost init-completed event must not add another dead wait
+  /// after answer). False means init is still legitimately in
+  /// flight and its completion (or the long-stop) will join.
+  bool releaseJoinHold() {
+    if (!_joinHeld) return false;
+    _joinHeld = false;
+    if (joined || joinInFlight) return false;
+    if (initCompleted) {
+      if (_longStopUsed) attempts = 0;
+      return _tryStartJoin();
+    }
+    if (_heldLongStopExpired) {
+      _longStopUsed = true;
+      return _tryStartJoin();
+    }
+    return false;
+  }
+
   bool onInitCompleted() {
     final firstSignal = !initCompleted;
     initCompleted = true;
+    if (_joinHeld) return false;
     if (joined || joinInFlight) return false;
     _retryArmed = false;
     if (firstSignal && _longStopUsed) {
@@ -97,6 +142,12 @@ class CallJoinGate {
   /// there is no periodic rejoin spam. Retries after that attempt
   /// happen only through explicit failure or the stall rule.
   bool onLongStopTimeout() {
+    if (_joinHeld) {
+      // Never join a ringing call. Remember the window expired
+      // so Accept joins at once instead of waiting again.
+      _heldLongStopExpired = true;
+      return false;
+    }
     if (initCompleted || _longStopUsed) return false;
     _longStopUsed = true;
     return _tryStartJoin();

@@ -195,7 +195,7 @@ String callRemoteVideoKey(String id,bool enabled,int epoch)=>
 /// missed participant event never leaves Connecting forever.
 bool callTimerReady({required bool joined,required bool peerPresent,
     required int joinedForMs})=>
-  joined && (peerPresent || joinedForMs>12000);
+  joined && (peerPresent || joinedForMs>3000);
 
 class CallScreen extends StatefulWidget {
   final String peerName; final String? peerId; final String? groupId;
@@ -307,6 +307,11 @@ class _CallBodyState extends State<_CallBody> {
   final CallJoinGate joinGate=CallJoinGate();
   Timer? joinLongStopTimer; Timer? joinRetryTimer;
   Timer? joinStallTimer; DateTime? _initStartedAt;
+  // Ringing pre-connect (v0.3.48): token + permission check +
+  // SDK init run while ringing, media off, join held. Accept
+  // then only joins and publishes.
+  Future<bool>? _prepareFuture; bool _prepared=false;
+  DateTime? _acceptAt; int _statusTicks=0;
   RtkRemoteParticipant? remoteVideo;
   List<RtkRemoteParticipant> remotes=[];
   String? activeSpeakerId;
@@ -321,6 +326,9 @@ class _CallBodyState extends State<_CallBody> {
     },
     onInitFailed:(e){
       logCall('failed','init ${e.message}');
+      // Ringing pre-connect failure must not error over the
+      // incoming screen: Accept falls back to the serial path.
+      if(joinGate.joinHeld){ _prepared=false; return; }
       fail('Call could not connect: ${e.message}');
     },
     onJoinFailed:handleJoinFailed,
@@ -468,9 +476,11 @@ class _CallBodyState extends State<_CallBody> {
   /// never leaves the caller ringing forever.
   void maybePostJoined({bool force=false}){
     if(joinedPosted || meetingId==null || !joined) return;
+    // Audio confirm is the joined signal; waiting for video
+    // confirm too kept the caller on Connecting after both
+    // could already hear each other. Force fallback is short.
     final audioReady=!wantAudio || selfAudioConfirmed;
-    final videoReady=!wantVideo || selfVideoConfirmed;
-    if(!force && !(audioReady && videoReady)) return;
+    if(!force && !audioReady) return;
     joinedPosted=true;
     logCall('media-ready','force=$force audio=$selfAudioConfirmed '
       'video=$selfVideoConfirmed');
@@ -537,6 +547,9 @@ class _CallBodyState extends State<_CallBody> {
       ringTimer=Timer(Duration(milliseconds:remaining.clamp(0,45000).toInt()),
         ringTimeout);
       pollIncomingStatus();
+      // Pre-connect while ringing (media off, join held): the
+      // serial after-answer stack was the 30s Connecting.
+      _prepareFuture=prepareIncoming();
       if(widget.autoAccept){
         WidgetsBinding.instance.addPostFrameCallback((_)=>accept());
       }
@@ -686,12 +699,54 @@ class _CallBodyState extends State<_CallBody> {
       selfListener.onNoCamera();
     }
   }
-  Future<void> joinWithToken(String token) async {
+  /// Check-only permission state for ringing pre-connect: never
+  /// prompt over the incoming screen. Accept requests for real
+  /// only when this said missing.
+  Future<void> checkCallPermissions() async {
+    try{
+      final r=await _native.invokeMethod<Map>('checkCallPermissions');
+      if(r!=null){
+        if(r['mic'] is bool) nativeMicGranted=r['mic'] as bool;
+        if(r['camera'] is bool) {
+          nativeCameraGranted=r['camera'] as bool;
+        }
+      }
+    }catch(_){}
+  }
+  /// Ringing pre-connect: fetch the participant token from the
+  /// prepare endpoint (marks nothing answered), check
+  /// permissions without prompting, wait out any previous
+  /// teardown, and init the SDK with media OFF and the join
+  /// held. Nothing publishes and the caller sees no participant
+  /// until Accept joins the room. Any failure returns false and
+  /// Accept falls back to the old serial path unchanged.
+  Future<bool> prepareIncoming() async {
+    if(meetingId==null || meetingId!.isEmpty) return false;
+    try{
+      logCall('prepare-started','ringing pre-connect');
+      final r=await ApiClient.instance.postJson('/api/call/prepare',
+        {'meetingId':meetingId}) as Map;
+      final token='${r['token']}';
+      if(token.isEmpty || token=='null') return false;
+      if(ended || acceptStarted || !mounted) return false;
+      await checkCallPermissions();
+      joinGate.holdJoin();
+      await joinWithToken(token,prepared:true);
+      _prepared=meeting!=null;
+      logCall('prepared','meeting=${meeting!=null} '
+        'initCompleted=${joinGate.initCompleted}');
+      return _prepared;
+    }catch(e){
+      logCall('prepare-failed','$e');
+      return false;
+    }
+  }
+  Future<void> joinWithToken(String token,{bool prepared=false}) async {
     if(token.isEmpty || token=='null'){
       fail('Call could not connect. Please call again.');
       return;
     }
-    await requestCallPermissions();
+    if(!prepared) await requestCallPermissions();
     // Never init while the previous call's teardown (leave,
     // cleanAllNativeListeners, release) is still in flight on
     // the native singleton (bounded wait: 3s leave + 2s release).
@@ -766,11 +821,15 @@ class _CallBodyState extends State<_CallBody> {
     // not a client change. Until then Data Saver governs
     // media, and call controls stay exactly as approved.
     _initStartedAt=DateTime.now();
-    logCall('init-started','videoOn=$videoOn muted=$muted');
+    logCall('init-started','videoOn=$videoOn muted=$muted '
+      'prepared=$prepared');
     m.init(
       RtkMeetingInfo(authToken:token,baseDomain:'realtime.cloudflare.com',
-        enableAudio:wantAudio,
-        enableVideo:wantVideo,
+        // Prepared ringing init publishes NOTHING before Accept,
+        // whatever the start-muted/camera preferences are; the
+        // join-time publish enforces the student's choice.
+        enableAudio:prepared ? false : wantAudio,
+        enableVideo:prepared ? false : wantVideo,
         displayName:ApiClient.instance.myName),
       // NOT a join trigger: 0.1.6 drops these callbacks entirely,
       // and joining from onSuccess would join before native init
@@ -779,11 +838,12 @@ class _CallBodyState extends State<_CallBody> {
       onSuccess:()=>joinGate.onInitCallback(),
       onError:(e){
         logCall('failed','init ${e?.message ?? 'unknown error'}');
+        if(prepared && !acceptStarted){ _prepared=false; return; }
         fail('Call could not connect: '
           '${e?.message ?? 'unknown error'}');
       });
     // One long-stop only: if init-completed has not arrived in
-    // 10s, attempt a single join. No periodic timer, no rejoin
+    // 5s, attempt a single join (held while ringing). No periodic
     // spam before init completes (that wedged the singleton).
     joinLongStopTimer?.cancel();
     joinLongStopTimer=Timer(CallJoinGate.longStopDelay,(){
@@ -922,7 +982,10 @@ class _CallBodyState extends State<_CallBody> {
     // SDK reports join via callback and room listener: run once.
     if(!joinGate.onJoined()) return;
     mediaFailed=false; connectTimer?.cancel();
-    logCall('joined','attempt ${joinGate.attempts}');
+    final acceptMs=_acceptAt==null ? -1
+      : DateTime.now().difference(_acceptAt!).inMilliseconds;
+    logCall('joined','attempt ${joinGate.attempts} '
+      'acceptToJoinedMs=$acceptMs');
     setState(()=>joined=true);
     if(!widget.incoming && answeredAt==null && mounted &&
         serverStatus!='declined' && serverStatus!='no_answer') {
@@ -943,7 +1006,7 @@ class _CallBodyState extends State<_CallBody> {
       // of counting about 30s of silence from local join alone.
       if(mounted) setState(()=>status='Connecting...');
       maybeStartTimer();
-      _mediaTimers.add(Timer(const Duration(seconds:13),
+      _mediaTimers.add(Timer(const Duration(milliseconds:3500),
         maybeStartTimer));
       // Tell the server once media really publishes
       // (maybePostJoined, from the self listener): the caller
@@ -951,7 +1014,7 @@ class _CallBodyState extends State<_CallBody> {
       // room join alone. Bounded fallback so a lost self event
       // never rings forever.
       maybePostJoined();
-      _mediaTimers.add(Timer(const Duration(seconds:6),
+      _mediaTimers.add(Timer(const Duration(milliseconds:2500),
         ()=>maybePostJoined(force:true)));
     }
     logCall('publish','wantAudio=$wantAudio wantVideo=$wantVideo');
@@ -1006,7 +1069,13 @@ class _CallBodyState extends State<_CallBody> {
   }
   void pollStatus(){
     statusPoll?.cancel();
-    statusPoll=Timer.periodic(const Duration(seconds:2),(_) async {
+    // 1s while ringing/connecting so the caller leaves
+    // Connecting within about a second of the receiver joining,
+    // then every other tick (2s) once the timer runs: quota.
+    _statusTicks=0;
+    statusPoll=Timer.periodic(const Duration(seconds:1),(_) async {
+      _statusTicks++;
+      if(answeredAt!=null && _statusTicks.isOdd) return;
       if(WidgetsBinding.instance.lifecycleState!=
           AppLifecycleState.resumed) return;
       if(meetingId==null||ended) return;
@@ -1062,7 +1131,7 @@ class _CallBodyState extends State<_CallBody> {
   }
   Future<void> accept() async {
     if(acceptStarted || ended) return;
-    acceptStarted=true;
+    acceptStarted=true; _acceptAt=DateTime.now();
     stopRinging();
     statusPoll?.cancel();
     // Incoming preferences shape the join, they never answered by
@@ -1075,10 +1144,37 @@ class _CallBodyState extends State<_CallBody> {
     // after the join round trip.
     if(mounted) setState(()=>status='Connecting...');
     try{
-      final r=await ApiClient.instance.postJson('/api/call/join',{'meetingId':meetingId}) as Map;
-      if(mounted) setState(()=>status='Connecting...');
       armConnectTimeout();
       pollStatus();
+      // Prepared while ringing: join the room NOW and mark
+      // answered in parallel. The old serial order (join POST,
+      // permissions, teardown wait, init wait, join, publish
+      // confirm, caller poll) was the 30s Connecting.
+      final prepared=_prepared ||
+        (_prepareFuture!=null && await _prepareFuture!);
+      if(prepared && meeting!=null && !ended){
+        logCall('accept-join','prepared initCompleted='
+          '${joinGate.initCompleted}');
+        ApiClient.instance.postJson('/api/call/join',
+          {'meetingId':meetingId}).catchError((Object e){
+            logCall('accept-mark-answered','error=$e'); return null;});
+        if(nativeMicGranted!=true ||
+            (wantVideo && nativeCameraGranted!=true)) {
+          // Prompt only when the ringing check said missing;
+          // join still proceeds in parallel below.
+          requestCallPermissions();
+        }
+        if(joinGate.releaseJoinHold()) {
+          joinRoom(via:'accept-prepared');
+        } else if(!joinGate.initCompleted) {
+          // Init still in flight: its completion joins, and the
+          // long-stop timer armed at init bounds the wait.
+          logCall('accept-join','waiting init-completed');
+        }
+        return;
+      }
+      final r=await ApiClient.instance.postJson('/api/call/join',{'meetingId':meetingId}) as Map;
+      if(mounted) setState(()=>status='Connecting...');
       // Timer + in-call controls start in onJoined, once media is
       // really joined, not on the join request alone.
       await joinWithToken('${r['token']}');

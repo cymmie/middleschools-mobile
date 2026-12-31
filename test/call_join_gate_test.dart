@@ -35,7 +35,7 @@ void main() {
     expect(gate.onJoinStalled(), isFalse);
     expect(gate.attempts, 0);
     // The single long-stop join after the wait.
-    expect(CallJoinGate.longStopDelay, const Duration(seconds: 10));
+    expect(CallJoinGate.longStopDelay, const Duration(seconds: 5));
     expect(gate.onLongStopTimeout(), isTrue);
     expect(gate.attempts, 1);
     // Never a second long-stop, however often the timer asks.
@@ -68,7 +68,7 @@ void main() {
 
   test('stalled join waits, then exactly one stall retry', () {
     final gate = CallJoinGate();
-    expect(CallJoinGate.stallDelay, const Duration(seconds: 12));
+    expect(CallJoinGate.stallDelay, const Duration(seconds: 5));
     expect(gate.onInitCompleted(), isTrue);
     // First stall: one retry, immediately.
     expect(gate.onJoinStalled(), isTrue);

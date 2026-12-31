@@ -68,6 +68,21 @@ class MainActivity : FlutterActivity() {
                     "startRingback" -> { startRingback(); result.success(true) }
                     "stopRingback" -> { stopRingback(); result.success(true) }
                     "clearCallUi" -> { clearCallUi(); result.success(true) }
+                    "checkCallPermissions" -> {
+                        // Check only, never prompt: ringing
+                        // pre-connect must not cover the
+                        // incoming screen with a dialog.
+                        result.success(
+                            mapOf(
+                                "mic" to (checkSelfPermission(
+                                    Manifest.permission.RECORD_AUDIO) ==
+                                    PackageManager.PERMISSION_GRANTED),
+                                "camera" to (checkSelfPermission(
+                                    Manifest.permission.CAMERA) ==
+                                    PackageManager.PERMISSION_GRANTED)
+                            )
+                        )
+                    }
                     "requestCallPermissions" -> {
                         permissionVideo = call.argument<Boolean>("video") == true
                         requestCallPermissions(result)
