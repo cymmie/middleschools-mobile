@@ -7,16 +7,17 @@ String read(String p) => File(p).readAsStringSync();
 
 void main() {
   final call = read('lib/features/calls/call_screen.dart');
+  final adapter = read('lib/features/calls/call_adapter.dart');
   final push = read('lib/host/push_calls.dart');
   final mainKt = read(
       'android/app/src/main/kotlin/com/middleschools/app/MainActivity.kt');
 
   test('second call: native listeners cleaned, release never', () {
-    expect(call, contains('cleanNativeMeetingRoomEventListener'));
-    expect(call, contains('cleanNativeParticipantsEventListener'));
-    expect(call, contains('cleanNativeSelfParticipantEventListener'));
+    expect(adapter, contains('cleanNativeMeetingRoomEventListener'));
+    expect(adapter, contains('cleanNativeParticipantsEventListener'));
+    expect(adapter, contains('cleanNativeSelfParticipantEventListener'));
     expect(call, isNot(contains('.release()')));
-    expect(call, contains('_teardown=done.future'));
+    expect(call, contains('_teardown=chainTeardown(prev,()=>done.future)'));
   });
 
   test('publish confirmed by listener, errors captured', () {
@@ -82,10 +83,10 @@ void main() {
     expect(call, contains('meeting=\$suffix'));
   });
 
-  test('version v0.3.51+54 and workflow includes this test', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.51+54'));
+  test('version v0.3.52+55 and workflow includes this test', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.52+55'));
     final wf = read('.github/workflows/build.yml');
-    expect(wf, contains('v0.3.51'));
+    expect(wf, contains('v0.3.52'));
     expect(wf, contains('test/call_deep_audit_test.dart'));
     expect(wf, contains('--no-tree-shake-icons'));
   });

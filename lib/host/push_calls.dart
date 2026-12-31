@@ -100,11 +100,52 @@ Map<String, dynamic> _callData(Map<dynamic, dynamic> d) => {
             DateTime.now().millisecondsSinceEpoch,
     };
 
+/// Persisted cancelled meetings (audit 17): a delayed ring
+/// push arriving after its cancel must never resurrect.
+Future<void> rememberCancelledMeeting(String meetingId) async {
+  if (meetingId.isEmpty) return;
+  cancelledMeetings.remember(
+      meetingId, DateTime.now().millisecondsSinceEpoch);
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final kept = <String>[];
+    for (final e in prefs.getStringList('ms_cancelled_calls') ?? []) {
+      final at = int.tryParse(e.split('|').last) ?? 0;
+      if (now - at <= CancelledMeetings.ttlMs) kept.add(e);
+    }
+    kept.removeWhere((e) => e.startsWith('$meetingId|'));
+    kept.add('$meetingId|$now');
+    await prefs.setStringList('ms_cancelled_calls',
+        kept.length > 20 ? kept.sublist(kept.length - 20) : kept);
+  } catch (_) {}
+}
+
+Future<bool> meetingWasCancelled(String meetingId) async {
+  if (meetingId.isEmpty) return false;
+  final now = DateTime.now().millisecondsSinceEpoch;
+  if (cancelledMeetings.isCancelled(meetingId, now)) return true;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    for (final e in prefs.getStringList('ms_cancelled_calls') ?? []) {
+      final parts = e.split('|');
+      if (parts.first == meetingId &&
+          now - (int.tryParse(parts.last) ?? 0) <=
+              CancelledMeetings.ttlMs) {
+        cancelledMeetings.remember(meetingId, now);
+        return true;
+      }
+    }
+  } catch (_) {}
+  return false;
+}
+
 Future<void> _showCallNotification(
     FlutterLocalNotificationsPlugin local, Map<String, dynamic> call) async {
   final remaining = (call['ringUntil'] as int) -
       DateTime.now().millisecondsSinceEpoch;
   if (remaining <= 0) return;
+  if (await meetingWasCancelled('${call['meetingId'] ?? ''}')) return;
   // Respect the student's call-notification switch (read straight
   // from prefs so it also holds in the background isolate).
   try {
@@ -202,9 +243,7 @@ Future<void> _onBackgroundMessage(RemoteMessage message) async {
     final local = FlutterLocalNotificationsPlugin();
     await _initLocal(local, background: true);
     if (isCallCancelKind('${d['kind']}')) {
-      // Caller hung up / declined elsewhere / expired while
-      // killed: stop the insistent ring now, never show it as
-      // a message notification.
+      await rememberCancelledMeeting('${d['meetingId'] ?? ''}');
       await local.cancel(_callNotificationId);
     } else if ('${d['kind']}' == 'call') {
       await _showCallNotification(local, _callData(d));
@@ -433,7 +472,8 @@ class PushCalls {
             if (_pendingCall?['meetingId'] == mid) {
               _pendingCall = null;
             }
-            callCancelledMeetingId.value = mid;
+            rememberCancelledMeeting(mid);
+            emitCallCancelled(mid);
           }
         } else if ('${d['kind']}' == 'call') {
           // App open: the call screen rings natively. Posting
@@ -505,9 +545,8 @@ class PushCalls {
     if (response.actionId == 'decline') {
       _local.cancel(_callNotificationId);
       if (_ringingId == meetingId) _ringingId = null;
-      // Close the open ringing screen at once, not at its
-      // next status poll.
-      callCancelledMeetingId.value = meetingId;
+      rememberCancelledMeeting(meetingId);
+      emitCallCancelled(meetingId);
       _declineOnServer(meetingId);
       return;
     }
@@ -516,10 +555,12 @@ class PushCalls {
         autoAccept: response.actionId == 'accept');
   }
 
-  static void _openCall(Map<String, dynamic> call,
-      {bool autoAccept = false}) {
+  static Future<void> _openCall(Map<String, dynamic> call,
+      {bool autoAccept = false}) async {
     final meetingId = '${call['meetingId'] ?? ''}';
     if (meetingId.isEmpty || meetingId == _ringingId) return;
+    if (await meetingWasCancelled(meetingId)) return;
+    if (meetingId == _ringingId) return;
     final context = _context;
     if (context == null || !context.mounted) {
       _pendingCall = call;
@@ -549,10 +590,17 @@ class PushCalls {
           incoming: true,
           autoAccept: autoAccept,
           createdAtMs: createdAt,
+          // Ringing id clears only when the call body truly
+          // disposes (audit 5): minimising pops this route
+          // while the call lives in the overlay pill, and
+          // clearing there let polls re-open the same call.
+          onCallEnded: () {
+            if (_ringingId == meetingId) _ringingId = null;
+            _local.cancel(_callNotificationId);
+          },
         ),
       ),
     ).whenComplete(() {
-      if (_ringingId == meetingId) _ringingId = null;
       _local.cancel(_callNotificationId);
     });
   }

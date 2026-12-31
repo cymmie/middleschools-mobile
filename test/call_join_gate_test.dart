@@ -130,14 +130,18 @@ void main() {
     // Teardown: leaveRoom, then awaited native-listener clean
     // (required in 0.1.6 or repeat calls get no events), and
     // release() never (disposes the once-created native client).
-    expect(src.contains('m.cleanNativeMeetingRoomEventListener()'),
+    final adapter = File('lib/features/calls/call_adapter.dart')
+        .readAsStringSync();
+    expect(adapter.contains('cleanNativeMeetingRoomEventListener'),
         isTrue);
-    expect(src.contains('m.cleanNativeParticipantsEventListener()'),
+    expect(adapter.contains('cleanNativeParticipantsEventListener'),
         isTrue);
-    expect(src.contains('m.cleanNativeSelfParticipantEventListener()'),
+    expect(adapter.contains('cleanNativeSelfParticipantEventListener'),
+        isTrue);
+    expect(src.contains('CallSdkAdapter.cleanNativeListeners(m)'),
         isTrue);
     expect(src.contains('m.release()'), isFalse);
-    expect(src.contains('_teardown=done.future'), isTrue);
+    expect(src.contains('_teardown=chainTeardown'), isTrue);
     expect(src.contains('await _teardown?.timeout'), isTrue);
     // Stage logging with elapsed, existing endpoint.
     for (final stage in [
@@ -155,7 +159,7 @@ void main() {
     // rebound on join; video layout before remote joins.
     expect(src.contains('videoOn && meeting!=null'), isTrue);
     expect(src.contains(
-        "ValueKey('self-video-\$joined-\$selfVideoConfirmed')"),
+        "ValueKey(selfVideoKey(sessionNo,_selfVideoEpoch))"),
         isTrue);
     expect(src.contains('publishMedia(warnErrors:true)'), isTrue);
   });

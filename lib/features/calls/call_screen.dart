@@ -7,6 +7,7 @@ import 'package:record/record.dart';
 import '../../host/api_client.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
+import 'call_adapter.dart';
 import 'call_join_gate.dart';
 import 'call_logic.dart';
 export 'call_logic.dart';
@@ -55,13 +56,14 @@ export 'call_logic.dart';
 /// (max 3 attempts, backoff), and one retry after a 12s stall.
 /// The old 2s periodic rejoin (up to 12, starting before init
 /// completed) wedged the native singleton: ring, Connecting, no
-/// audio/video either way. Teardown leaves, then cleans the
-/// native room/participants/self listeners inside the serialized
-/// _teardown future, so the next call's init waits for all of it
-/// and re-registers fresh native listeners. In 0.1.6 every
-/// exiting native event disposeListeners() while the Dart
-/// attached-flags stay true, so without the clean a repeat call
-/// gets no init-completed, self or participant events at all.
+/// audio/video either way. Teardown leaves, then fully cleans
+/// ALL eleven native listener channels SDK init registers
+/// inside the serialized _teardown future, so the next call's
+/// init waits for all of it and re-registers fresh native
+/// listeners. In 0.1.6 every exiting native event
+/// disposeListeners() while the Dart attached-flags stay true,
+/// so without the full clean a repeat call gets no
+/// init-completed, self or participant events at all.
 /// release() is never called: it disposes the once-created
 /// native client and can make re-init impossible.
 /// Audio starts enabled unless start-muted was chosen, video only
@@ -215,10 +217,13 @@ class CallScreen extends StatefulWidget {
   /// expand so the same State (meeting, timers, signalling) moves
   /// between the route and the overlay instead of being disposed.
   final GlobalKey? restoreKey;
+  /// Fired once when the call body truly disposes (never on
+  /// minimise): PushCalls clears its ringing id there (audit 5).
+  final VoidCallback? onCallEnded;
   const CallScreen({super.key,required this.peerName,this.peerId,this.groupId,
     this.kind='voice',this.meetingId,this.incoming=false,
     this.peerAvatar,this.autoAccept=false,this.createdAtMs,
-    this.restoreKey});
+    this.restoreKey,this.onCallEnded});
   @override State<CallScreen> createState()=>_CallScreenState();
 }
 class _CallScreenState extends State<CallScreen> {
@@ -232,7 +237,7 @@ class _CallScreenState extends State<CallScreen> {
     meetingId:widget.meetingId,incoming:widget.incoming,
     peerAvatar:widget.peerAvatar,autoAccept:widget.autoAccept,
     createdAtMs:widget.createdAtMs,minimised:minimised,
-    onMinimise:_minimise);
+    onMinimise:_minimise,onCallEnded:widget.onCallEnded);
   /// Minimise without ending: move the live call body into a root
   /// overlay pill in the same frame the route empties, then pop the
   /// empty route. The GlobalKey carries the State across, so the
@@ -261,11 +266,13 @@ class _CallBody extends StatefulWidget {
   final String? peerAvatar; final bool autoAccept;
   final int? createdAtMs; final bool minimised;
   final VoidCallback onMinimise;
+  final VoidCallback? onCallEnded;
   const _CallBody({required super.key,required this.bodyKey,
     required this.peerName,this.peerId,this.groupId,
     required this.kind,this.meetingId,required this.incoming,
     this.peerAvatar,required this.autoAccept,this.createdAtMs,
-    required this.minimised,required this.onMinimise});
+    required this.minimised,required this.onMinimise,
+    this.onCallEnded});
   @override State<_CallBody> createState()=>_CallBodyState();
 }
 class _CallBodyState extends State<_CallBody> {
@@ -310,6 +317,10 @@ class _CallBodyState extends State<_CallBody> {
   final CallLogBatcher _logBatcher=CallLogBatcher();
   Timer? _logFlushTimer; Timer? _terminalCloseTimer;
   bool _disposed=false;
+  bool reconnecting=false; DateTime? _reconnectSince;
+  final SerialQueue _mediaQueue=SerialQueue();
+  bool _publishQueued=false;
+  int _selfVideoEpoch=0; bool _prevSelfVideo=false;
   final Map<String,String> _remoteLogState={};
   final Set<String> joinedIds={};
   final List<Timer> _mediaTimers=[];
@@ -329,11 +340,16 @@ class _CallBodyState extends State<_CallBody> {
   StreamSubscription<RtkParticipants>? participantsSub;
   late final _RoomListener roomListener=_RoomListener(
     onInitCompleted:(){
+      // A listener cached by the SDK before init attached can
+      // outlive this screen (remove does not clear that cache):
+      // a disposed call must never join from a stale callback.
+      if(_disposed || ended) return;
       joinLongStopTimer?.cancel();
       logCall('init-completed','attempts ${joinGate.attempts}');
       if(joinGate.onInitCompleted()) joinRoom();
     },
     onInitFailed:(e){
+      if(_disposed) return;
       logCall('failed','init ${e.message}');
       // Ringing pre-connect failure must not error over the
       // incoming screen: Accept falls back to the serial path.
@@ -342,13 +358,24 @@ class _CallBodyState extends State<_CallBody> {
       fail('Call could not connect: ${e.message}');
     },
     onJoinFailed:handleJoinFailed,
-    onJoinCompleted:onJoined);
+    onJoinCompleted:onJoined,
+    onSocket:_onSocket,
+    onLeaveCompleted:(){
+      logCall('leave-completed','room left');
+    },
+    onEnded:(){
+      if(ended || !mounted) return;
+      logCall('failed','meeting ended by server');
+      _finishTerminal('no_answer');
+    });
   late final _SelfListener selfListener=_SelfListener(
     onAudio:(enabled){ logCall('self-audio','enabled=$enabled');
       selfAudioConfirmed=enabled;
       if(enabled) maybePostJoined();
       if(mounted) setState(()=>muted=!enabled); }, // display only, never intent
     onVideo:(enabled){ logCall('self-video','enabled=$enabled');
+      if(enabled && !_prevSelfVideo) _selfVideoEpoch++;
+      _prevSelfVideo=enabled;
       selfVideoConfirmed=enabled;
       if(enabled) maybePostJoined();
       if(mounted) setState(()=>videoOn=enabled); },
@@ -630,17 +657,45 @@ class _CallBodyState extends State<_CallBody> {
         WidgetsBinding.instance.addPostFrameCallback((_)=>accept());
       }
     }
-    else { status='Calling...'; startRingback(); start(); } }
+    else { status='Calling...'; start(); } }
   /// Notification Decline / call-cancel push for this meeting:
   /// close now, not at the next 2s status poll. The server is
   /// already terminal, so no decline POST from here.
   void _onCallCancelled(){
     final id=callCancelledMeetingId.value;
-    if(id==null || id!=meetingId || ended || acceptStarted) return;
+    if(id==null || id!=meetingId || ended || answeredAt!=null) return;
     ended=true; stopRinging(); stopRingback();
     connectTimer?.cancel(); statusPoll?.cancel();
     elapsedTimer?.cancel(); _cancelJoinTimers();
     if(mounted) _closeSelf();
+  }
+  /// Disconnect/reconnect (audit 2): a data drop shows
+  /// Reconnecting and pauses the timer instead of counting
+  /// over dead silence; recovery republishes and resumes;
+  /// failure ends plainly.
+  void _onSocket(SocketConnectionState s){
+    if(ended || !mounted) return;
+    final action=reconnectAction(s.socketState.name,
+        s.isReconnectionFailure);
+    logCall('socket','state=${s.socketState.name} '
+      'attempt=${s.reconnectionAttempt} action=$action');
+    if(action=='reconnecting' && joined){
+      reconnecting=true; _reconnectSince??=DateTime.now();
+      if(mounted) setState(()=>status='Reconnecting...');
+    } else if(action=='reconnected' && reconnecting){
+      reconnecting=false;
+      final since=_reconnectSince; _reconnectSince=null;
+      if(since!=null && answeredAt!=null) {
+        answeredAt=answeredAt!.add(DateTime.now().difference(since));
+      }
+      if(mounted) setState(()=>status=
+          outgoingCallStatus('answered',widget.kind));
+      publishMedia(); applySpeaker(speaker,quiet:true);
+    } else if(action=='failed' && joined){
+      reconnecting=false;
+      fail('Call disconnected. Check your connection and call again.');
+      _finishTerminal('no_answer');
+    }
   }
   void startRingback(){
     if(ringbackOn || widget.incoming) return;
@@ -690,7 +745,9 @@ class _CallBodyState extends State<_CallBody> {
     });
   }
   @override void dispose(){
-    _disposed=true;
+    _disposed=true; ended=true;
+    widget.onCallEnded?.call();
+    _native.invokeMethod('stopCallService').catchError((_)=>null);
     callCancelledMeetingId.removeListener(_onCallCancelled);
     _terminalCloseTimer?.cancel();
     for(final timers in _rebindTimers.values) {
@@ -712,48 +769,42 @@ class _CallBodyState extends State<_CallBody> {
     try{ m?.removeParticipantsEventListener(participantsListener);
     }catch(_){}
     // Full teardown, serialized INSIDE the _teardown future the
-    // next call waits on before init: leaveRoom, then clean the
-    // native room/participants/self listeners (the individual
+    // next call waits on before init: leaveRoom, then fully
+    // clean ALL eleven native listener channels (the individual
     // cleanNative* calls return futures, unlike the void
     // cleanAllNativeListeners wrapper). This clean is REQUIRED
     // between calls in 0.1.6: native exiting events already
     // disposeListeners(), and only the Dart-side clean resets
-    // the attached-flags so the next init re-registers native
+    // every attached-flag so the next init re-registers native
     // listeners. Without it a repeat call gets no
-    // init-completed/self/participant events (10s long-stop
-    // join, stale permission flags, blind remote video).
+    // init-completed/self/participant events (long-stop join,
+    // stale permission flags, blind remote video).
     // release() is NEVER called: it disposes the once-created
     // native client. Every step guarded and bounded.
     if(m!=null){
+      final prev=_teardown;
       final done=Completer<void>();
-      _teardown=done.future;
+      // Chain, never overwrite (audit 8): a rapid second close
+      // waits for the first teardown to finish cleaning.
+      _teardown=chainTeardown(prev,()=>done.future);
       var finished=false;
+      Timer? fallback;
       Future<void> finish() async {
         if(finished) return;
         finished=true;
-        // Dispose during m.init(): the SDK sets up its event
-        // channels serially and cleanNative* can throw
-        // LateInitializationError before they exist. Retry the
-        // clean while init settles instead of leaking dead
-        // listeners into the next call.
-        for(var attempt=0;attempt<5;attempt++){
-          try{
-            await Future.wait([
-              m.cleanNativeMeetingRoomEventListener(),
-              m.cleanNativeParticipantsEventListener(),
-              m.cleanNativeSelfParticipantEventListener(),
-            ]).timeout(const Duration(seconds:2));
-            break;
-          }catch(_){
-            if(attempt<4) {
-              await Future<void>.delayed(
-                const Duration(milliseconds:700));
-            }
-          }
+        fallback?.cancel();
+        final failed=
+            await CallSdkAdapter.cleanNativeListeners(m);
+        if(failed.isNotEmpty){
+          _postCallLogs(['teardown-clean-failed '
+            'channels=${failed.join(',')} session=$sessionNo']);
         }
         if(!done.isCompleted) done.complete();
       }
-      Timer(const Duration(seconds:3),finish);
+      // Leave must settle before the clean declares teardown
+      // done; the fallback only bounds a leave that never
+      // calls back, it never races a normal leave.
+      fallback=Timer(const Duration(seconds:5),finish);
       try{
         m.leaveRoom(onSuccess:finish,onError:(_)=>finish());
       }catch(_){
@@ -864,10 +915,15 @@ class _CallBodyState extends State<_CallBody> {
     }
     if(!prepared) await requestCallPermissions();
     // Never init while the previous call's teardown (leave,
-    // cleanAllNativeListeners, release) is still in flight on
-    // the native singleton (bounded wait: 3s leave + 2s release).
-    try{ await _teardown?.timeout(const Duration(seconds:6)); }
-    catch(_){}
+    // then full native-listener clean) is still in flight on
+    // the native singleton: init re-registers listeners only
+    // after every attached-flag was reset by that clean.
+    // Bounded wait covering leave fallback + clean deadline;
+    // ringing pre-connect absorbs it before Accept.
+    try{ await _teardown?.timeout(const Duration(seconds:12)); }
+    catch(_){
+      logCall('teardown-wait-timeout','init after 12s wait');
+    }
     if(ended || !mounted) return;
     final m=RealtimekitClient();
     meeting=m;
@@ -969,8 +1025,10 @@ class _CallBodyState extends State<_CallBody> {
     _initStartedAt=DateTime.now();
     logCall('init-started','videoOn=$videoOn muted=$muted '
       'prepared=$prepared');
+    _native.invokeMethod('startCallService',
+        {'video':widget.kind=='video'}).catchError((_)=>null);
     m.init(
-      RtkMeetingInfo(authToken:token,baseDomain:'realtime.cloudflare.com',
+      CallSdkAdapter.meetingInfo(token:token,
         // Prepared ringing init publishes NOTHING before Accept,
         // whatever the start-muted/camera preferences are; the
         // join-time publish enforces the student's choice.
@@ -1058,6 +1116,14 @@ class _CallBodyState extends State<_CallBody> {
   /// audio/video listener: muted/videoOn mirror that listener,
   /// so re-enabling there would fight the student's own mute.
   void publishMedia({bool warnErrors=false}){
+    if(_publishQueued) return;
+    _publishQueued=true;
+    _mediaQueue.run(() async {
+      _publishQueued=false;
+      _publishMediaNow(warnErrors:warnErrors);
+    }).catchError((_)=>null);
+  }
+  void _publishMediaNow({bool warnErrors=false}){
     final self=meeting?.localUser;
     if(self==null || !joined || ended) return;
     if(warnErrors){
@@ -1199,6 +1265,23 @@ class _CallBodyState extends State<_CallBody> {
   }
   Future<void> start() async {
     try{
+      // Permissions BEFORE ringing the other phone (audit 6):
+      // mic denied aborts, camera denied falls back to voice.
+      await requestCallPermissions();
+      if(ended || !mounted) return;
+      final gate=outgoingPermissionGate(mic:nativeMicGranted,
+          camera:nativeCameraGranted,video:widget.kind=='video');
+      if(gate=='abort'){
+        stopRingback();
+        if(mounted) setState(()=>status=
+          'Microphone permission is off. Allow it and call again.');
+        return;
+      }
+      if(gate=='voice'){
+        wantVideo=false; videoOn=false; videoMode=false;
+        warn('Camera permission is off, so this is a voice call.');
+      }
+      startRingback();
       final r=await ApiClient.instance.postJson('/api/call/start',
         {if(widget.peerId!=null)'peerId':widget.peerId,
          if(widget.groupId!=null)'groupId':widget.groupId,'kind':widget.kind}) as Map;
@@ -1241,16 +1324,26 @@ class _CallBodyState extends State<_CallBody> {
     statusPoll=Timer.periodic(const Duration(seconds:1),(_) async {
       _statusTicks++;
       if(answeredAt!=null && _statusTicks.isOdd) return;
+      // Background/locked: slower 5s poll, never blind to a
+      // remote hang-up (audit 9). Cancel push is the fast path.
       if(WidgetsBinding.instance.lifecycleState!=
-          AppLifecycleState.resumed) return;
+          AppLifecycleState.resumed && _statusTicks%5!=0) return;
       if(meetingId==null||ended) return;
       try{ final r=await ApiClient.instance.getJson('/api/call/status?meetingId=$meetingId') as Map;
         final s='${r['status']}'; serverStatus=s;
         // Peer hung up (or caller cancelled while connecting):
         // close instead of leaving a live timer over a dead call.
         // Our own end() sets ended first, so this is the peer.
-        if(isTerminalCallStatus(s) && !widget.incoming){
-          _finishTerminal(s);
+        if(pollShouldClose(status:s,endedAt:r['endedAt']!=null,
+            answered:answeredAt!=null)){
+          if(isTerminalCallStatus(s) && answeredAt==null){
+            _finishTerminal(s);
+          } else {
+            ended=true; stopRinging(); stopRingback();
+            connectTimer?.cancel();
+            statusPoll?.cancel(); elapsedTimer?.cancel();
+            if(mounted) _closeSelf();
+          }
           return;
         }
         if(r['endedAt']!=null && (answeredAt!=null || acceptStarted)){
@@ -1329,12 +1422,16 @@ class _CallBodyState extends State<_CallBody> {
           if(ended || !mounted) return;
           publishMedia();
         }
+        // Accept releases the prepared connection: it never
+        // starts token/init again when preparation succeeded.
         if(joinGate.releaseJoinHold()) {
           joinRoom(via:'accept-prepared');
         } else if(!joinGate.initCompleted) {
           // Init still in flight: its completion joins, and the
           // long-stop timer armed at init bounds the wait.
           logCall('accept-join','waiting init-completed');
+        } else {
+          logCall('accept-join','prepared already joining');
         }
         return;
       }
@@ -1352,15 +1449,22 @@ class _CallBodyState extends State<_CallBody> {
         _cancelJoinTimers();
         joinGate.reset();
         _prepared=false;
-        // Clean the dead meeting's native listeners (bounded)
-        // so the fresh init re-registers its own.
-        try{
-          await Future.wait([
-            dead!.cleanNativeMeetingRoomEventListener(),
-            dead.cleanNativeParticipantsEventListener(),
-            dead.cleanNativeSelfParticipantEventListener(),
-          ]).timeout(const Duration(seconds:2));
-        }catch(_){}
+        // Serialize dead-meeting cleanup into _teardown and
+        // WAIT for it (audit 7): a fresh init chained straight
+        // after cleanNative* raced the previous native init.
+        final cleanup=chainTeardown(_teardown,() async {
+          final failed=
+              await CallSdkAdapter.cleanNativeListeners(dead!);
+          if(failed.isNotEmpty){
+            logCall('teardown-clean-failed',
+                'channels=${failed.join(',')}');
+          }
+        });
+        _teardown=cleanup;
+        try{ await cleanup.timeout(const Duration(seconds:12)); }
+        catch(_){
+          logCall('teardown-wait-timeout','fallback after 12s');
+        }
       } else {
         joinGate.reset();
       }
@@ -1404,11 +1508,13 @@ class _CallBodyState extends State<_CallBody> {
     }
     final api=meeting!.localUser.localUserApis;
     final target=!muted; wantAudio=!target;
-    // Optimistic display; self listener confirms. Direct API
-    // future: onResult never fires on success or native error.
     if(mounted) setState(()=>muted=target);
-    (target ? api.disableAudio() : api.enableAudio())
-      .catchError((Object e){
+    // Serialized with publishMedia (audit 10); a stale toggle
+    // whose intent already flipped again is skipped.
+    _mediaQueue.run(() async {
+      if(wantAudio==target) return;
+      await (target ? api.disableAudio() : api.enableAudio());
+    }).catchError((Object e){
         logCall('toggle-mute','error=$e');
         wantAudio=target;
         if(mounted) setState(()=>muted=!target);
@@ -1449,8 +1555,10 @@ class _CallBodyState extends State<_CallBody> {
     }
     final api=self.localUserApis;
     if(mounted) setState((){ videoOn=target; videoMode=target; });
-    (target ? api.enableVideo() : api.disableVideo())
-      .catchError((Object e){
+    _mediaQueue.run(() async {
+      if(wantVideo!=target) return;
+      await (target ? api.enableVideo() : api.disableVideo());
+    }).catchError((Object e){
         logCall('toggle-video','error=$e');
         wantVideo=!target;
         if(mounted) {
@@ -1469,8 +1577,10 @@ class _CallBodyState extends State<_CallBody> {
       warn('Turn video on first, then flip the camera.');
       return;
     }
-    try{ meeting!.localUser.switchCamera(); }
-    catch(e){ warn('Camera could not flip: $e'); }
+    try{ CallSdkAdapter.switchCamera(meeting!);
+      logCall('flip-camera','requested'); }
+    catch(e){ logCall('flip-camera','error=$e');
+      warn('Camera could not flip. Try again.'); }
   }
   Future<void> applySpeaker(bool toSpeaker,{bool quiet=false}) async {
     final m=meeting; if(m==null) return;
@@ -1534,11 +1644,8 @@ class _CallBodyState extends State<_CallBody> {
     (r.customParticipantId!=null && r.customParticipantId!.isNotEmpty)
       ? r.customParticipantId! : r.userId;
   void showReaction(String senderId,String name,String reaction){
-    var key=senderId;
-    if(key.isEmpty || key==ApiClient.instance.myId) {
-      key=key==ApiClient.instance.myId ? 'me' : name;
-    }
-    if(key.isEmpty) return;
+    final key=reactionKey(senderId,ApiClient.instance.myId);
+    if(key==null) return;
     _reactionTimers[key]?.cancel();
     if(mounted) setState(()=>reactions[key]=reaction);
     _reactionTimers[key]=Timer(const Duration(seconds:4),(){
@@ -1683,7 +1790,7 @@ class _CallBodyState extends State<_CallBody> {
   CallLayout get _layout=>callLayout(incomingRinging:_ringing,
     group:_group,videoMode:videoMode,remoteVideo:remoteVideo!=null);
   String get _subtitle=>callHeaderSubtitle(
-    timerRunning:answeredAt!=null,status:status,elapsed:elapsed);
+    timerRunning:answeredAt!=null && !reconnecting,status:status,elapsed:elapsed);
   String? get _peerPicture{
     if(widget.peerAvatar!=null && widget.peerAvatar!.isNotEmpty) {
       return widget.peerAvatar;
@@ -1791,7 +1898,7 @@ class _CallBodyState extends State<_CallBody> {
           blurRadius:18,offset:Offset(0,8))]),
       child:ClipRRect(borderRadius:BorderRadius.circular(16),
         child:(videoOn && meeting!=null)
-          ? VideoView(key:ValueKey('self-video-$joined-$selfVideoConfirmed'),
+          ? VideoView(key:ValueKey(selfVideoKey(sessionNo,_selfVideoEpoch)),
               isSelfParticipant:true)
           : Center(child:MsAvatar(name:ApiClient.instance.myName,
               imageUrl:ApiClient.instance
@@ -1893,7 +2000,7 @@ class _CallBodyState extends State<_CallBody> {
           .userMedia(ApiClient.instance.user,'avatar'),
         tileMuted:muted,speaking:false,reaction:reactions['me'],
         video:(videoOn && meeting!=null)
-          ? VideoView(key:ValueKey('self-video-$joined-$selfVideoConfirmed'),
+          ? VideoView(key:ValueKey(selfVideoKey(sessionNo,_selfVideoEpoch)),
               isSelfParticipant:true) : null,
         you:true),
     ];
@@ -2164,12 +2271,21 @@ class _RoomListener extends RtkMeetingRoomEventListener {
   final void Function(MeetingError) onInitFailed;
   final void Function(MeetingError) onJoinFailed;
   final void Function() onJoinCompleted;
+  final void Function(SocketConnectionState) onSocket;
+  final void Function() onLeaveCompleted;
+  final void Function() onEnded;
   _RoomListener({required this.onInitCompleted,required this.onInitFailed,
-    required this.onJoinFailed,required this.onJoinCompleted});
+    required this.onJoinFailed,required this.onJoinCompleted,
+    required this.onSocket,required this.onLeaveCompleted,
+    required this.onEnded});
   @override void onMeetingInitCompleted()=>onInitCompleted();
   @override void onMeetingInitFailed(MeetingError error)=>onInitFailed(error);
   @override void onMeetingRoomJoinCompleted()=>onJoinCompleted();
   @override void onMeetingRoomJoinFailed(MeetingError error)=>onJoinFailed(error);
+  @override void onSocketConnectionUpdate(SocketConnectionState s)=>
+    onSocket(s);
+  @override void onMeetingRoomLeaveCompleted()=>onLeaveCompleted();
+  @override void onMeetingEnded()=>onEnded();
 }
 
 class _SelfListener extends RtkSelfEventListener {

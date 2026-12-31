@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 /// Pure call decisions extracted so the audit fixes are tested by
@@ -135,4 +136,152 @@ class CallLogBatcher {
 
   bool get hasPending => _pending.isNotEmpty;
   int get pendingCount => _pending.length;
+}
+
+/// Cancelled-meeting registry (audit 17): a delayed/out-of-order
+/// kind=call push must never resurrect a ring that already
+/// cancelled. Bounded, expiring; push_calls also persists it.
+class CancelledMeetings {
+  final Map<String,int> _at={};
+  static const maxEntries=20;
+  static const ttlMs=10*60*1000;
+  void remember(String id,int nowMs){
+    if(id.isEmpty) return;
+    _at.remove(id); _at[id]=nowMs;
+    while(_at.length>maxEntries) _at.remove(_at.keys.first);
+  }
+  bool isCancelled(String id,int nowMs){
+    final at=_at[id];
+    if(at==null) return false;
+    if(nowMs-at>ttlMs){ _at.remove(id); return false; }
+    return true;
+  }
+  int get length=>_at.length;
+}
+final CancelledMeetings cancelledMeetings=CancelledMeetings();
+
+/// Cancel is an event, not sticky state (audit 16): broadcast
+/// stream for listeners, notifier reset so the same meeting can
+/// cancel again, registry remembered for late ring pushes.
+final StreamController<String> _callCancelledCtrl=
+    StreamController<String>.broadcast();
+Stream<String> get callCancelledEvents=>_callCancelledCtrl.stream;
+void emitCallCancelled(String meetingId){
+  if(meetingId.isEmpty) return;
+  cancelledMeetings.remember(
+      meetingId,DateTime.now().millisecondsSinceEpoch);
+  callCancelledMeetingId.value=null;
+  callCancelledMeetingId.value=meetingId;
+  _callCancelledCtrl.add(meetingId);
+}
+
+/// Reaction tile key (audit 14): empty sender id is malformed
+/// and ignored, never keyed by display name (names collide).
+String? reactionKey(String senderId,String myId){
+  if(senderId.isEmpty) return null;
+  return senderId==myId ? 'me' : senderId;
+}
+
+/// Stable self-view key (audit 11): epoch bumps only on an
+/// explicit camera off-to-on transition, never on transient
+/// confirmed-flag toggles that recreated the native view.
+String selfVideoKey(int sessionNo,int epoch)=>
+    'self-video-$sessionNo-$epoch';
+
+/// Socket reconnect decision (audit 2).
+String reconnectAction(String socketState,bool isFailure){
+  if(isFailure || socketState=='failed') return 'failed';
+  if(socketState=='disconnected' || socketState=='reconnecting') {
+    return 'reconnecting';
+  }
+  if(socketState=='connected') return 'reconnected';
+  return 'none';
+}
+
+/// Outgoing permission gate (audit 6): mic denied aborts before
+/// ringing anyone; camera denied on a video call falls back to
+/// voice instead of ringing with a black camera.
+String outgoingPermissionGate({required bool? mic,
+    required bool? camera,required bool video}){
+  if(mic==false) return 'abort';
+  if(video && camera==false) return 'voice';
+  return 'go';
+}
+
+/// Poll terminal decision (audit 9): declined/no_answer closes
+/// incoming too while unanswered; endedAt closes any live call.
+bool pollShouldClose({required String status,required bool endedAt,
+    required bool answered}){
+  if(endedAt) return true;
+  return isTerminalCallStatus(status) && !answered;
+}
+
+/// Serial async queue (audit 10): publish/toggle SDK calls run
+/// one at a time, in order, never concurrently on the native
+/// singleton. Errors do not jam the queue.
+class SerialQueue {
+  Future<void> _tail=Future<void>.value();
+  int _pending=0;
+  int get pending=>_pending;
+  Future<void> run(Future<void> Function() task){
+    _pending++;
+    final next=_tail.then((_)=>task()).whenComplete(()=>_pending--);
+    _tail=next.catchError((_)=>null);
+    return next;
+  }
+}
+
+/// Teardown chaining (audit 8): a rapid second close waits for
+/// the first teardown instead of overwriting its future.
+Future<void> chainTeardown(Future<void>? prev,
+    Future<void> Function() work) async {
+  if(prev!=null){ try{ await prev; }catch(_){} }
+  await work();
+}
+
+/// Fully clean native listeners (Zenas, 2026-12-31): SDK init
+/// registers ELEVEN native listener channels serially (chat,
+/// participants, self, recording, polls, data, stage,
+/// livestream, plugins, waiting room, room), and every native
+/// exiting event (leave completed, ended, join/init failed)
+/// strips ALL of them on the Kotlin side while the Dart
+/// attached-flags stay true. Cleaning only the three channels
+/// the app listens to left the other eight flags true, so the
+/// next init never re-registered those native listeners.
+/// Every channel is cleaned, sequentially, in passes: one
+/// channel throwing (dispose during init can hit a late
+/// subscription that does not exist yet) never skips the rest,
+/// and failed channels retry on the next pass while init's
+/// serial registration catches up. Bounded by [deadline] so
+/// teardown can never hang the next call forever. Returns the
+/// names that still failed after the last pass (empty = fully
+/// clean, next init re-registers every native listener).
+Future<List<String>> cleanAllListenerChannels(
+    List<(String,Future<void> Function())> channels,
+    {int passes=3,
+     Duration attemptTimeout=const Duration(milliseconds:800),
+     Duration passDelay=const Duration(milliseconds:400),
+     Duration deadline=const Duration(seconds:4)}) async {
+  final started=DateTime.now();
+  var pending=List.of(channels);
+  for(var pass=0;pass<passes && pending.isNotEmpty;pass++){
+    if(pass>0){
+      if(DateTime.now().difference(started)>=deadline) break;
+      await Future<void>.delayed(passDelay);
+    }
+    final failed=<(String,Future<void> Function())>[];
+    for(final (name,clean) in pending){
+      if(DateTime.now().difference(started)>=deadline){
+        failed.add((name,clean));
+        continue;
+      }
+      try{
+        await clean().timeout(attemptTimeout);
+      }catch(_){
+        failed.add((name,clean));
+      }
+    }
+    pending=failed;
+  }
+  return [for(final (name,_) in pending) name];
 }

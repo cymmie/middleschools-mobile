@@ -3,11 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   final call = File('lib/features/calls/call_screen.dart').readAsStringSync();
+  final adapter = File('lib/features/calls/call_adapter.dart').readAsStringSync();
   final pg = File('android/app/proguard-rules.pro').readAsStringSync();
   final wf = File('.github/workflows/build.yml').readAsStringSync();
 
   test('init uses Cloudflare baseDomain, not legacy dyte.io default', () {
-    expect(call, contains("baseDomain:'realtime.cloudflare.com'"));
+    expect(adapter, contains("baseDomain='realtime.cloudflare.com'"));
+    expect(call, contains("CallSdkAdapter.meetingInfo"));
     expect(call, isNot(contains('dyte.io')));
   });
   test('publish intent separate from SDK mirror', () {
@@ -19,9 +21,9 @@ void main() {
     expect(call, contains('enableVideo:prepared ? false : wantVideo'));
   });
   test('native listener clean between calls, never release', () {
-    expect(call, contains('m.cleanNativeMeetingRoomEventListener()'));
-    expect(call, contains('m.cleanNativeParticipantsEventListener()'));
-    expect(call, contains('m.cleanNativeSelfParticipantEventListener()'));
+    expect(adapter, contains('meeting.cleanNativeMeetingRoomEventListener'));
+    expect(adapter, contains('meeting.cleanNativeParticipantsEventListener'));
+    expect(adapter, contains('meeting.cleanNativeSelfParticipantEventListener'));
     expect(call, isNot(contains('m.release()')));
   });
   test('remote VideoView keyed by participant and video state', () {

@@ -142,7 +142,10 @@ class CallJoinGate {
     _joinHeld = false;
     if (joined || joinInFlight) return false;
     if (initCompleted) {
-      if (_longStopUsed) attempts = 0;
+      // Prepared connection released by Accept: init already
+      // completed during the ring, so this join is the real
+      // one and pre-init attempts never latch it shut.
+      if (_longStopUsed || attempts >= maxAttempts) attempts = 0;
       return _tryStartJoin();
     }
     if (_heldLongStopExpired) {

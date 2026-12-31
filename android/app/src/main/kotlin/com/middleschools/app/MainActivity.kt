@@ -1,7 +1,15 @@
 package com.middleschools.app
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.Service
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.os.IBinder
+import android.os.VibratorManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -53,6 +61,7 @@ class MainActivity : FlutterActivity() {
     private var ringback: ToneGenerator? = null
     private val ringbackHandler = Handler(Looper.getMainLooper())
     private var ringbackPing: Runnable? = null
+    private var ringbackFocus: AudioFocusRequest? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var permissionResult: MethodChannel.Result? = null
     private val permissionQueue = ArrayDeque<Pair<MethodChannel.Result, Boolean>>()
@@ -67,6 +76,14 @@ class MainActivity : FlutterActivity() {
                     "startRingback" -> { startRingback(); result.success(true) }
                     "stopRingback" -> { stopRingback(); result.success(true) }
                     "clearCallUi" -> { clearCallUi(); result.success(true) }
+                    "startCallService" -> {
+                        startCallService(
+                            call.argument<Boolean>("video") == true)
+                        result.success(true)
+                    }
+                    "stopCallService" -> {
+                        stopCallService(); result.success(true)
+                    }
                     "checkCallPermissions" -> {
                         // Check only, never prompt: ringing
                         // pre-connect must not cover the
@@ -78,7 +95,8 @@ class MainActivity : FlutterActivity() {
                                     PackageManager.PERMISSION_GRANTED),
                                 "camera" to (checkSelfPermission(
                                     Manifest.permission.CAMERA) ==
-                                    PackageManager.PERMISSION_GRANTED)
+                                    PackageManager.PERMISSION_GRANTED),
+                                "bluetooth" to bluetoothGranted()
                             )
                         )
                     }
@@ -224,6 +242,43 @@ class MainActivity : FlutterActivity() {
         startActivity(intent)
     }
 
+    private fun bluetoothGranted(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+
+    private fun vibrator(): Vibrator =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE)
+                as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
+
+    // Foreground service (audit 3): Android 14+ can mute or
+    // kill mic/camera for a backgrounded/locked call without
+    // one. Started on join/ringing pre-connect, stopped on
+    // call dispose. Class lives in this file because CI
+    // preserves only MainActivity.kt + the manifest.
+    private fun startCallService(video: Boolean) {
+        try {
+            val intent = Intent(this, CallForegroundService::class.java)
+                .putExtra("video", video)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun stopCallService() {
+        try {
+            stopService(Intent(this, CallForegroundService::class.java))
+        } catch (_: Exception) { }
+    }
+
     private fun startRinging() {
         // Show over the lock screen and wake the display, like a
         // normal incoming phone call.
@@ -241,8 +296,10 @@ class MainActivity : FlutterActivity() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock?.release()
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             wakeLock = pm.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                PowerManager.PARTIAL_WAKE_LOCK,
                 "middleschools:incoming-call"
             ).apply { acquire(50_000L) }
         } catch (_: Exception) { }
@@ -258,7 +315,7 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) { }
         // Repeating vibration until answered/declined/timeout.
         try {
-            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            val vibrator = vibrator()
             val pattern = longArrayOf(0, 700, 400, 700, 1200)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
@@ -300,6 +357,24 @@ class MainActivity : FlutterActivity() {
             if (maxVol <= 0 || curVol <= 0) return
             val volume = (curVol * 70 / maxVol).coerceIn(0, 70)
             if (volume <= 0) return
+            // Audio focus with voice-communication signalling
+            // usage so ringback cooperates with WebRTC's
+            // MODE_IN_COMMUNICATION route instead of fighting it.
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val req = AudioFocusRequest.Builder(
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(AudioAttributes.Builder()
+                            .setUsage(AudioAttributes
+                                .USAGE_VOICE_COMMUNICATION_SIGNALLING)
+                            .setContentType(
+                                AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build())
+                        .build()
+                    ringbackFocus = req
+                    audio.requestAudioFocus(req)
+                }
+            } catch (_: Exception) { }
             val tone = ToneGenerator(AudioManager.STREAM_MUSIC, volume)
             ringback = tone
             val ping = object : Runnable {
@@ -315,6 +390,14 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun stopRingback() {
+        try {
+            val audio = getSystemService(Context.AUDIO_SERVICE)
+                as AudioManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ringbackFocus?.let { audio.abandonAudioFocusRequest(it) }
+            }
+        } catch (_: Exception) { }
+        ringbackFocus = null
         ringbackPing?.let { ringbackHandler.removeCallbacks(it) }
         ringbackPing = null
         try { ringback?.stopTone() } catch (_: Exception) { }
@@ -329,8 +412,10 @@ class MainActivity : FlutterActivity() {
 
     private fun stopRinging() {
         stopRingtoneOnly()
+        try { vibrator().cancel() } catch (_: Exception) { }
         try {
-            (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
+            window.clearFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } catch (_: Exception) { }
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
         wakeLock = null
@@ -365,6 +450,11 @@ class MainActivity : FlutterActivity() {
         }
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (video) wanted.add(Manifest.permission.CAMERA)
+        // Android 12+ Bluetooth audio routing silently fails
+        // without BLUETOOTH_CONNECT (audit 12).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            wanted.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
         val missing = wanted.filter {
             checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }
@@ -374,7 +464,8 @@ class MainActivity : FlutterActivity() {
                 mapOf(
                     "mic" to true,
                     "camera" to (checkSelfPermission(Manifest.permission.CAMERA) ==
-                        PackageManager.PERMISSION_GRANTED)
+                        PackageManager.PERMISSION_GRANTED),
+                    "bluetooth" to bluetoothGranted()
                 )
             )
             return
@@ -409,7 +500,8 @@ class MainActivity : FlutterActivity() {
         pending?.success(
             mapOf(
                 "mic" to granted(Manifest.permission.RECORD_AUDIO),
-                "camera" to granted(Manifest.permission.CAMERA)
+                "camera" to granted(Manifest.permission.CAMERA),
+                "bluetooth" to bluetoothGranted()
             )
         )
         drainPermissionQueue()
@@ -599,5 +691,59 @@ class MainActivity : FlutterActivity() {
         stopRinging()
         stopRingback()
         super.onDestroy()
+    }
+}
+
+
+/**
+ * Call foreground service (audit 3): keeps mic/camera alive
+ * when the phone locks or the app backgrounds mid-call.
+ * Declared microphone|camera in the manifest; started from
+ * Dart on join/pre-connect, stopped on call dispose.
+ */
+class CallForegroundService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(
+        intent: Intent?, flags: Int, startId: Int
+    ): Int {
+        val channelId = "middleschools_calls"
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = getSystemService(NotificationManager::class.java)
+                if (nm.getNotificationChannel(channelId) == null) {
+                    nm.createNotificationChannel(
+                        NotificationChannel(
+                            channelId, "MiddleSchools calls",
+                            NotificationManager.IMPORTANCE_LOW))
+                }
+            }
+            val builder = if (Build.VERSION.SDK_INT >=
+                    Build.VERSION_CODES.O) {
+                Notification.Builder(this, channelId)
+            } else {
+                @Suppress("DEPRECATION") Notification.Builder(this)
+            }
+            val notification = builder
+                .setContentTitle("MiddleSchools call")
+                .setContentText("Call in progress")
+                .setSmallIcon(android.R.drawable.sym_call_outgoing)
+                .setOngoing(true)
+                .build()
+            val video = intent?.getBooleanExtra("video", false) == true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                if (video) {
+                    type = type or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                }
+                startForeground(7711, notification, type)
+            } else {
+                startForeground(7711, notification)
+            }
+        } catch (_: Exception) {
+            stopSelf()
+        }
+        return START_NOT_STICKY
     }
 }
