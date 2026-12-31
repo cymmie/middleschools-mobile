@@ -285,3 +285,43 @@ Future<List<String>> cleanAllListenerChannels(
   }
   return [for(final (name,_) in pending) name];
 }
+
+/// Foreground-service start decision (v0.3.53): microphone type
+/// requires RECORD_AUDIO, camera type requires CAMERA. A video
+/// call with camera denied still gets a microphone service
+/// (degraded, retryable), never a camera type Android 14+
+/// would reject; mic denied cannot start at all.
+({bool canStart,bool includeCamera,bool degraded,String reason})
+    callServicePlan({required bool video,required bool? mic,
+        required bool? camera}){
+  if(mic==false) {
+    return (canStart:false,includeCamera:false,degraded:true,
+        reason:'microphone-permission-denied');
+  }
+  final cam=video && camera!=false;
+  return (canStart:true,includeCamera:cam,
+      degraded:video && !cam,
+      reason:video && !cam ? 'camera-permission-denied' : 'ok');
+}
+
+/// Retry the service only when it is not running at the wanted
+/// level and permissions now allow more than before.
+bool callServiceShouldRetry({required bool started,
+    required bool degraded,required bool video,
+    required bool? mic,required bool? camera}){
+  final plan=callServicePlan(video:video,mic:mic,camera:camera);
+  if(!plan.canStart) return false;
+  if(!started) return true;
+  return degraded && !plan.degraded;
+}
+
+/// One live call at a time on the native SDK singleton: a
+/// different incoming meeting while a call is live is busy,
+/// never a second SDK init.
+String busyCallDecision({required String? activeMeetingId,
+    required String incomingMeetingId}){
+  if(activeMeetingId==null || activeMeetingId.isEmpty) return 'open';
+  return activeMeetingId==incomingMeetingId ? 'same' : 'busy';
+}
+final ValueNotifier<String?> activeCallMeetingId=
+    ValueNotifier<String?>(null);

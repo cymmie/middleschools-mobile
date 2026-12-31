@@ -77,12 +77,14 @@ class MainActivity : FlutterActivity() {
                     "stopRingback" -> { stopRingback(); result.success(true) }
                     "clearCallUi" -> { clearCallUi(); result.success(true) }
                     "startCallService" -> {
-                        startCallService(
-                            call.argument<Boolean>("video") == true)
-                        result.success(true)
+                        result.success(startCallService(
+                            call.argument<Boolean>("video") == true))
                     }
                     "stopCallService" -> {
-                        stopCallService(); result.success(true)
+                        result.success(stopCallService())
+                    }
+                    "callServiceState" -> {
+                        result.success(CallForegroundService.state())
                     }
                     "checkCallPermissions" -> {
                         // Check only, never prompt: ringing
@@ -261,23 +263,49 @@ class MainActivity : FlutterActivity() {
     // one. Started on join/ringing pre-connect, stopped on
     // call dispose. Class lives in this file because CI
     // preserves only MainActivity.kt + the manifest.
-    private fun startCallService(video: Boolean) {
-        try {
+    // Permission-aware (v0.3.53): never claim success on a
+    // swallowed exception. Mic denied cannot start a
+    // microphone-type service; camera denied on a video call
+    // starts microphone-only (degraded) so Flutter can retry
+    // once the camera grant arrives.
+    private fun startCallService(video: Boolean): Map<String, Any?> {
+        val mic = checkSelfPermission(
+            Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        val camera = checkSelfPermission(
+            Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!mic) {
+            return mapOf("started" to false, "mic" to false,
+                "camera" to camera, "video" to video,
+                "degraded" to true,
+                "error" to "microphone-permission-denied")
+        }
+        return try {
             val intent = Intent(this, CallForegroundService::class.java)
-                .putExtra("video", video)
+                .putExtra("video", video && camera)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
             } else {
                 startService(intent)
             }
-        } catch (_: Exception) { }
+            mapOf("started" to true, "mic" to true,
+                "camera" to camera, "video" to video,
+                "degraded" to (video && !camera),
+                "error" to if (video && !camera)
+                    "camera-permission-denied" else null)
+        } catch (e: Exception) {
+            mapOf("started" to false, "mic" to mic,
+                "camera" to camera, "video" to video,
+                "degraded" to true,
+                "error" to (e.javaClass.simpleName + ": " +
+                    (e.message ?: "start failed")))
+        }
     }
 
-    private fun stopCallService() {
-        try {
-            stopService(Intent(this, CallForegroundService::class.java))
-        } catch (_: Exception) { }
-    }
+    private fun stopCallService(): Boolean = try {
+        stopService(Intent(this, CallForegroundService::class.java))
+    } catch (_: Exception) { false }
 
     private fun startRinging() {
         // Show over the lock screen and wake the display, like a
@@ -702,7 +730,19 @@ class MainActivity : FlutterActivity() {
  * Dart on join/pre-connect, stopped on call dispose.
  */
 class CallForegroundService : Service() {
+    companion object {
+        @Volatile var running = false
+        @Volatile var videoType = false
+        @Volatile var lastError: String? = null
+        fun state(): Map<String, Any?> = mapOf(
+            "started" to running, "video" to videoType,
+            "degraded" to !videoType, "error" to lastError)
+    }
     override fun onBind(intent: Intent?): IBinder? = null
+    override fun onDestroy() {
+        running = false; videoType = false
+        super.onDestroy()
+    }
 
     override fun onStartCommand(
         intent: Intent?, flags: Int, startId: Int
@@ -730,7 +770,19 @@ class CallForegroundService : Service() {
                 .setSmallIcon(android.R.drawable.sym_call_outgoing)
                 .setOngoing(true)
                 .build()
-            val video = intent?.getBooleanExtra("video", false) == true
+            val mic = checkSelfPermission(
+                Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!mic) {
+                lastError = "microphone-permission-denied"
+                running = false; stopSelf()
+                return START_NOT_STICKY
+            }
+            val camera = checkSelfPermission(
+                Manifest.permission.CAMERA) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            val video = intent?.getBooleanExtra("video", false) == true &&
+                camera
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 if (video) {
@@ -741,7 +793,13 @@ class CallForegroundService : Service() {
             } else {
                 startForeground(7711, notification)
             }
-        } catch (_: Exception) {
+            running = true; videoType = video; lastError =
+                if (intent?.getBooleanExtra("video", false) == true &&
+                    !camera) "camera-permission-denied" else null
+        } catch (e: Exception) {
+            running = false; videoType = false
+            lastError = e.javaClass.simpleName + ": " +
+                (e.message ?: "startForeground failed")
             stopSelf()
         }
         return START_NOT_STICKY

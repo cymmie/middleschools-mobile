@@ -1,4 +1,4 @@
-// v0.3.52 call audit fixes, tested by behaviour: pure decisions
+// v0.3.53 call audit fixes, tested by behaviour: pure decisions
 // and the join gate are exercised directly, not by searching
 // source text (the audit showed string tests pass over bugs).
 import 'dart:io';
@@ -240,9 +240,9 @@ void main() {
     });
   });
 
-  test('version v0.3.52+55 and workflow includes this test', () {
+  test('version v0.3.53+56 and workflow includes this test', () {
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 0.3.52+55'));
+        contains('version: 0.3.53+56'));
     expect(File('.github/workflows/build.yml').readAsStringSync(),
         contains('test/call_audit_fix_test.dart'));
   });

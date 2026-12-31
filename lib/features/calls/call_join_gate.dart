@@ -209,7 +209,7 @@ class CallJoinGate {
   /// joins when a failure armed it: a stray retry tick before
   /// init-completed (or any attempt) joins nothing.
   bool onRetry() {
-    if (!_retryArmed) return false;
+    if (!_retryArmed || _joinHeld || initFailed) return false;
     _retryArmed = false;
     return _tryStartJoin();
   }
@@ -219,7 +219,8 @@ class CallJoinGate {
   /// stall retry; the caller joins immediately. A second stall
   /// returns false and no further join is attempted from here.
   bool onJoinStalled() {
-    if (!joinInFlight || joined || _stallRetryUsed) return false;
+    if (!joinInFlight || joined || _stallRetryUsed ||
+        _joinHeld || initFailed) return false;
     _stallRetryUsed = true;
     joinInFlight = false;
     return _tryStartJoin();

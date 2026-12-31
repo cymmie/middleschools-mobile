@@ -282,6 +282,7 @@ Future<void> _onBackgroundNotificationResponse(
     final local = FlutterLocalNotificationsPlugin();
     await _initLocal(local, background: true);
     await local.cancel(_callNotificationId);
+    await rememberCancelledMeeting('${payload['meetingId'] ?? ''}');
     await _declineOnServer('${payload['meetingId'] ?? ''}');
   } catch (_) {}
 }
@@ -560,6 +561,13 @@ class PushCalls {
     final meetingId = '${call['meetingId'] ?? ''}';
     if (meetingId.isEmpty || meetingId == _ringingId) return;
     if (await meetingWasCancelled(meetingId)) return;
+    if (busyCallDecision(activeMeetingId: activeCallMeetingId.value,
+        incomingMeetingId: meetingId) == 'busy') {
+      // Already in a call: decline busy, never second SDK init.
+      await rememberCancelledMeeting(meetingId);
+      await _declineOnServer(meetingId);
+      return;
+    }
     if (meetingId == _ringingId) return;
     final context = _context;
     if (context == null || !context.mounted) {

@@ -302,6 +302,8 @@ class _CallBodyState extends State<_CallBody> {
   bool joined=false; bool mediaFailed=false; String? serverStatus;
   bool? nativeMicGranted; bool? nativeCameraGranted;
   bool warnedMic=false; bool warnedCamera=false;
+  bool _serviceStarted=false; bool _serviceDegraded=true;
+  String? _serviceError;
   DateTime? joinedAtLocal; bool timerStarted=false;
   // Self publish CONFIRMED by the SDK self listener, never the
   // stale localUser snapshot flags (never reset between calls).
@@ -318,6 +320,7 @@ class _CallBodyState extends State<_CallBody> {
   Timer? _logFlushTimer; Timer? _terminalCloseTimer;
   bool _disposed=false;
   bool reconnecting=false; DateTime? _reconnectSince;
+  Timer? _reconnectDeadline; final SerialQueue _speakerQueue=SerialQueue();
   final SerialQueue _mediaQueue=SerialQueue();
   bool _publishQueued=false;
   int _selfVideoEpoch=0; bool _prevSelfVideo=false;
@@ -421,6 +424,9 @@ class _CallBodyState extends State<_CallBody> {
     : widget.groupId!=null ? 'group:${widget.groupId}'
     : 'peer:${widget.peerId ?? widget.peerName}';
   void _register(){
+    if(meetingId!=null && meetingId!.isNotEmpty) {
+      activeCallMeetingId.value=meetingId;
+    }
     _active[_registryKey]=this;
     if(meetingId!=null && meetingId!.isNotEmpty) {
       _active['meeting:$meetingId']=this;
@@ -681,9 +687,21 @@ class _CallBodyState extends State<_CallBody> {
       'attempt=${s.reconnectionAttempt} action=$action');
     if(action=='reconnecting' && joined){
       reconnecting=true; _reconnectSince??=DateTime.now();
+      _reconnectDeadline??=Timer(const Duration(seconds:30),(){
+        if(!reconnecting || ended) return;
+        reconnecting=false;
+        fail('Call disconnected. Check your connection and call again.');
+        end(false);
+      });
       if(mounted) setState(()=>status='Reconnecting...');
     } else if(action=='reconnected' && reconnecting){
-      reconnecting=false;
+      reconnecting=false; _reconnectDeadline?.cancel();
+      _reconnectDeadline=null;
+      // Tracks may have died while confirmed flags stayed true:
+      // reset so publish really re-enables, and rebind video.
+      selfAudioConfirmed=false; selfVideoConfirmed=false;
+      _selfVideoEpoch++;
+      for(final r in remotes){ if(r.videoEnabled) scheduleRemoteRebind(r.id); }
       final since=_reconnectSince; _reconnectSince=null;
       if(since!=null && answeredAt!=null) {
         answeredAt=answeredAt!.add(DateTime.now().difference(since));
@@ -692,7 +710,8 @@ class _CallBodyState extends State<_CallBody> {
           outgoingCallStatus('answered',widget.kind));
       publishMedia(); applySpeaker(speaker,quiet:true);
     } else if(action=='failed' && joined){
-      reconnecting=false;
+      reconnecting=false; _reconnectDeadline?.cancel();
+      _reconnectDeadline=null;
       fail('Call disconnected. Check your connection and call again.');
       _finishTerminal('no_answer');
     }
@@ -747,7 +766,7 @@ class _CallBodyState extends State<_CallBody> {
   @override void dispose(){
     _disposed=true; ended=true;
     widget.onCallEnded?.call();
-    _native.invokeMethod('stopCallService').catchError((_)=>null);
+    if(!_duplicate) _native.invokeMethod('stopCallService').catchError((_)=>null);
     callCancelledMeetingId.removeListener(_onCallCancelled);
     _terminalCloseTimer?.cancel();
     for(final timers in _rebindTimers.values) {
@@ -756,6 +775,10 @@ class _CallBodyState extends State<_CallBody> {
     _rebindTimers.clear();
     _flushCallLogs();
     _active.removeWhere((_,v)=>identical(v,this));
+    if(activeCallMeetingId.value==meetingId) {
+      activeCallMeetingId.value=null;
+    }
+    _reconnectDeadline?.cancel();
     for(final t in _reactionTimers.values) t.cancel();
     stopRinging(); stopRingback(); connectTimer?.cancel();
     _native.invokeMethod('clearCallUi').catchError((_)=>null);
@@ -821,6 +844,49 @@ class _CallBodyState extends State<_CallBody> {
   /// for RECORD_AUDIO). Camera has no permission plugin in this
   /// app, so camera/mic state is also checked on the SDK local
   /// user after init/join and surfaced clearly.
+  /// Foreground service (v0.3.53): startup result is real,
+  /// logged, and retried when permissions arrive. A failed or
+  /// degraded start is never latched as success.
+  Future<void> ensureCallService({bool force=false}) async {
+    if(_disposed || ended) return;
+    final video=widget.kind=='video' || wantVideo;
+    if(!force && !callServiceShouldRetry(started:_serviceStarted,
+        degraded:_serviceDegraded,video:video,
+        mic:nativeMicGranted,camera:nativeCameraGranted)) return;
+    try{
+      final r=await _native.invokeMethod<Map>('startCallService',
+        {'video':video});
+      _serviceStarted=r?['started']==true;
+      _serviceDegraded=r?['degraded']!=false;
+      _serviceError=r?['error']?.toString();
+      if(r?['mic'] is bool) nativeMicGranted=r!['mic'] as bool;
+      if(r?['camera'] is bool) {
+        nativeCameraGranted=r!['camera'] as bool;
+      }
+      logCall(_serviceStarted ? 'service-started' : 'service-failed',
+        'degraded=$_serviceDegraded error=$_serviceError');
+      if(_serviceStarted){
+        // Async onStartCommand failure must not latch success:
+        // verify real service state shortly after enqueue.
+        Timer(const Duration(milliseconds:700),() async {
+          if(_disposed || ended) return;
+          try{
+            final st=await _native.invokeMethod<Map>('callServiceState');
+            if(st!=null && st['started']!=true){
+              _serviceStarted=false; _serviceDegraded=true;
+              _serviceError=st['error']?.toString();
+              logCall('service-failed','async error=$_serviceError');
+              ensureCallService();
+            }
+          }catch(_){}
+        });
+      }
+    }catch(e){
+      _serviceStarted=false; _serviceDegraded=true;
+      _serviceError='$e';
+      logCall('service-failed','error=$e');
+    }
+  }
   Future<bool> requestMic() async {
     final recorder=AudioRecorder();
     try{ return await recorder.hasPermission(); }
@@ -857,6 +923,7 @@ class _CallBodyState extends State<_CallBody> {
     if(videoOn && callPermissionWarn(nativeGranted:camera)) {
       selfListener.onNoCamera();
     }
+    await ensureCallService();
   }
   /// Check-only permission state for ringing pre-connect: never
   /// prompt over the incoming screen. Accept requests for real
@@ -884,7 +951,8 @@ class _CallBodyState extends State<_CallBody> {
     try{
       logCall('prepare-started','ringing pre-connect');
       final r=await ApiClient.instance.postJson('/api/call/prepare',
-        {'meetingId':meetingId}) as Map;
+        {'meetingId':meetingId},
+        const Duration(seconds:6)) as Map;
       final token='${r['token']}';
       if(token.isEmpty || token=='null') return false;
       // Quick Accept while prepare is in flight must not abort
@@ -1025,8 +1093,7 @@ class _CallBodyState extends State<_CallBody> {
     _initStartedAt=DateTime.now();
     logCall('init-started','videoOn=$videoOn muted=$muted '
       'prepared=$prepared');
-    _native.invokeMethod('startCallService',
-        {'video':widget.kind=='video'}).catchError((_)=>null);
+    ensureCallService(force:true);
     m.init(
       CallSdkAdapter.meetingInfo(token:token,
         // Prepared ringing init publishes NOTHING before Accept,
@@ -1235,6 +1302,7 @@ class _CallBodyState extends State<_CallBody> {
     // peer would see a default name; set it explicitly.
     meeting?.localUser.setDisplayName(ApiClient.instance.myName)
       .catchError((_)=>null);
+    ensureCallService();
     publishMedia(warnErrors:true);
     applySpeaker(speaker,quiet:true);
     // Enforce publish until the SDK reports chosen tracks on:
@@ -1286,6 +1354,7 @@ class _CallBodyState extends State<_CallBody> {
         {if(widget.peerId!=null)'peerId':widget.peerId,
          if(widget.groupId!=null)'groupId':widget.groupId,'kind':widget.kind}) as Map;
       meetingId='${r['meetingId']}';
+      activeCallMeetingId.value=meetingId; _register();
       if(outgoingStartShouldAbort(ended:ended,mounted:mounted) ||
           _disposed){
         // End tapped (or screen disposed) while /api/call/start
@@ -1481,7 +1550,8 @@ class _CallBodyState extends State<_CallBody> {
     }
   }
   Future<void> end(bool decline) async {
-    ended=true; stopRinging(); stopRingback(); connectTimer?.cancel();
+    ended=true; _serviceStarted=false;
+    _native.invokeMethod('stopCallService').catchError((_)=>null); stopRinging(); stopRingback(); connectTimer?.cancel();
     _flushCallLogs();
     statusPoll?.cancel(); elapsedTimer?.cancel();
     _cancelJoinTimers();
@@ -1558,6 +1628,7 @@ class _CallBodyState extends State<_CallBody> {
     _mediaQueue.run(() async {
       if(wantVideo!=target) return;
       await (target ? api.enableVideo() : api.disableVideo());
+      if(target) await ensureCallService(force:true);
     }).catchError((Object e){
         logCall('toggle-video','error=$e');
         wantVideo=!target;
@@ -1582,7 +1653,9 @@ class _CallBodyState extends State<_CallBody> {
     catch(e){ logCall('flip-camera','error=$e');
       warn('Camera could not flip. Try again.'); }
   }
-  Future<void> applySpeaker(bool toSpeaker,{bool quiet=false}) async {
+  Future<void> applySpeaker(bool toSpeaker,{bool quiet=false}) =>
+    _speakerQueue.run(()=>_applySpeakerNow(toSpeaker,quiet:quiet));
+  Future<void> _applySpeakerNow(bool toSpeaker,{bool quiet=false}) async {
     final m=meeting; if(m==null) return;
     try{
       final devices=await m.localUser.getAudioDevices()
@@ -1638,7 +1711,9 @@ class _CallBodyState extends State<_CallBody> {
       return;
     }
     speakerApplied=false;
-    applySpeaker(!speaker);
+    final target=!speaker;
+    setState(()=>speaker=target);
+    applySpeaker(target);
   }
   String _participantKey(RtkRemoteParticipant r)=>
     (r.customParticipantId!=null && r.customParticipantId!.isNotEmpty)
