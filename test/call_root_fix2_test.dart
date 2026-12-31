@@ -12,18 +12,21 @@ void main() {
   });
   test('publish intent separate from SDK mirror', () {
     expect(call, contains('bool wantAudio=true; bool wantVideo=true;'));
-    expect(call, contains('if(wantAudio && !self.audioEnabled)'));
-    expect(call, contains('if(wantVideo && !self.videoEnabled)'));
+    // Confirmed-by-listener state, never stale snapshot flags.
+    expect(call, contains('if(wantAudio && !selfAudioConfirmed)'));
+    expect(call, contains('if(wantVideo && !selfVideoConfirmed)'));
     expect(call, contains('enableAudio:wantAudio'));
     expect(call, contains('enableVideo:wantVideo'));
   });
-  test('no cleanAll/release between calls', () {
-    expect(call, isNot(contains('m.cleanAllNativeListeners()')));
+  test('native listener clean between calls, never release', () {
+    expect(call, contains('m.cleanNativeMeetingRoomEventListener()'));
+    expect(call, contains('m.cleanNativeParticipantsEventListener()'));
+    expect(call, contains('m.cleanNativeSelfParticipantEventListener()'));
     expect(call, isNot(contains('m.release()')));
   });
   test('remote VideoView keyed by participant and video state', () {
-    expect(call, contains("ValueKey('remote-\${remoteVideo!.id}"));
-    expect(call, contains("ValueKey('remote-\${r.id}"));
+    expect(call, contains('callRemoteVideoKey(remoteVideo!.id'));
+    expect(call, contains('callRemoteVideoKey(r.id'));
   });
   test('R8 keeps for SDK signalling stack, repo and CI', () {
     for (final k in ['okhttp3.**', 'io.ktor.**', 'kotlinx.serialization.**']) {

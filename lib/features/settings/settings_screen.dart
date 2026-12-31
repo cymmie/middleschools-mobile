@@ -506,7 +506,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ]))),
               const SizedBox(height: 12),
               const Center(
-                  child: Text('MiddleSchools\nVersion 0.3.45',
+                  child: Text('MiddleSchools\nVersion 0.3.47',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: MsColors.muted, fontSize: 11))),
             ]));
@@ -988,7 +988,7 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
                   ])),
               const SizedBox(height: 11),
               const Center(
-                  child: Text('MiddleSchools v0.3.45 - Storage & Data',
+                  child: Text('MiddleSchools v0.3.47 - Storage & Data',
                       style: TextStyle(color: MsColors.muted, fontSize: 11))),
             ]));
   }

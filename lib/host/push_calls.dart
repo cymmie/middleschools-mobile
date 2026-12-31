@@ -87,6 +87,12 @@ Map<String, dynamic> _callData(Map<dynamic, dynamic> d) => {
           ? 'video'
           : 'voice',
       'callerName': '${d['callerName'] ?? 'Premium call'}',
+      if ('${d['callerId'] ?? ''}'.isNotEmpty)
+        'callerId': '${d['callerId']}',
+      if ('${d['callerAvatar'] ?? ''}'.isNotEmpty)
+        'callerAvatar': '${d['callerAvatar']}',
+      if ('${d['groupId'] ?? ''}'.isNotEmpty)
+        'groupId': '${d['groupId']}',
       'ringUntil': int.tryParse('${d['ringUntil'] ?? ''}') ??
           DateTime.now().millisecondsSinceEpoch + 45000,
       if (d['createdAt'] != null)
@@ -513,6 +519,12 @@ class PushCalls {
       MaterialPageRoute(
         builder: (_) => CallScreen(
           peerName: '${call['callerName'] ?? 'Premium call'}',
+          peerId: '${call['callerId'] ?? ''}'.isEmpty
+              ? null : '${call['callerId']}',
+          groupId: '${call['groupId'] ?? ''}'.isEmpty
+              ? null : '${call['groupId']}',
+          peerAvatar: '${call['callerAvatar'] ?? ''}'.isEmpty
+              ? null : '${call['callerAvatar']}',
           kind: '${call['kind'] ?? 'voice'}',
           meetingId: meetingId,
           incoming: true,
@@ -591,6 +603,9 @@ class PushCalls {
           'meetingId': call['meetingId'],
           'callKind': call['kind'],
           'callerName': call['callerName'],
+          'callerId': call['callerId'],
+          'callerAvatar': call['callerAvatar'],
+          'groupId': call['groupId'],
           'createdAt': call['createdAt'],
           'ringUntil': (int.tryParse('${call['createdAt']}') ??
                   DateTime.now().millisecondsSinceEpoch) +

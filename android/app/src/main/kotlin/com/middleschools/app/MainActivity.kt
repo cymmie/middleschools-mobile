@@ -56,6 +56,7 @@ class MainActivity : FlutterActivity() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var permissionResult: MethodChannel.Result? = null
     private var permissionVideo: Boolean = false
+    private val permissionQueue = ArrayDeque<Pair<MethodChannel.Result, Boolean>>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -317,16 +318,29 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun requestCallPermissions(result: MethodChannel.Result) {
+        // Serialize: a second request (toggle video racing the
+        // join-time request) queues instead of resolving the
+        // first caller as a manufactured false/false denial.
+        if (permissionResult != null) {
+            permissionQueue.addLast(result to permissionVideo)
+            return
+        }
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (permissionVideo) wanted.add(Manifest.permission.CAMERA)
         val missing = wanted.filter {
             checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isEmpty()) {
-            result.success(mapOf("mic" to true, "camera" to true))
+            // Report the ACTUAL camera grant, never a blanket true.
+            result.success(
+                mapOf(
+                    "mic" to true,
+                    "camera" to (checkSelfPermission(Manifest.permission.CAMERA) ==
+                        PackageManager.PERMISSION_GRANTED)
+                )
+            )
             return
         }
-        permissionResult?.success(mapOf("mic" to false, "camera" to false))
         permissionResult = result
         requestPermissions(missing.toTypedArray(), 7710)
     }
@@ -349,6 +363,11 @@ class MainActivity : FlutterActivity() {
             )
         )
         permissionResult = null
+        if (permissionQueue.isNotEmpty()) {
+            val (nextResult, nextVideo) = permissionQueue.removeFirst()
+            permissionVideo = nextVideo
+            requestCallPermissions(nextResult)
+        }
     }
 
     private fun canUseFullScreenIntent(): Boolean {

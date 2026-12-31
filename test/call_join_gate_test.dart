@@ -127,10 +127,15 @@ void main() {
     expect(src.contains('Timer(CallJoinGate.longStopDelay'), isTrue);
     expect(src.contains('Timer(CallJoinGate.stallDelay'), isTrue);
     expect(src.contains('joinGate.retryDelay'), isTrue);
-    // Teardown: leaveRoom only between calls. cleanAll/release
-    // dispose native listeners the next init never re-adds
-    // (0.1.6 single native client), so they must stay out.
-    expect(src.contains('m.cleanAllNativeListeners()'), isFalse);
+    // Teardown: leaveRoom, then awaited native-listener clean
+    // (required in 0.1.6 or repeat calls get no events), and
+    // release() never (disposes the once-created native client).
+    expect(src.contains('m.cleanNativeMeetingRoomEventListener()'),
+        isTrue);
+    expect(src.contains('m.cleanNativeParticipantsEventListener()'),
+        isTrue);
+    expect(src.contains('m.cleanNativeSelfParticipantEventListener()'),
+        isTrue);
     expect(src.contains('m.release()'), isFalse);
     expect(src.contains('_teardown=done.future'), isTrue);
     expect(src.contains('await _teardown?.timeout'), isTrue);
