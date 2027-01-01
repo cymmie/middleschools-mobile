@@ -155,8 +155,8 @@ void main() {
       expect(push, contains('meetingWasCancelled'));
       expect(push, contains('rememberCancelledMeeting'));
     });
-    test('version v0.3.53+56 and workflow includes this test', () {
-      expect(read('pubspec.yaml'), contains('version: 0.3.53+56'));
+    test('version v0.3.54+57 and workflow includes this test', () {
+      expect(read('pubspec.yaml'), contains('version: 0.3.54+57'));
       expect(read('.github/workflows/build.yml'),
           contains('test/call_audit17_test.dart'));
       expect(read('.github/workflows/build.yml'),

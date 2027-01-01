@@ -21,7 +21,7 @@ void main() {
     expect(login, contains('showForgotPassword'));
     expect(login, contains('8 digit reset code'));
     expect(login, isNot(contains('recovery is handled by')));
-    expect(pubspec, contains('version: 0.3.53+56'));
+    expect(pubspec, contains('version: 0.3.54+57'));
     // Confirmation: distinct section, 6-digit code, resend, no link.
     expect(api, contains('/api/auth/confirm-email'));
     expect(api, contains('/api/auth/resend-confirmation'));

@@ -5,6 +5,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// 0 Home, 1 School, 2 Class, 3 Chats, 4 Profile (Friends is inside
 /// Profile, never a bottom tab).
 final shellTab = ValueNotifier<int>(0);
+/// Second tap on the already-selected bottom tab. Setting
+/// shellTab to the same value never notifies, so a reselect
+/// needs its own signal: (tab, sequence). Home uses it to
+/// scroll back to the top and auto-refresh (Zenas 2027-01-01).
+final shellTabReselect = ValueNotifier<({int tab, int seq})>((tab: -1, seq: 0));
+void msReselectShellTab(int tab) {
+  shellTabReselect.value = (tab: tab, seq: shellTabReselect.value.seq + 1);
+}
 /// Total unread texts (DM + group) for the bottom Chats badge.
 /// Zenas 2026-12-27: number of texts there, never a plain dot.
 /// Updated by ChatsScreen on every silent sync / push event.

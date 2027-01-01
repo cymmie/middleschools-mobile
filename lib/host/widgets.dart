@@ -261,6 +261,7 @@ class MsBottomNav extends StatelessWidget {
         for(var i=0;i<items.length;i++) Expanded(child:InkWell(
           onTap:(){
             if(onTap!=null){onTap!(i);return;}
+            if(selected==i) msReselectShellTab(i);
             shellTab.value=i;
             Navigator.of(c).popUntil((r)=>r.isFirst);
           },

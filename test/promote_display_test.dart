@@ -1,4 +1,4 @@
-// v0.3.53 Promote display: a promotion just made must show.
+// v0.3.54 Promote display: a promotion just made must show.
 // Before: house promotions held first slots, organic
 // suppression hid student sponsored cards, Promote profile
 // sorted official first, and promoted lists never refreshed
@@ -64,10 +64,10 @@ void main() {
     expect(feed, isNot(contains('stay suppressed')));
   });
 
-  test('version markers v0.3.53', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.53+56'));
-    expect(read('lib/host/app.dart'), contains("Text('v0.3.53'"));
+  test('version markers v0.3.54', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.54+57'));
+    expect(read('lib/host/app.dart'), contains("Text('v0.3.54'"));
     expect(read('lib/features/settings/settings_screen.dart'),
-        contains('Version 0.3.53'));
+        contains('Version 0.3.54'));
   });
 }

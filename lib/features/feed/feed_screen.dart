@@ -451,6 +451,10 @@ Map<String, dynamic>? msNormalizePromotedEntry(Map raw,
     kind = postId.isNotEmpty || name.isNotEmpty
         ? 'internal' : 'external';
   }
+  // Build164 ghost guard: deleted original, no card.
+  if (kind == 'internal' && (postId.isEmpty || name.isEmpty)) {
+    return null;
+  }
   final premium = pick('premium_promotion') == true ||
       pick('premiumPromotion') == true ||
       name == 'MiddleSchools Premium' ||
@@ -634,6 +638,102 @@ List<dynamic> msPromoteProfilePosts(
   ];
 }
 
+
+/// Stable feed item height (Home loop root fix, 2027-01-01).
+///
+/// Root cause: offscreen feed cards are disposed and recreated
+/// on scroll-back. A recreated card starts at its loading
+/// height (unknown picture aspect defaults to a 4/5 frame,
+/// unknown video aspect to 16/9, counts/views lines absent),
+/// then grows or collapses to the real height when media
+/// loads. That height change above the viewport shifts every
+/// offset below it, so scrolling back up traps the student
+/// around the same posts: the loop Zenas reported again after
+/// the remembered-aspect fix, because aspect memory is
+/// session-only, is never learned when a card is scrolled past
+/// before its picture finishes loading, and does not cover
+/// video, Promote or Advertisement cards at all.
+///
+/// Fix: remember the tallest measured height of each feed item
+/// (per item identity and card width) and reserve it as a
+/// minimum height on every recreation. A recreated card can
+/// therefore never collapse below the height it already had,
+/// so scroll offsets cannot cycle. Heights persist on device
+/// (bounded, zero network) so the first scroll-back after an
+/// app restart is stable too.
+class MsStableFeedItem extends StatefulWidget {
+  final String stableId;
+  final Widget child;
+  const MsStableFeedItem({super.key, required this.stableId,
+      required this.child});
+  static final Map<String, double> _heights = {};
+  static bool _restoreStarted = false;
+  static bool _saveQueued = false;
+  static double? rememberedHeight(String id, double width) =>
+      _heights['$id@${width.round()}'];
+  static void rememberHeight(String id, double width, double height) {
+    if (height <= 0 || width <= 0) return;
+    final key = '$id@${width.round()}';
+    final old = _heights[key] ?? 0;
+    if (height <= old + 0.5) return;
+    _heights[key] = height;
+    while (_heights.length > 300) {
+      _heights.remove(_heights.keys.first);
+    }
+    if (_saveQueued) return;
+    _saveQueued = true;
+    scheduleMicrotask(() async {
+      _saveQueued = false;
+      try { await LocalCache.put('feed_item_heights', _heights); }
+      catch (_) {}
+    });
+  }
+  static void restoreOnce() {
+    if (_restoreStarted) return;
+    _restoreStarted = true;
+    () async {
+      try {
+        final raw = await LocalCache.get('feed_item_heights');
+        if (raw is Map) {
+          raw.forEach((k, v) {
+            final h = (v as num?)?.toDouble();
+            if (h != null && h > 0) _heights['$k'] = h;
+          });
+        }
+      } catch (_) {}
+    }();
+  }
+  @override State<MsStableFeedItem> createState() =>
+      _MsStableFeedItemState();
+}
+class _MsStableFeedItemState extends State<MsStableFeedItem> {
+  final _key = GlobalKey();
+  double _width = 0;
+  @override void initState() {
+    super.initState();
+    MsStableFeedItem.restoreOnce();
+  }
+  void _measure() {
+    final box = _key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    MsStableFeedItem.rememberHeight(
+        widget.stableId, _width, box.size.height);
+  }
+  @override Widget build(BuildContext c) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    return LayoutBuilder(builder: (c, constraints) {
+      _width = constraints.maxWidth;
+      final remembered = MsStableFeedItem.rememberedHeight(
+          widget.stableId, _width);
+      return ConstrainedBox(
+        key: _key,
+        constraints: BoxConstraints(minHeight: remembered ?? 0),
+        child: widget.child,
+      );
+    });
+  }
+}
+
 class FeedScreen extends StatefulWidget {
   final String scope; final String title;
   const FeedScreen({super.key, required this.scope, required this.title});
@@ -674,6 +774,7 @@ class _FeedScreenState extends State<FeedScreen> {
       load(silent:true, refreshPromoted:domain=='promotions');
     });
     shellTab.addListener(_onShellTab);
+    shellTabReselect.addListener(_onReselect);
     _scroll.addListener(_onFeedScroll);}
   void _applyPendingAtTop(){
     if(!_scroll.hasClients || _feedScrolling) return;
@@ -693,8 +794,28 @@ class _FeedScreenState extends State<FeedScreen> {
       _stale=false; load(silent:true, refreshPromoted:true);
     }
   }
+  bool _reselectRefreshing=false;
+  /// Second tap on the already-open tab (Zenas 2027-01-01):
+  /// go back up to the starting point of the posts and
+  /// auto-refresh itself, exactly like pull-to-refresh
+  /// (Home rotates with the latest post front; School/Class
+  /// reload latest first). Tapping Home from another section
+  /// only switches tab, as before.
+  void _onReselect(){
+    if(shellTabReselect.value.tab!=_tabIndex) return;
+    if(_scroll.hasClients && _scroll.offset>0){
+      final ms=(_scroll.offset/4).clamp(250,600).round();
+      _scroll.animateTo(0,duration:Duration(milliseconds:ms),
+        curve:Curves.easeOut);
+    }
+    if(_reselectRefreshing) return;
+    _reselectRefreshing=true;
+    load(pullRefresh:true,refreshPromoted:true)
+      .whenComplete(()=>_reselectRefreshing=false);
+  }
   @override void dispose(){
     shellTab.removeListener(_onShellTab);
+    shellTabReselect.removeListener(_onReselect);
     _scroll.removeListener(_onFeedScroll);
     _scroll.dispose();
     _pushSub?.cancel();super.dispose();}
@@ -1401,7 +1522,7 @@ class _FeedScreenState extends State<FeedScreen> {
           }
           return false;
         },
-        child:ListView(controller:_scroll,
+        child:ListView(controller:_scroll,cacheExtent:1600,
         padding:const EdgeInsets.fromLTRB(12,6,12,96),children:[
         if(widget.scope=='school') ...[
           schoolHeader(me),const SizedBox(height:12),scopedComposer(me),
@@ -1453,32 +1574,44 @@ class _FeedScreenState extends State<FeedScreen> {
         // the 4th, alternating.
         // Short feeds get exactly one card at the end.
         for (var i=0;i<posts.length;i++) ...[
-          PostCard(key:ValueKey('post-${(posts[i] as Map)['id']}'),
+          MsStableFeedItem(
+            stableId:'post-${(posts[i] as Map)['id']}-'
+              '${'${(posts[i] as Map)['text'] ?? ''}'.length}-'
+              '${(posts[i] as Map)['image'] ?? ''}',
+            child:PostCard(key:ValueKey('post-${(posts[i] as Map)['id']}'),
             post:Map<String,dynamic>.from(posts[i] as Map),
-            onChanged:()=>load(silent:true),scope:widget.scope),
+            onChanged:()=>load(silent:true),scope:widget.scope)),
           const SizedBox(height:12),
           if (cardSlots[i]!=null) ...[
             if (cardSlots[i]!.kind=='promote')
-              PromotedCard(
+              MsStableFeedItem(
+                stableId:'promo-'
+                  '${promotedForSlot(visiblePromoted,cardSlots[i]!.promoIndex)!['promo_id']}',
+                child:PromotedCard(
                 // Slot in the key: sibling slots must never share a key.
                 key:ValueKey('promo-slot-$i-'
                   '${promotedForSlot(visiblePromoted,cardSlots[i]!.promoIndex)!['promo_id']}'),
                 promo:promotedForSlot(
                   visiblePromoted,cardSlots[i]!.promoIndex)!,
-                scope:widget.scope)
+                scope:widget.scope))
             else
-              SponsoredCard(key:ValueKey('sponsored-slot-$i')),
+              MsStableFeedItem(stableId:'sponsored-$i',
+                child:SponsoredCard(key:ValueKey('sponsored-slot-$i'))),
             const SizedBox(height:12)],
         ],
         if (posts.length<2 && cardSlots[-1]!=null) ...[
           if (cardSlots[-1]!.kind=='promote')
-            PromotedCard(
+            MsStableFeedItem(
+              stableId:'promo-'
+                '${promotedForSlot(visiblePromoted,0)!['promo_id']}',
+              child:PromotedCard(
               key:ValueKey('promo-slot-short-'
                 '${promotedForSlot(visiblePromoted,0)!['promo_id']}'),
               promo:promotedForSlot(visiblePromoted,0)!,
-              scope:widget.scope)
+              scope:widget.scope))
           else
-            const SponsoredCard(key:ValueKey('sponsored-short'))],
+            const MsStableFeedItem(stableId:'sponsored-short',
+              child:SponsoredCard(key:ValueKey('sponsored-short')))],
       ]))),
       // Correction 8 Home bubble: round Create Post button floating
       // bottom-right, above the bottom navigation (circled by
@@ -2007,6 +2140,12 @@ class _PromotedCardState extends State<PromotedCard> {
     }
   }
   @override Widget build(BuildContext c){
+    if (internal &&
+        ('${pr['post_id'] ?? ''}'.trim().isEmpty ||
+         '${pr['author_id'] ?? ''}'.trim().isEmpty ||
+         '${pr['name'] ?? ''}'.trim().isEmpty)) {
+      return const SizedBox.shrink();
+    }
     final media=ApiClient.instance
       .mediaUrl(pr['creative'] ?? pr['image']);
     final counts=countsRow(c);

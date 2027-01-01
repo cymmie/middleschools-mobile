@@ -7,7 +7,20 @@ import 'lite_data.dart';
 
 class ApiException implements Exception {
   final String message; final int status;
-  ApiException(this.message, this.status);
+  final String? path; final String? contentType;
+  final String? errorCode; final String? rayId;
+  final bool malformedBody;
+  ApiException(this.message, this.status, {this.path,
+    this.contentType, this.errorCode, this.rayId,
+    this.malformedBody=false});
+  /// Safe diagnostic line: never password, cookie or token.
+  String get diagnostic => [
+    if(path!=null) 'path=$path', 'status=$status',
+    if(contentType!=null) 'content-type=$contentType',
+    if(errorCode!=null) 'code=$errorCode',
+    if(rayId!=null) 'ray=$rayId',
+    if(malformedBody) 'malformed-body=true',
+  ].join(' ');
   @override String toString() => message;
 }
 
@@ -78,6 +91,7 @@ class ApiClient {
   // flight for the old student cannot refill the caches
   // after they were cleared for the new one.
   int _cacheGeneration = 0;
+  bool _lastHadSessionCookie=false;
   void _clearEtagCache() {
     _cacheGeneration++;
     _etagCache.clear();
@@ -85,11 +99,15 @@ class ApiClient {
     _communitiesCache = null;
     _communitiesAt = null;
   }
-  dynamic _decode(http.Response r, [String category = 'api']) {
+  dynamic _decode(http.Response r,
+      [String category = 'api', String? path]) {
     MsDataMeter.instance.record(category, down: r.bodyBytes.length);
-    dynamic body;
-    try { body = r.body.isEmpty ? <String,dynamic>{} : jsonDecode(r.body); } catch (_) { body = <String,dynamic>{}; }
+    dynamic body; var malformed=false;
+    try { body = r.body.isEmpty ? <String,dynamic>{} : jsonDecode(r.body); }
+    catch (_) { body = <String,dynamic>{}; malformed=true; }
     final setCookie = r.headers['set-cookie'];
+    _lastHadSessionCookie = setCookie != null &&
+        RegExp(r'ms_session=([^;]+)').hasMatch(setCookie);
     if (setCookie != null && setCookie.contains('ms_session=')) {
       final m = RegExp(r'ms_session=([^;]*)').firstMatch(setCookie);
       if (m != null) {
@@ -98,8 +116,26 @@ class ApiClient {
       }
     }
     if (r.statusCode < 200 || r.statusCode >= 300) {
-      final msg = body is Map && body['error'] != null ? '${body['error']}' : 'Request failed (${r.statusCode}). Check your connection and try again.';
-      throw ApiException(msg, r.statusCode);
+      final backendMsg = body is Map && body['error'] != null
+          ? '${body['error']}'.trim() : '';
+      final msg = backendMsg.isNotEmpty ? backendMsg
+        : r.statusCode==503
+          ? 'MiddleSchools is very busy right now. Please wait a few minutes and try again.'
+          : 'Request failed (${r.statusCode}). Check your connection and try again.';
+      throw ApiException(msg, r.statusCode, path:path,
+        contentType:r.headers['content-type'],
+        errorCode: body is Map
+          ? '${body['code'] ?? body['errorCode'] ?? ''}'.trim().isEmpty
+            ? null : '${body['code'] ?? body['errorCode']}'
+          : null,
+        rayId:r.headers['cf-ray'], malformedBody:malformed);
+    }
+    if (malformed) {
+      throw ApiException(
+        'MiddleSchools sent an unreadable reply. Please try again.',
+        r.statusCode, path:path,
+        contentType:r.headers['content-type'],
+        rayId:r.headers['cf-ray'], malformedBody:true);
     }
     return body;
   }
@@ -139,7 +175,7 @@ class ApiClient {
       MsDataMeter.instance.record(category, down: r.bodyBytes.length);
       return cached.$2;
     }
-    final body = _decode(r, category);
+    final body = _decode(r, category, path);
     final etag = r.headers['etag'];
     if (generation == _cacheGeneration &&
         etag != null && etag.isNotEmpty && r.bodyBytes.length <= 262144) {
@@ -195,11 +231,11 @@ class ApiClient {
     }
   }
   Future<dynamic> postJson(String path, [Map<String,dynamic> body = const {}, Duration timeout = const Duration(seconds:25)]) async =>
-      _decode(await _client.post(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(timeout));
+      _decode(await _client.post(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(timeout), 'api', path);
   Future<dynamic> patchJson(String path, Map<String,dynamic> body) async =>
-      _decode(await _client.patch(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(const Duration(seconds:25)));
+      _decode(await _client.patch(Uri.parse('$base$path'), headers:_headers, body:jsonEncode(body)).timeout(const Duration(seconds:25)), 'api', path);
   Future<dynamic> deleteJson(String path) async =>
-      _decode(await _client.delete(Uri.parse('$base$path'), headers:_headers).timeout(const Duration(seconds:25)));
+      _decode(await _client.delete(Uri.parse('$base$path'), headers:_headers).timeout(const Duration(seconds:25)), 'api', path);
 
   /// True only for accounts created after email confirmation
   /// launched that have not confirmed yet. Existing accounts are
@@ -208,12 +244,36 @@ class ApiClient {
       user?['emailConfirmationRequired'] == true;
   String get myEmail => '${user?['email'] ?? ''}';
   Future<Map<String,dynamic>> login(String email, String password) async {
+    final oldCookie=cookie, oldUser=user;
     final r = await postJson('/api/auth/login', {'email':email.trim(),'password':password});
+    final map = r is Map ? Map<String,dynamic>.from(r) : <String,dynamic>{};
+    if (map['user'] is! Map || !_lastHadSessionCookie || !signedIn) {
+      cookie=oldCookie; user=oldUser; await _persist();
+      throw ApiException(
+        'Login did not create a session. Please try again.', 502,
+        path:'/api/auth/login',
+        errorCode: map['user'] is! Map ? 'missing_user' : 'missing_session_cookie');
+    }
     _clearEtagCache();
-    user = Map<String,dynamic>.from((r as Map)['user'] as Map);
+    user = Map<String,dynamic>.from(map['user'] as Map);
     await _persist();
+    try {
+      final me = await refreshMe();
+      if (me==null) {
+        throw ApiException(
+          'Login session could not be verified. Please try again.',
+          502, path:'/api/me', errorCode:'session_not_verified');
+      }
+    } on ApiException catch(e) {
+      // A busy/unavailable backend must not destroy the new
+      // valid local session; only a dead-session answer does.
+      if (e.status!=503 && e.status<500) {
+        cookie=oldCookie; user=oldUser; await _persist();
+        rethrow;
+      }
+    }
     _notifyAccountChange();
-    return Map<String,dynamic>.from(r);
+    return map;
   }
   Future<Map<String,dynamic>> signup(Map<String,dynamic> body) async {
     final r = await postJson('/api/auth/signup', body);
@@ -306,7 +366,7 @@ class ApiClient {
     final sentBytes = req.files.fold<int>(0,(a,f)=>a+f.length);
     final res=await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds:120)));
     MsDataMeter.instance.record('upload', up: sentBytes);
-    return Map<String,dynamic>.from(_decode(res) as Map);
+    return Map<String,dynamic>.from(_decode(res, 'api', '/api/upload') as Map);
   }
   /// Backfill Lite companions for an existing own/official
   /// key (POST /api/upload/lite-companions). The original

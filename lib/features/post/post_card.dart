@@ -160,6 +160,11 @@ bool msIsPremiumOfficialPost(Map post){
 }
 String msPremiumPostButtonLabel(bool viewerPremium)=>
     viewerPremium ? 'Verified' : 'Get Verified';
+bool msIsPromoteOfficialPost(Map post){
+  final a=post['author'];
+  final name=a is Map ? '${a['name'] ?? ''}' : '${post['name'] ?? ''}';
+  return name.trim()=='Promote';
+}
 
 /// Correction 6: record one view per post per app session,
 /// like the PWA IntersectionObserver (threshold 0.5, once,
@@ -569,6 +574,36 @@ class _PostCardState extends State<PostCard>
               ]))))));
   }
 
+  Widget promotePostButton(BuildContext c)=>Semantics(
+    button:true,label:'Promote',
+    child:Material(color:Colors.transparent,
+      borderRadius:BorderRadius.circular(999),
+      child:InkWell(
+        key:const ValueKey('promote-post-button'),
+        borderRadius:BorderRadius.circular(999),
+        onTap:()=>Navigator.push(c,MaterialPageRoute(
+          builder:(_)=>const PromoteScreen())),
+        child:Ink(
+          decoration:BoxDecoration(
+            borderRadius:BorderRadius.circular(999),
+            gradient:const LinearGradient(
+              begin:Alignment.topLeft,end:Alignment.bottomRight,
+              colors:[Color(0xFFF6C453),Color(0xFFD4A017),
+                Color(0xFFF9E08A)]),
+            boxShadow:const[BoxShadow(
+              color:Color(0x73D4A017),blurRadius:10,
+              offset:Offset(0,2))]),
+          child:const Padding(
+            padding:EdgeInsets.symmetric(horizontal:12,vertical:7),
+            child:Row(mainAxisSize:MainAxisSize.min,children:[
+              Icon(ExpoIcons.campaign_outlined,size:15,
+                color:Color(0xFF4A3200)),
+              SizedBox(width:5),
+              Text('Promote',maxLines:1,softWrap:false,
+                style:TextStyle(fontSize:13,
+                  fontWeight:FontWeight.w800,
+                  color:Color(0xFF4A3200))),
+            ]))))));
   Widget labelledAction({required Widget icon,required String label,
       String? count,required VoidCallback? onTap})=>Expanded(child:InkWell(
     onTap:onTap,
@@ -602,6 +637,7 @@ class _PostCardState extends State<PostCard>
     final shares='${msPostShareCount(p)}';
     final views=msPostViews(p);
     final premiumPost=msIsPremiumOfficialPost(p);
+    final promotePost=msIsPromoteOfficialPost(p);
     final scoped=widget.scope=='school' || widget.scope=='class';
     return Container(decoration:msCardDecoration(c),
       child:Material(color:Colors.transparent,
@@ -678,6 +714,7 @@ class _PostCardState extends State<PostCard>
                 // shows the gold Get Verified / Verified button
                 // where other posts show the comments count.
                 if(premiumPost) premiumPostButton(c)
+                else if(promotePost) promotePostButton(c)
                 else countAction(
                   icon:Icon(ExpoIcons.mode_comment_outlined,size:20,color:ink),
                   count:comments,onTap:openComments),
@@ -688,7 +725,7 @@ class _PostCardState extends State<PostCard>
                 // PWA Premium post bar is Like / Share only; Save
                 // stays in the three-dot menu, and the gold
                 // button needs the width on a 390px card.
-                if(!premiumPost) IconButton(
+                if(!premiumPost && !promotePost) IconButton(
                   icon:Icon(saved?ExpoIcons.bookmark:ExpoIcons.bookmark_outline,
                     size:20,color:ink),
                   visualDensity:VisualDensity.compact,
@@ -710,6 +747,7 @@ class _PostCardState extends State<PostCard>
                   // Same PWA rule in School/Class: Premium post
                   // carries the gold button, no Comment action.
                   if(premiumPost) premiumPostButton(c)
+                  else if(promotePost) promotePostButton(c)
                   else labelledAction(
                     icon:Icon(ExpoIcons.mode_comment_outlined,size:18,color:ink),
                     label:'Comment',count:comments,onTap:openComments),

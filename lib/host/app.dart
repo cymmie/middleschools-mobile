@@ -154,7 +154,7 @@ class _HostShellState extends State<HostShell>
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.53',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.54',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -307,7 +307,7 @@ class _HostShellState extends State<HostShell>
               const SizedBox.shrink(),
         ])),
       ]),
-      bottomNavigationBar:MsBottomNav(selected:index,onTap:(v){shellTab.value=v;setState(()=>_select(v));}),
+      bottomNavigationBar:MsBottomNav(selected:index,onTap:(v){if(v==index){msReselectShellTab(v);return;}shellTab.value=v;setState(()=>_select(v));}),
     ));
 }
 

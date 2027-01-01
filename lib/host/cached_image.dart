@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'api_client.dart';
+import 'cache_sync.dart';
 import 'lite_data.dart';
 import 'expo_icons.dart';
 import 'media_cache.dart';
@@ -98,11 +99,42 @@ bool _isAnimatedUrl(String url) {
 /// exact final height, so loading-to-loaded cannot move
 /// the scroll position. Session memory only, no data cost.
 final _msKnownImageAspects = <String, double>{};
-double? msKnownImageAspect(String url) =>
-    _msKnownImageAspects[url.split('?').first];
+bool _msAspectsRestoreStarted = false;
+bool _msAspectsSaveQueued = false;
+double? msKnownImageAspect(String url) {
+  _msRestoreImageAspectsOnce();
+  return _msKnownImageAspects[url.split('?').first];
+}
+void _msRestoreImageAspectsOnce() {
+  if (_msAspectsRestoreStarted) return;
+  _msAspectsRestoreStarted = true;
+  () async {
+    try {
+      final raw = await LocalCache.get('image_aspects');
+      if (raw is Map) {
+        raw.forEach((k, v) {
+          final a = (v as num?)?.toDouble();
+          if (a != null && a > 0.2 && a < 5) {
+            _msKnownImageAspects['$k'] = a;
+          }
+        });
+      }
+    } catch (_) {}
+  }();
+}
 void msRememberImageAspect(String url, double aspect) {
   if (aspect > 0.2 && aspect < 5) {
     _msKnownImageAspects[url.split('?').first] = aspect;
+    while (_msKnownImageAspects.length > 300) {
+      _msKnownImageAspects.remove(_msKnownImageAspects.keys.first);
+    }
+    if (_msAspectsSaveQueued) return;
+    _msAspectsSaveQueued = true;
+    scheduleMicrotask(() async {
+      _msAspectsSaveQueued = false;
+      try { await LocalCache.put('image_aspects', _msKnownImageAspects); }
+      catch (_) {}
+    });
   }
 }
 
@@ -213,6 +245,11 @@ class _MsCachedImageState extends State<MsCachedImage> {
             : MsMediaCache.fileFor(url, kind: widget.cacheKind);
     _future = future;
     future.then((file) {
+      // Learn the aspect even when the card was scrolled past
+      // and disposed before the picture arrived: otherwise the
+      // next scroll-back reserves the wrong 4/5 frame again
+      // and the feed loops (2027-01-01).
+      if (file != null && widget.reserveAspect) _learnAspect(file);
       if (file != null || !mounted || _loadedFor != url) return;
       // Gated by the auto-download choice, or permanently
       // gone (401/403/404 remembered by MsMediaCache):
