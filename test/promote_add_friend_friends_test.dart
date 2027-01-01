@@ -1,4 +1,4 @@
-// v0.3.54 Promote Add friend already-friends: an add_friend
+// v0.3.55 Promote Add friend already-friends: an add_friend
 // purpose promoted card showed "Add friend" to a viewer who
 // was already friends with the author (Zenas screenshot).
 // Correct: friends shows Friends (disabled), requested shows
@@ -127,10 +127,10 @@ void main() {
     expect(out!['friendStatus'], 'friends');
   });
 
-  test('version markers v0.3.54', () {
+  test('version markers v0.3.55', () {
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 0.3.54+57'));
+        contains('version: 0.3.55+58'));
     expect(File('lib/host/app.dart').readAsStringSync(),
-        contains("Text('v0.3.54'"));
+        contains("Text('v0.3.55'"));
   });
 }

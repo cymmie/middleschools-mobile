@@ -13,6 +13,26 @@ import 'confirm_email_screen.dart';
 /// password, black Log In, or, New to MiddleSchools Create
 /// account. Register approved with no date of birth, never asked:
 /// full name, email, password, school from 68 in Saki, class.
+/// Registration classes exactly as the webpage: no A/B arms.
+/// Server-declared through /api/schools (feature host), so this
+/// list can change without an app rebuild; this is the offline
+/// fallback and must stay identical to the webpage list.
+const registrationClassesFallback = <String>[
+  'JSS 1', 'JSS 2', 'JSS 3', 'SSS 1', 'SSS 2', 'SSS 3',
+  'Teacher', 'Parent / Guardian',
+];
+List<String> registrationClassOptions(dynamic declared) {
+  if (declared is List) {
+    final out = <String>[];
+    for (final v in declared) {
+      final s = '$v'.trim();
+      if (s.isNotEmpty && s.length <= 30 && !out.contains(s)) out.add(s);
+      if (out.length >= 24) break;
+    }
+    if (out.isNotEmpty) return out;
+  }
+  return registrationClassesFallback;
+}
 class LoginScreen extends StatefulWidget {
   final VoidCallback onSignedIn;
   const LoginScreen({super.key, required this.onSignedIn});
@@ -23,11 +43,16 @@ class _LoginScreenState extends State<LoginScreen> {
   final name=TextEditingController(); String? classLevel;
   bool busy=false; bool signup=false; bool showPassword=false; bool acceptedTerms=false;
   String? school; List<dynamic> schools=[];
+  List<String> classes=registrationClassesFallback;
   @override void initState(){super.initState();loadSchools();}
   @override void dispose(){email.dispose();password.dispose();name.dispose();super.dispose();}
   Future<void> loadSchools() async {
     try{ final r=await ApiClient.instance.getJson('/api/schools');
-      if(mounted) setState(()=>schools=((r as Map)['schools'] as List?)??[]);
+      if(mounted) setState((){
+        schools=((r as Map)['schools'] as List?)??[];
+        classes=registrationClassOptions(r['classes']);
+        if(classLevel!=null && !classes.contains(classLevel)) classLevel=null;
+      });
     }catch(_){}
   }
   Future<void> submit() async {
@@ -36,6 +61,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if(signup){
         if(!acceptedTerms) throw ApiException('Accept the Terms and Conditions to create your account.',400);
         if(school==null) throw ApiException('Choose your school from the list.',400);
+        if(classLevel==null) throw ApiException('Choose your class from the list.',400);
         // source mobile: Brevo emails a 6-digit confirmation
         // code; the Confirm your email section validates it.
         await ApiClient.instance.signup({'name':name.text.trim(),'email':email.text.trim(),
@@ -300,8 +326,8 @@ class _LoginScreenState extends State<LoginScreen> {
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 label('Class'),
                 DropdownButtonFormField<String>(value:classLevel,isExpanded:true,
-                  decoration:field('e.g. JSS 1A',ExpoIcons.menu_book_outlined),
-                  items:[for(final cl in ['JSS 1A','JSS 1B','JSS 2A','JSS 2B','JSS 3A','JSS 3B','SS 1A','SS 1B','SS 2A','SS 2B','SS 3A','SS 3B'])
+                  decoration:field('Choose your class',ExpoIcons.menu_book_outlined),
+                  items:[for(final cl in classes)
                     DropdownMenuItem(value:cl,child:Text(cl))],
                   onChanged:(v)=>setState(()=>classLevel=v)),
               ])),

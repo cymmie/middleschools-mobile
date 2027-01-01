@@ -83,10 +83,10 @@ void main() {
     expect(call, contains('meeting=\$suffix'));
   });
 
-  test('version v0.3.54+57 and workflow includes this test', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.54+57'));
+  test('version v0.3.55+58 and workflow includes this test', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.55+58'));
     final wf = read('.github/workflows/build.yml');
-    expect(wf, contains('v0.3.54'));
+    expect(wf, contains('v0.3.55'));
     expect(wf, contains('test/call_deep_audit_test.dart'));
     expect(wf, contains('--no-tree-shake-icons'));
   });
