@@ -148,7 +148,7 @@ void main() {
     );
     final workflow = read('.github/workflows/build.yml');
     expect(workflow, contains('v0.3.56'));
-    expect(workflow, contains('UI-evidence-v0.3.55.zip'));
+    expect(workflow, contains('UI-evidence-v0.3.56.zip'));
     expect(workflow, contains('test/home_post_loop_test.dart'));
     expect(workflow, contains('--no-tree-shake-icons'));
   });

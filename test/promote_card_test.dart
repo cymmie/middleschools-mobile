@@ -696,7 +696,7 @@ void main() {
         contains('Version 0.3.56'));
     final workflow = read('.github/workflows/build.yml');
     expect(workflow, contains('v0.3.56'));
-    expect(workflow, contains('UI-evidence-v0.3.55.zip'));
+    expect(workflow, contains('UI-evidence-v0.3.56.zip'));
     expect(workflow, contains('--no-tree-shake-icons'));
     expect(workflow, contains('test/promote_card_test.dart'));
     for (final path in [
