@@ -240,9 +240,9 @@ void main() {
     });
   });
 
-  test('version v0.3.56+59 and workflow includes this test', () {
+  test('version v0.3.57+60 and workflow includes this test', () {
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 0.3.56+59'));
+        contains('version: 0.3.57+60'));
     expect(File('.github/workflows/build.yml').readAsStringSync(),
         contains('test/call_audit_fix_test.dart'));
   });

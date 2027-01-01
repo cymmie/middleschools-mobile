@@ -139,16 +139,16 @@ void main() {
     });
   });
 
-  test('version prepared v0.3.56+59 everywhere', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.56+59'));
-    expect(read('lib/host/app.dart'), contains('v0.3.56'));
+  test('version prepared v0.3.57+60 everywhere', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.57+60'));
+    expect(read('lib/host/app.dart'), contains('v0.3.57'));
     expect(
       read('lib/features/settings/settings_screen.dart'),
-      contains('Version 0.3.56'),
+      contains('Version 0.3.57'),
     );
     final workflow = read('.github/workflows/build.yml');
-    expect(workflow, contains('v0.3.56'));
-    expect(workflow, contains('UI-evidence-v0.3.56.zip'));
+    expect(workflow, contains('v0.3.57'));
+    expect(workflow, contains('UI-evidence-v0.3.57.zip'));
     expect(workflow, contains('test/home_post_loop_test.dart'));
     expect(workflow, contains('--no-tree-shake-icons'));
   });

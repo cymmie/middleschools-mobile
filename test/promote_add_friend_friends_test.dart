@@ -129,8 +129,8 @@ void main() {
 
   test('version markers v0.3.55', () {
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 0.3.56+59'));
+        contains('version: 0.3.57+60'));
     expect(File('lib/host/app.dart').readAsStringSync(),
-        contains("Text('v0.3.56'"));
+        contains("Text('v0.3.57'"));
   });
 }

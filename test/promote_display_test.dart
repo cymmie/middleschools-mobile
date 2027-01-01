@@ -65,9 +65,9 @@ void main() {
   });
 
   test('version markers v0.3.55', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.56+59'));
-    expect(read('lib/host/app.dart'), contains("Text('v0.3.56'"));
+    expect(read('pubspec.yaml'), contains('version: 0.3.57+60'));
+    expect(read('lib/host/app.dart'), contains("Text('v0.3.57'"));
     expect(read('lib/features/settings/settings_screen.dart'),
-        contains('Version 0.3.56'));
+        contains('Version 0.3.57'));
   });
 }

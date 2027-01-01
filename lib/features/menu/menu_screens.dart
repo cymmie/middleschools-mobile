@@ -15,6 +15,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../host/lite_media.dart';
 import '../class/timetable.dart';
 import '../profile/profile_screen.dart';
+import 'payment_browser.dart';
 
 /// Premium helpers shared by the approved menu sections: soft-shadow
 /// cards, illustrated-feel coloured icon tiles, confetti dots and
@@ -3818,9 +3819,20 @@ class _PremiumScreenState extends State<PremiumScreen> {
       if (link.isEmpty) {
         setState(() => status = '${r['message'] ?? 'Payment opening soon.'}');
       } else {
-        await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-        setState(() => status =
-            'Complete bank transfer in Flutterwave, then tap Check payment. Webhook also confirms automatically.');
+        // In-app browser: student never leaves MiddleSchools.
+        // Success closes the window and confirms at once;
+        // cancel/close returns unverified, no charge, and the
+        // saved tx_ref still recovers a truly paid payment.
+        final ret = await openPaymentBrowser(
+            context, link, 'Get Verified - ₦1,000');
+        if (!mounted) return;
+        if (ret.cancelled) {
+          setState(() => status =
+              'Payment cancelled. No charge was made and Premium was not activated. If you already paid, tap Check payment.');
+        } else {
+          setState(() => status = 'Confirming your payment...');
+          await check();
+        }
       }
     } catch (e) {
       setState(() => status = '$e');
@@ -4344,6 +4356,8 @@ class _PromoteScreenState extends State<PromoteScreen> {
     super.initState();
     selectedPostId = widget.postId;
     if (selectedPostId == null) loadOwnPosts();
+    // Recovery: paid promotion confirms once on reopen.
+    _confirmPromo();
   }
 
   Future<void> loadOwnPosts() async {
@@ -4489,6 +4503,30 @@ class _PromoteScreenState extends State<PromoteScreen> {
     ('add_friend', 'Add friend', 'assets/art/promote-addfriend.png'),
   ];
   bool get freePromote => ApiClient.instance.freePromote;
+  String get _promoTxKey => 'ms_promote_tx_${ApiClient.instance.myId}';
+  Future<void> _savePromoTx(String tx) async {
+    final p = await SharedPreferences.getInstance();
+    if (tx.isEmpty) { await p.remove(_promoTxKey); }
+    else { await p.setString(_promoTxKey, tx); }
+  }
+  Future<void> _confirmPromo() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final tx = p.getString(_promoTxKey) ?? '';
+      if (tx.isEmpty) return;
+      final r = await ApiClient.instance
+          .postJson('/api/promote/confirm', {'tx_ref': tx}) as Map;
+      if (r['status'] == 'paid' || r['status'] == 'active') {
+        await _savePromoTx('');
+      }
+      if (mounted) {
+        setState(() => status =
+            '${r['message'] ?? 'Payment not confirmed yet. If you paid, reopen Promote to check again.'}');
+      }
+    } catch (e) {
+      if (mounted) setState(() => status = '$e');
+    }
+  }
   Future<void> buy() async {
     final postId = selectedPostId;
     if (postId == null || postId.isEmpty) {
@@ -4506,9 +4544,17 @@ class _PromoteScreenState extends State<PromoteScreen> {
       else if (link.isEmpty)
         setState(() => status = '${r['message'] ?? 'Payment opening soon.'}');
       else {
-        await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
-        setState(() => status =
-            'Complete payment in Flutterwave. Promotion activates after verified payment.');
+        await _savePromoTx('${r['tx_ref'] ?? ''}');
+        final ret =
+            await openPaymentBrowser(context, link, 'Promote your post');
+        if (!mounted) return;
+        if (ret.cancelled) {
+          setState(() => status =
+              'Payment cancelled. No charge was made and the promotion was not activated. If you already paid, reopen Promote to confirm.');
+        } else {
+          setState(() => status = 'Confirming your payment...');
+          await _confirmPromo();
+        }
       }
     } catch (e) {
       setState(() => status = '$e');

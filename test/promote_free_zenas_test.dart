@@ -12,12 +12,63 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
 import 'package:middleschools/features/menu/menu_screens.dart'
     show PromoteScreen;
 import 'package:middleschools/host/api_client.dart';
 
+class _FakeController extends PlatformWebViewController
+    with MockPlatformInterfaceMixin {
+  _FakeController() : super.implementation(
+            const PlatformWebViewControllerCreationParams());
+  @override
+  Future<void> loadRequest(LoadRequestParams params) async {}
+  @override
+  Future<void> setJavaScriptMode(JavaScriptMode mode) async {}
+  @override
+  Future<void> setBackgroundColor(Color color) async {}
+  @override
+  Future<void> setPlatformNavigationDelegate(
+      PlatformNavigationDelegate handler) async {}
+}
+class _FakeDelegate extends PlatformNavigationDelegate
+    with MockPlatformInterfaceMixin {
+  _FakeDelegate() : super.implementation(
+            const PlatformNavigationDelegateCreationParams());
+  @override
+  Future<void> setOnNavigationRequest(
+      NavigationRequestCallback cb) async {}
+  @override
+  Future<void> setOnProgress(ProgressCallback cb) async {}
+}
+class _FakeWidget extends PlatformWebViewWidget
+    with MockPlatformInterfaceMixin {
+  _FakeWidget() : super.implementation(
+            PlatformWebViewWidgetCreationParams(
+                controller: _FakeController()));
+  @override
+  Widget build(BuildContext context) =>
+      const SizedBox.expand(child: Text('fake-webview'));
+}
+class _FakePlatform extends WebViewPlatform with MockPlatformInterfaceMixin {
+  @override
+  PlatformWebViewController createPlatformWebViewController(
+          PlatformWebViewControllerCreationParams params) =>
+      _FakeController();
+  @override
+  PlatformNavigationDelegate createPlatformNavigationDelegate(
+          PlatformNavigationDelegateCreationParams params) =>
+      _FakeDelegate();
+  @override
+  PlatformWebViewWidget createPlatformWebViewWidget(
+          PlatformWebViewWidgetCreationParams params) =>
+      _FakeWidget();
+}
+
 void main() {
+  WebViewPlatform.instance = _FakePlatform();
   final requests = <Map>[];
   final launches = <String>[];
   Map checkoutResponse = {};
@@ -128,11 +179,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
 
     expect(requests, hasLength(1));
-    expect(launches, ['https://checkout.example/pay']);
-    expect(
-        find.text(
-            'Complete payment in Flutterwave. Promotion activates after verified payment.'),
-        findsOneWidget);
+    // In-app browser (v0.3.57): Flutterwave opens inside the
+    // app, never an external launch.
+    expect(launches, isEmpty);
+    expect(find.text('Promote your post'), findsOneWidget);
   });
 
   test('freePromote flag defaults false without backend flag', () {
