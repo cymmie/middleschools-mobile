@@ -25,7 +25,7 @@ void main() {
     expect(src.contains('for(final cl in classes)'), isTrue);
     expect(RegExp(r"'(JSS|SS) [123][AB]'").hasMatch(src), isFalse);
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 0.3.55+58'));
+        contains('version: 0.3.56+59'));
     expect(File('.github/workflows/build.yml').readAsStringSync(),
         contains('registration_classes_v0355_test.dart'));
   });

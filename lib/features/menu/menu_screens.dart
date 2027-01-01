@@ -1,6 +1,7 @@
 import 'dart:convert';
 import '../../host/expo_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -3773,13 +3774,37 @@ String msPremiumDateText(DateTime d) {
 class _PremiumScreenState extends State<PremiumScreen> {
   bool busy = false;
   String status = '';
+  // Build166: Flutterwave opens externally and its redirect
+  // lands on the web app, so returning to mobile never sent
+  // tx_ref and Check payment only refreshed the profile - a
+  // paid student stayed basic. The tx_ref is kept on device
+  // (per account) and confirmed with the backend, which
+  // re-verifies with Flutterwave before activating Premium.
+  String get _txKey =>
+      'ms_premium_tx_${ApiClient.instance.myId}';
+  Future<String> _savedTx() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString(_txKey) ?? '';
+  }
+  Future<void> _saveTx(String tx) async {
+    final p = await SharedPreferences.getInstance();
+    if (tx.isEmpty) { await p.remove(_txKey); }
+    else { await p.setString(_txKey, tx); }
+  }
   @override
   void initState() {
     super.initState();
     // One quiet refresh so Subscribed/valid-till is current,
-    // never a stale cached user. No polling.
-    ApiClient.instance.refreshMe().then((_) {
-      if (mounted) setState(() {});
+    // never a stale cached user. No polling. If a payment was
+    // started on this phone and Premium is not active yet,
+    // confirm it once on open (paid while away activates).
+    ApiClient.instance.refreshMe().then((_) async {
+      if (!mounted) return;
+      setState(() {});
+      if (!ApiClient.instance.isPremium &&
+          (await _savedTx()).isNotEmpty) {
+        await check(quiet: true);
+      }
     }).catchError((_) => null);
   }
 
@@ -3789,6 +3814,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
       final r =
           await ApiClient.instance.postJson('/api/verified/checkout') as Map;
       final link = '${r['link'] ?? ''}';
+      await _saveTx('${r['tx_ref'] ?? ''}');
       if (link.isEmpty) {
         setState(() => status = '${r['message'] ?? 'Payment opening soon.'}');
       } else {
@@ -3802,14 +3828,28 @@ class _PremiumScreenState extends State<PremiumScreen> {
     if (mounted) setState(() => busy = false);
   }
 
-  Future<void> check() async {
+  Future<void> check({bool quiet = false}) async {
     try {
+      // Confirm with the backend (it re-verifies the exact
+      // tx_ref with Flutterwave; with no saved tx_ref it
+      // recovers this student's newest pending payment),
+      // then refresh the profile so Subscribed shows at once.
+      final tx = await _savedTx();
+      final r = await ApiClient.instance.postJson(
+          '/api/verified/confirm',
+          {if (tx.isNotEmpty) 'tx_ref': tx}) as Map;
       await ApiClient.instance.refreshMe();
+      if (ApiClient.instance.isPremium || r['status'] == 'paid') {
+        await _saveTx('');
+      }
+      if (!mounted) return;
       setState(() => status = ApiClient.instance.isPremium
           ? 'Premium active. Blue badge, calls and premium pack unlocked.'
-          : 'Payment not confirmed yet. If you paid, wait a moment and check again.');
+          : quiet
+              ? status
+              : '${r['message'] ?? 'Payment not confirmed yet. If you paid, wait a moment and check again.'}');
     } catch (e) {
-      setState(() => status = '$e');
+      if (!quiet && mounted) setState(() => status = '$e');
     }
   }
 
@@ -4247,7 +4287,7 @@ class _PremiumScreenState extends State<PremiumScreen> {
                   SizedBox(
                       height: 30,
                       child: OutlinedButton(
-                          onPressed: check,
+                          onPressed: () => check(),
                           style: OutlinedButton.styleFrom(
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 12),
