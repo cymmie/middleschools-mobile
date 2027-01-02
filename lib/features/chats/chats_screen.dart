@@ -17,6 +17,7 @@ export '../../host/stickers.dart';
 import '../../host/crypto_keys.dart';
 import '../../host/offline.dart';
 import '../../host/push_calls.dart';
+import '../../host/realtime.dart';
 import '../../host/cache_sync.dart';
 import '../menu/menu_screens.dart';
 import '../calls/call_screen.dart';
@@ -2735,12 +2736,28 @@ class _DmScreenState extends State<DmScreen> {
     _pushSub=PushCalls.events.stream.listen((d){
       if(isChatPushKind('${d['kind'] ?? ''}')) load(silent:true);
     });
-    _syncTimer=Timer.periodic(const Duration(seconds:60),(_) {
-      if(mounted &&
-          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
-        load(silent:true);
-      }
-    });
+    // Idle rule: reconcile backs off 60s,120s,300s cap, and
+    // while the realtime socket path is healthy it does not
+    // fetch at all (changed signals + FCM already sync this
+    // chat; a timer fetch would only burn quota). It fetches
+    // only when the socket is failing, as the missed-signal
+    // safety net. Push still syncs at once either way.
+    var idleStep=0;
+    void scheduleReconcile(){
+      const ladder=[60,120,300];
+      _syncTimer=Timer(Duration(seconds:ladder[idleStep]),(){
+        if(mounted && !MsRealtime.instance.healthy &&
+            WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
+          final before=messages.length;
+          load(silent:true).then((_){
+            idleStep=messages.length>before?0:
+              (idleStep<2?idleStep+1:2);
+          });
+        }
+        if(mounted) scheduleReconcile();
+      });
+    }
+    scheduleReconcile();
     await load(silent:true);
   }
   void _pingTyping(String v){
@@ -3297,12 +3314,28 @@ class _GroupScreenState extends State<GroupScreen> {
     _pushSub=PushCalls.events.stream.listen((d){
       if(isChatPushKind('${d['kind'] ?? ''}')) load(silent:true);
     });
-    _syncTimer=Timer.periodic(const Duration(seconds:60),(_) {
-      if(mounted &&
-          WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
-        load(silent:true);
-      }
-    });
+    // Idle rule: reconcile backs off 60s,120s,300s cap, and
+    // while the realtime socket path is healthy it does not
+    // fetch at all (changed signals + FCM already sync this
+    // chat; a timer fetch would only burn quota). It fetches
+    // only when the socket is failing, as the missed-signal
+    // safety net. Push still syncs at once either way.
+    var idleStep=0;
+    void scheduleReconcile(){
+      const ladder=[60,120,300];
+      _syncTimer=Timer(Duration(seconds:ladder[idleStep]),(){
+        if(mounted && !MsRealtime.instance.healthy &&
+            WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed) {
+          final before=messages.length;
+          load(silent:true).then((_){
+            idleStep=messages.length>before?0:
+              (idleStep<2?idleStep+1:2);
+          });
+        }
+        if(mounted) scheduleReconcile();
+      });
+    }
+    scheduleReconcile();
     await load(silent:true);
   }
   void _pingTyping(String v){

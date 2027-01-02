@@ -156,7 +156,7 @@ class _HostShellState extends State<HostShell>
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.58',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.59',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])
@@ -192,7 +192,11 @@ class _HostShellState extends State<HostShell>
     // the server flips when a real notification row lands,
     // counts. FCM notification kinds count as before.
     final isRealtime=d['source']=='realtime';
-    if((!isRealtime || kind=='notification') &&
+    // Synthetic resume catch-up (no cursor to diff) asks
+    // surfaces to delta-fetch; it is not a new notification
+    // and must never raise the bell dot by itself.
+    if(d['catchUp']!=true &&
+        (!isRealtime || kind=='notification') &&
         kind.isNotEmpty && kind!='message' &&
         kind!='group_message' && kind!='call') {
       notificationsUnread.value++;
@@ -216,10 +220,14 @@ class _HostShellState extends State<HostShell>
     // Background/closed wake-up is FCM, never a held socket
     // and never polling.
     if(state==AppLifecycleState.resumed){
+      // Catch-up: socket reconnects with its cursor (changed
+      // right after hello), chats list reloads on resume,
+      // and a push-unhealthy phone re-checks incoming calls.
       MsRealtime.instance.start();
+      PushCalls.onResume(context);
       MsNetwork.instance.refresh(force:true);
     }
-    else { MsRealtime.instance.stop(); }
+    else { MsRealtime.instance.background(); }
   }
   @override void initState(){ super.initState();
     WidgetsBinding.instance.addObserver(this);

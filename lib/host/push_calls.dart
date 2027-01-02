@@ -309,7 +309,10 @@ Future<void> initFirebaseForPush() async {
 /// The slow foreground fallback poll runs only for Premium
 /// students whose push token never registered on this phone,
 /// so a broken push setup can never silently stop ringing,
-/// and a healthy phone never polls at all.
+/// and a healthy phone never polls at all. It is deliberately
+/// NOT gated on realtime socket health: calls have no
+/// realtime domain, so a healthy socket says nothing about
+/// ringing. Socket health gates chat reconcile only.
 bool incomingFallbackPollNeeded(
         {required bool premium, required bool pushHealthy}) =>
     premium && !pushHealthy;
@@ -649,21 +652,49 @@ class PushCalls {
         premium: true, pushHealthy: _tokenRegistered)) {
       return;
     }
-    _poll = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (WidgetsBinding.instance.lifecycleState !=
-          AppLifecycleState.resumed) {
-        return;
-      }
-      if (_pendingCall != null) {
-        final pending = _pendingCall!;
-        final auto = _pendingAutoAccept;
-        _pendingCall = null;
-        _pendingAutoAccept = false;
-        _openCall(pending, autoAccept: auto);
-        return;
-      }
-      _checkIncomingOnce();
-    });
+    // Idle rule: fallback only (push unhealthy), and no-call
+    // answers back off 5s,10s,20s,30s cap instead of asking
+    // every 5s forever. FCM remains the instant path. The
+    // ladder stops entirely in the background (no timer
+    // waking a backgrounded phone); onResume re-arms it with
+    // one catch-up check.
+    var idleStep = 0;
+    void scheduleFallback() {
+      const ladder = [5, 10, 20, 30];
+      _poll = Timer(Duration(seconds: ladder[idleStep]), () {
+        if (WidgetsBinding.instance.lifecycleState !=
+            AppLifecycleState.resumed) {
+          _poll = null;
+          return;
+        }
+        if (_pendingCall != null) {
+          final pending = _pendingCall!;
+          final auto = _pendingAutoAccept;
+          _pendingCall = null;
+          _pendingAutoAccept = false;
+          _openCall(pending, autoAccept: auto);
+          idleStep = 0;
+        } else {
+          _checkIncomingOnce();
+          if (idleStep < ladder.length - 1) idleStep++;
+        }
+        scheduleFallback();
+      });
+    }
+    scheduleFallback();
+  }
+
+  /// Back to foreground: only a phone whose FCM never
+  /// registered needs a catch-up incoming check plus the
+  /// fallback ladder re-armed. A push-healthy phone does
+  /// zero extra requests on resume.
+  static void onResume(BuildContext context) {
+    if (!incomingFallbackPollNeeded(
+        premium: ApiClient.instance.isPremium,
+        pushHealthy: _tokenRegistered)) {
+      return;
+    }
+    startIncomingPoll(context);
   }
 
   static Future<void> _checkIncomingOnce() async {

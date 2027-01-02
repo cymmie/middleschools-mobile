@@ -84,9 +84,10 @@ void main() {
       MsRealtime.instance.debugReset();
       MsRealtime.instance.jitterMs = () => 0;
       MsRealtime.instance.emit = emitted.add;
+      MsRealtime.instance.tokenFetcher = () async => {'token':'test-token','url':'wss://middleschools-realtime.example/ws','exp':9999999999};
       MsRealtime.instance.connector = (uri, headers) async {
         uris.add(uri);
-        expect(headers['Cookie'], 'ms_session=test');
+        expect(headers['Authorization'], 'Bearer test-token');
         final socket = _FakeSocket();
         sockets.add(socket);
         return socket;
@@ -105,9 +106,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(sockets.length, 1);
       expect(uris.single.scheme, 'wss');
-      expect(uris.single.path, '/api/realtime');
-      final hello = jsonDecode(sockets.single.sent.first) as Map;
-      expect(hello['type'], 'hello');
+      expect(uris.single.path, '/ws');
+expect(sockets.single.sent, isEmpty, reason: 'idle client sends nothing');
 
       sockets.single.controller.add(jsonEncode({
         'type': 'hello',
@@ -142,11 +142,8 @@ void main() {
       }));
       await Future<void>.delayed(const Duration(milliseconds: 450));
       expect(sockets.length, 2);
-      final cursor =
-          jsonDecode(uris[1].queryParameters['cursor']!) as Map;
-      expect(cursor['chats'], '6');
-      final hello = jsonDecode(sockets[1].sent.first) as Map;
-      expect((hello['cursor'] as Map)['chats'], '6');
+      expect(uris[1].queryParameters, isEmpty);
+      expect(sockets[1].sent, isEmpty);
     });
 
     test('stop closes socket and cancels reconnect', () async {
