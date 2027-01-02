@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../host/expo_icons.dart';
 import '../../host/api_client.dart';
+import '../../host/deep_links.dart';
 import '../../host/theme.dart';
 import '../../host/widgets.dart';
 import '../../host/crypto_keys.dart';
@@ -66,7 +67,8 @@ class _LoginScreenState extends State<LoginScreen> {
         // code; the Confirm your email section validates it.
         await ApiClient.instance.signup({'name':name.text.trim(),'email':email.text.trim(),
           'password':password.text,'school':school,'classLevel':classLevel ?? '',
-          'source':'mobile'});
+          'source':'mobile','ref':await MsDeepLinks.inviteRef() ?? ''});
+        await MsDeepLinks.clearInviteRef();
       } else {
         await ApiClient.instance.login(email.text,password.text);
       }

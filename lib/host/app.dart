@@ -11,6 +11,7 @@ import 'realtime.dart';
 import 'cache_sync.dart';
 import 'offline.dart';
 import 'crypto_keys.dart';
+import 'deep_links.dart';
 import '../features/auth/confirm_email_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/chats/chats_screen.dart';
@@ -47,11 +48,12 @@ class _MiddleSchoolsAppState extends State<MiddleSchoolsApp> {
     // Touch the realtime singleton before any login/logout
     // so its account-change hook is registered in time.
     MsRealtime.instance;
+    await MsDeepLinks.start(()=>MsDeepLinks.openPending(navigatorKey));
     await ApiClient.instance.restore();
     if(ApiClient.instance.signedIn){
       try{ await ApiClient.instance.refreshMe(); }catch(_){}
     }
-    if(mounted) setState(()=>ready=true);
+    if(mounted){ setState(()=>ready=true); WidgetsBinding.instance.addPostFrameCallback((_)=>MsDeepLinks.openPending(navigatorKey)); }
   }
   @override Widget build(BuildContext c)=>MaterialApp(
     navigatorKey:navigatorKey,
@@ -62,7 +64,7 @@ class _MiddleSchoolsAppState extends State<MiddleSchoolsApp> {
       ? const Scaffold(body:Center(child:CircularProgressIndicator(color:MsColors.black)))
       : ApiClient.instance.signedIn
         ? HostShell(onSignedOut:()=>setState((){}))
-        : LoginScreen(onSignedIn:()=>setState((){})),
+        : LoginScreen(onSignedIn:(){ setState((){}); WidgetsBinding.instance.addPostFrameCallback((_)=>MsDeepLinks.openPending(navigatorKey)); }),
   );
 }
 
@@ -154,7 +156,7 @@ class _HostShellState extends State<HostShell>
       const SizedBox(width:9),
       const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text('MiddleSchools',style:TextStyle(fontWeight:FontWeight.w800,fontSize:12)),
-        Text('v0.3.57',style:TextStyle(color:MsColors.muted,fontSize:11)),
+        Text('v0.3.58',style:TextStyle(color:MsColors.muted,fontSize:11)),
       ]),
       const Spacer(),
       for(final col in [MsColors.yellow,MsColors.red,MsColors.green])

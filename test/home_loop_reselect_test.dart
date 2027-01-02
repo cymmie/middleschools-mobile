@@ -103,13 +103,13 @@ void main() {
     expect(cached, contains("LocalCache.put('image_aspects'"));
   });
 
-  test('version prepared v0.3.57+60 everywhere', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.57+60'));
-    expect(read('lib/host/app.dart'), contains('v0.3.57'));
+  test('version prepared v0.3.58+61 everywhere', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.58+61'));
+    expect(read('lib/host/app.dart'), contains('v0.3.58'));
     expect(read('lib/features/settings/settings_screen.dart'),
-        contains('Version 0.3.57'));
+        contains('Version 0.3.58'));
     final wf = read('.github/workflows/build.yml');
-    expect(wf, contains('v0.3.57'));
+    expect(wf, contains('v0.3.58'));
     expect(wf, contains('test/home_loop_reselect_test.dart'));
     expect(wf, contains('--no-tree-shake-icons'));
   });

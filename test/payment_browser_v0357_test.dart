@@ -36,10 +36,10 @@ void main() {
     expect(menu, isNot(contains(
         "launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);\n        setState(() => status =\n            'Complete bank transfer")));
   });
-  test('version v0.3.57+60 and workflow includes this test', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.57+60'));
+  test('version v0.3.58+61 and workflow includes this test', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.58+61'));
     expect(read('pubspec.yaml'), contains('webview_flutter'));
-    expect(read('lib/host/app.dart'), contains('v0.3.57'));
+    expect(read('lib/host/app.dart'), contains('v0.3.58'));
     expect(read('.github/workflows/build.yml'),
         contains('test/payment_browser_v0357_test.dart'));
   });

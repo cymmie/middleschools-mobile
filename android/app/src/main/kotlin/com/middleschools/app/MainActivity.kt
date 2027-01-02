@@ -65,9 +65,19 @@ class MainActivity : FlutterActivity() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var permissionResult: MethodChannel.Result? = null
     private val permissionQueue = ArrayDeque<Pair<MethodChannel.Result, Boolean>>()
+    private var deepLinkChannel: MethodChannel? = null
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent); setIntent(intent)
+        intent.data?.toString()?.let { deepLinkChannel?.invokeMethod("onLink", it) }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        deepLinkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "middleschools/deep_links")
+        deepLinkChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "getInitialLink") result.success(intent?.data?.toString())
+            else result.notImplemented()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "middleschools/calls")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

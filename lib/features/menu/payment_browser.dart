@@ -3,7 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../../host/theme.dart';
 
-/// In-app Flutterwave payment browser (build167/v0.3.57).
+/// In-app Flutterwave payment browser (build167/v0.3.58).
 /// The student never leaves MiddleSchools: Flutterwave opens in
 /// this window, and its redirect back to
 /// middleschools.pages.dev/?verified=return or ?promote=return is
