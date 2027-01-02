@@ -256,3 +256,5 @@ and phone test.
    is supported when needed); token rooms can be stale until expiry or
    kick; expired sockets are closed on next broadcast, not by a timer;
    a lost broadcast is covered by connect catch-up, not by replay.
+
+<!-- Cloudflare Git build trigger: 2027-01-02 12:43:06 WAT -->
