@@ -179,7 +179,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
 
     expect(requests, hasLength(1));
-    // In-app browser (v0.3.58): Flutterwave opens inside the
+    // In-app browser (v0.3.59): Flutterwave opens inside the
     // app, never an external launch.
     expect(launches, isEmpty);
     expect(find.text('Promote your post'), findsOneWidget);

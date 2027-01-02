@@ -1,4 +1,4 @@
-// Premium payment mobile validation v0.3.58: checkout tx_ref
+// Premium payment mobile validation v0.3.59: checkout tx_ref
 // is kept per account, Check payment confirms with backend
 // (not profile refresh only), reopening Premium auto-confirms
 // a payment made while away, saved tx clears once paid.
@@ -22,8 +22,8 @@ void main() {
   test('saved tx clears once Premium active', () {
     expect(menu, contains("await _saveTx('')"));
   });
-  test('version v0.3.58+61', () {
+  test('version v0.3.59+62', () {
     expect(File('pubspec.yaml').readAsStringSync(),
-        contains('version: 0.3.58+61'));
+        contains('version: 0.3.59+62'));
   });
 }

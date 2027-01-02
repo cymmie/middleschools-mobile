@@ -26,6 +26,6 @@ void main(){
     expect(app,contains('MsDeepLinks.openPending'));
     final login=read('lib/features/auth/login_screen.dart');
     expect(login,contains('MsDeepLinks.inviteRef'));
-    expect(read('pubspec.yaml'),contains('version: 0.3.58+61'));
+    expect(read('pubspec.yaml'),contains('version: 0.3.59+62'));
   });
 }

@@ -47,11 +47,11 @@ void main() {
     expect(src, contains('color:callNameColor(widget.peerName)'));
     expect(callNameColor('Nathan'), callNameColor('Nathan'));
   });
-  test('version v0.3.58+61 and workflow includes this test', () {
-    expect(read('pubspec.yaml'), contains('version: 0.3.58+61'));
-    expect(read('lib/host/app.dart'), contains('v0.3.58'));
+  test('version v0.3.59+62 and workflow includes this test', () {
+    expect(read('pubspec.yaml'), contains('version: 0.3.59+62'));
+    expect(read('lib/host/app.dart'), contains('v0.3.59'));
     final wf = read('.github/workflows/build.yml');
-    expect(wf, contains('v0.3.58'));
+    expect(wf, contains('v0.3.59'));
     expect(wf, contains('test/call_media_delay_test.dart'));
     expect(wf, contains('--no-tree-shake-icons'));
   });

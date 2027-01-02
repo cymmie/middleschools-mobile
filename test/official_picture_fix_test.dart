@@ -102,7 +102,7 @@ void main() {
           isTrue);
     });
     test('version stays prepared v0.3.55', () {
-      expect(read('pubspec.yaml'), contains('version: 0.3.58+61'));
+      expect(read('pubspec.yaml'), contains('version: 0.3.59+62'));
     });
   });
 }
