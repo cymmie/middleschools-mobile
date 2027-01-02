@@ -1,0 +1,35 @@
+# MiddleSchools realtime idle-sync Worker.
+# Separate from the Pages project on purpose: Pages advanced-mode workers
+# cannot bind Durable Objects, so the hibernating sockets live here and the
+# Pages worker talks to this Worker over HTTPS (mint token, broadcast).
+#
+# Free plan note: Durable Objects on Workers Free must use the SQLite
+# storage backend, which is what new_sqlite_classes below declares.
+# Do not change it to new_classes (legacy key-value backend, Paid only).
+
+name = "middleschools-realtime"
+main = "src/index.js"
+compatibility_date = "2025-04-01"
+workers_dev = true
+
+[vars]
+# Browser Origins allowed to open /ws. Native apps send no Origin header.
+ALLOWED_ORIGINS = "https://middleschools.pages.dev"
+MAX_SOCKETS_PER_USER = "5"
+
+[[durable_objects.bindings]]
+name = "REALTIME_HUB"
+class_name = "RealtimeHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RealtimeHub"]
+
+[observability]
+enabled = true
+
+# Secrets are NOT set here. Set them with:
+#   npx wrangler secret put REALTIME_SECRET
+#   npx wrangler secret put INTERNAL_SECRET
+# or in the dashboard under Settings > Variables and Secrets.
+# Pages needs the same two values plus REALTIME_URL (this Worker's URL).
